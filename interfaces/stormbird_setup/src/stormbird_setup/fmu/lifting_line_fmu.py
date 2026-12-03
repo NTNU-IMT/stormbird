@@ -23,11 +23,16 @@ class LiftingLineFmuParameters(StormbirdSetupBaseModel):
     Only the sail model is required. See the README of the FMU, or the Stormbird book, for more
     information about each setting.
     '''
-    sail_model: CompleteSailModelBuilder
+    sail_model: CompleteSailModelBuilder | list[CompleteSailModelBuilder]
     '''
     The complete sail model, i.e., the lifting line simulation, the wind environment and the
     optional controller. Without a controller, the local wing angles and internal states are
     taken from the inputs of the FMU in every time step.
+
+    Can also be a list of sail models, e.g., different sail configurations for different runs in a
+    hybrid experiment. The active model is then selected with the `sail_model_index` input of the
+    FMU, starting at zero, and can be switched during a simulation. The other settings are shared
+    by all the models. Requires a newer version of the FMU than 0.14.0.
     '''
     angles_in_degrees: bool = False
     '''Whether the angles in the inputs and outputs of the FMU are given in degrees.'''
@@ -77,12 +82,26 @@ class LiftingLineFmuParameters(StormbirdSetupBaseModel):
                 "steady_state_optimize_loading can only be used together with steady_state"
             )
 
-        simulation_settings = self.sail_model.lifting_line_simulation.simulation_settings
+        if isinstance(self.sail_model, list) and len(self.sail_model) == 0:
+            raise ValueError("The list of sail models can not be empty")
 
-        if self.steady_state and not isinstance(simulation_settings, QuasiSteadySettings):
-            raise ValueError(
-                "The steady state mode of the FMU requires quasi-steady settings for the lifting "
-                "line simulation"
-            )
+        for index, sail_model in enumerate(self.sail_models()):
+            simulation_settings = sail_model.lifting_line_simulation.simulation_settings
+
+            if self.steady_state and not isinstance(simulation_settings, QuasiSteadySettings):
+                raise ValueError(
+                    "The steady state mode of the FMU requires quasi-steady settings for the "
+                    f"lifting line simulation, which is not the case for the sail model with "
+                    f"index {index}"
+                )
 
         return self
+
+    def sail_models(self) -> list[CompleteSailModelBuilder]:
+        '''
+        Returns all the sail models as a list, also when there is only a single sail model.
+        '''
+        if isinstance(self.sail_model, list):
+            return list(self.sail_model)
+
+        return [self.sail_model]

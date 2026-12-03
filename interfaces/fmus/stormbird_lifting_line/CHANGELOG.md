@@ -2,6 +2,16 @@
 
 This file contains an overview of the changes made to the Stormbird lifting line FMU. See the [Stormbird change log](../../../stormbird/CHANGELOG.md) for changes to the underlying models. The version of the FMU follows the version of Stormbird.
 
+## Unreleased
+### Features
+- Support for multiple sail models in one FMU, e.g., to switch between sail configurations for different runs in a hybrid experiment without restarting the FMU. The `sail_model` in the parameters file can be a list of complete sail models, in addition to a single model as before, so existing parameters files are unchanged. The active model is selected with the new integer input `sail_model_index`, starting at zero, and the index of the simulated model is given as the new output `active_sail_model_index`. The other settings in the parameters file are shared by all the models.
+    - All the models are built and checked when the FMU is set up, so errors in any of them are reported at the start of the simulation.
+    - When the index changes during a simulation, the FMU switches to a fresh copy of the selected model, which behaves as if the FMU was restarted with it: the wake, the dynamic stall models and the controller start from scratch, the time of the model starts at zero at the switch, the inputs are used as initial values for the local wing angles and internal states, and all the outputs for the sails are set to zero. The motion of the sails is kept, so that the velocities from finite differences are correct after the switch, as long as both models use the same `rotation_type`.
+    - New error code 16 for an index that does not refer to one of the models.
+
+### Changes
+- The angle of attack, velocity, apparent wind direction and internal state outputs are set to zero in time steps where the velocity felt by the sails is zero, in the same way as the forces. Before, they kept the values from the last simulated time step.
+
 ## 0.14.0 - 2026-11-27
 ### Breaking changes
 - Depends on the published versions of Stormbird 0.14.0 and Stormath 0.5.1. See the [Stormbird change log](../../../stormbird/CHANGELOG.md) for details. The inputs and outputs of the FMU are unchanged. The changes that matter most for the `sail_model` in the parameters file and the results are:

@@ -26,6 +26,8 @@ pub const TOO_MANY_SAILS: i32 = 13;
 pub const MODEL_NOT_INITIALIZED: i32 = 14;
 /// The input gave a freestream velocity that is not finite, e.g., NaN
 pub const NON_FINITE_INPUT: i32 = 15;
+/// The `sail_model_index` input does not refer to one of the sail models in the parameters file
+pub const INVALID_SAIL_MODEL_INDEX: i32 = 16;
 
 #[derive(Debug, Clone)]
 /// An error in the FMU, with the code that is given as output and a message that is printed

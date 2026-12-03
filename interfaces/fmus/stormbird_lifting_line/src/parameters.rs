@@ -3,8 +3,11 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::de::value::MapAccessDeserializer;
 
+use std::fmt;
 use std::path::Path;
 
 use stormbird::error::Error;
@@ -14,13 +17,14 @@ use stormbird::lifting_line::simulation_builder::SimulationSettings;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Parameters for the Stormbird lifting line FMU, read from a single JSON file. These variables
-/// could also be part of the FMU directly. However, they are stored in a separate JSON file to
-/// facilitate easier usage when using the FMU with runtimes that have limited to no support for
-/// other data types than f64.
+/// could also be part of the FMU directly. However, they are stored in a separate JSON file, as
+/// several of them are structured data, such as the sail models, that can not be represented by
+/// the variable types in the FMI standard, and to keep all the settings for a setup in one place.
 pub struct FmuParameters {
     /// The complete sail model, i.e., the lifting line simulation, the wind environment and the
-    /// optional controller.
-    pub sail_model: CompleteSailModelBuilder,
+    /// optional controller. Either a single model, or a list of models where the active model is
+    /// selected with the `sail_model_index` input of the FMU.
+    pub sail_model: SailModels,
     #[serde(default)]
     /// Switch to specify if angles is given in degrees or radians.
     pub angles_in_degrees: bool,
@@ -58,8 +62,68 @@ pub struct FmuParameters {
     pub steady_state_optimize_loading: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+/// One or more complete sail models. In JSON, a single model is given as an object, and multiple
+/// models as a list of objects.
+///
+/// The deserialization is implemented manually, rather than derived with `untagged`, so that the
+/// errors from the sail models, e.g., unknown fields, are reported as they are, with the location
+/// in the file. An untagged enum replaces all such errors with a generic message.
+pub enum SailModels {
+    Single(CompleteSailModelBuilder),
+    Multiple(Vec<CompleteSailModelBuilder>),
+}
+
+impl SailModels {
+    /// Returns the builders for all the sail models. A single model gives a slice with one element.
+    pub fn builders(&self) -> &[CompleteSailModelBuilder] {
+        match self {
+            Self::Single(builder) => std::slice::from_ref(builder),
+            Self::Multiple(builders) => builders,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SailModels {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct SailModelsVisitor;
+
+        impl<'de> Visitor<'de> for SailModelsVisitor {
+            type Value = SailModels;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a complete sail model, or a list of complete sail models")
+            }
+
+            /// A JSON object, which is a single sail model
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<SailModels, A::Error> {
+                CompleteSailModelBuilder::deserialize(MapAccessDeserializer::new(map))
+                    .map(SailModels::Single)
+            }
+
+            /// A JSON array, which is a list of sail models
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<SailModels, A::Error> {
+                let mut builders = Vec::new();
+
+                while let Some(builder) = seq.next_element::<CompleteSailModelBuilder>()? {
+                    builders.push(builder);
+                }
+
+                if builders.is_empty() {
+                    return Err(de::Error::invalid_length(0, &"at least one sail model"));
+                }
+
+                Ok(SailModels::Multiple(builders))
+            }
+        }
+
+        deserializer.deserialize_any(SailModelsVisitor)
+    }
+}
+
 impl FmuParameters {
-    /// Checks that the settings are consistent
+    /// Checks that the settings are consistent, for all the sail models
     pub fn check(&self) -> Result<(), Error> {
         if self.steady_state_optimize_loading && !self.steady_state {
             return Err(Error::invalid_input(
@@ -67,16 +131,19 @@ impl FmuParameters {
             ));
         }
 
-        let is_quasi_steady = matches!(
-            self.sail_model.lifting_line_simulation.simulation_settings,
-            SimulationSettings::QuasiSteady(_)
-        );
+        for (index, builder) in self.sail_model.builders().iter().enumerate() {
+            let is_quasi_steady = matches!(
+                builder.lifting_line_simulation.simulation_settings,
+                SimulationSettings::QuasiSteady(_)
+            );
 
-        if self.steady_state && !is_quasi_steady {
-            return Err(Error::invalid_input(
-                "The steady state mode of the FMU requires quasi-steady settings for the lifting \
-                line simulation"
-            ));
+            if self.steady_state && !is_quasi_steady {
+                return Err(Error::invalid_input(format!(
+                    "The steady state mode of the FMU requires quasi-steady settings for the \
+                    lifting line simulation, which is not the case for the sail model with index {}",
+                    index
+                )));
+            }
         }
 
         Ok(())

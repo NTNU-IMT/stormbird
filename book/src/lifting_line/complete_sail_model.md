@@ -254,7 +254,7 @@ The model also has methods for more direct control of the simulation:
 - `local_wing_angles`, `internal_state`, `get_number_of_sails` and `get_wind_environment` (Python): query the current state of the model. `has_controller` returns true if the model has a controller.
 
 ## Use in the FMU
-The [FMU](../different_versions/fmu_version.md) uses the complete sail model, which is set up from the JSON representation of the `CompleteSailModelBuilder`, given under the key `sail_model` in the parameters file of the FMU. The FMU has two modes.
+The [FMU](../different_versions/fmu_version.md) uses the complete sail model, which is set up from the JSON representation of the `CompleteSailModelBuilder`, given under the key `sail_model` in the parameters file of the FMU. The key can also hold a list of models, where the active model is selected with an input to the FMU. The FMU has two modes.
 
 By default, the FMU runs a time-domain simulation, with either quasi-steady or dynamic simulation settings. In each time step, the FMU:
 

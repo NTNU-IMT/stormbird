@@ -105,11 +105,17 @@ pub struct StormbirdLiftingLine {
     pub section_models_internal_state_10: f64,
     /// Optional variable to control the amount of thrust from controller
     pub controller_loading: f64,
+    /// Index of the active sail model, starting at zero, when the parameters file contains a list
+    /// of sail models. Changing the index during a simulation switches to a fresh copy of the
+    /// selected model. Must be zero if the parameters file contains a single sail model.
+    pub sail_model_index: i32,
     #[fmu_from_struct(output)]
     /// Error code. Zero means that everything is OK. Any other value means that an error has
     /// occurred, and that the model is not simulated anymore. All other outputs are then zero. See
     /// the README or the Stormbird book for the meaning of each code.
     pub error_code: i32,
+    /// Index of the sail model that is currently simulated
+    pub active_sail_model_index: i32,
 
     /// Global forces and moments acting on the lifting line model.
     pub force_x: f64,
@@ -273,9 +279,17 @@ pub struct StormbirdLiftingLine {
     /// Whether the motion of the sails has been set from the input at least once
     motion_is_initialized: bool,
 
+    /// Time that is subtracted from the time of the FMU before it is given to the active sail
+    /// model, so that the time of the model starts at zero when it is switched to
+    sail_model_time_offset: f64,
+
     /// Non public variables containing functionality from the Stormbird library
     parameters: Option<FmuParameters>,
+    /// The active sail model, which is a copy of one of the templates
     sail_model: Option<CompleteSailModel>,
+    /// All the sail models from the parameters file, built but never simulated. They are cloned
+    /// when activated, so that the active model always starts from a fresh state.
+    sail_model_templates: Vec<CompleteSailModel>,
     input_filters: Option<InputFilters>,
     time_model_scaling: Option<ModelScaling>
 }
@@ -345,6 +359,20 @@ impl StormbirdLiftingLine {
             ));
         };
 
+        // Switch to another sail model if the index has changed. This is done before the motion is
+        // updated, so that the new model gets the motion from this time step.
+        if self.sail_model_index != self.active_sail_model_index {
+            eprintln!(
+                "Stormbird lifting line FMU: switching from sail model {} to {} at time {}",
+                self.active_sail_model_index, self.sail_model_index, current_time
+            );
+
+            self.activate_sail_model(self.sail_model_index, current_time)?;
+        }
+
+        // The time of the active sail model, which starts at zero when the model is switched to
+        let model_time = current_time - self.sail_model_time_offset;
+
         // The motion is updated in every time step, also while waiting for the simulation to start,
         // so that the velocities from finite differences are correct when the simulation starts.
         self.update_motion(&parameters, time_step)?;
@@ -366,7 +394,7 @@ impl StormbirdLiftingLine {
         let freestream_velocity = self.sail_model()?.freestream_velocity_with_ship_velocity_vector(
             &wind_condition,
             ship_velocity_vector,
-            current_time
+            model_time
         );
 
         // The velocity felt by the sails, i.e., the freestream minus the motion of the sails. The
@@ -397,6 +425,7 @@ impl StormbirdLiftingLine {
 
         if !non_zero_input {
             self.set_zero_force_output();
+            self.set_measurement_output(&[]);
 
             return Ok(());
         }
@@ -419,7 +448,7 @@ impl StormbirdLiftingLine {
             )
         } else {
             model.lifting_line_simulation.do_step(
-                current_time,
+                model_time,
                 time_step,
                 &freestream_velocity
             )
@@ -434,7 +463,7 @@ impl StormbirdLiftingLine {
 
         // In the steady state mode, the controller is applied by the steady state simulation
         if !parameters.steady_state {
-            model.update_controller(current_time, time_step, &flow_measurements);
+            model.update_controller(model_time, time_step, &flow_measurements);
         }
 
         self.model_steps_completed += 1;
