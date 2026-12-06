@@ -73,6 +73,28 @@ fixed, and mention the fix in the change log.
   difference for non-uniform steps, e.g., with step lengths `h1` (older) and `h2` (latest):
   `(v2 (2 h2 + h1) / (h2 (h1 + h2)) - v1 (h1 + h2) / (h1 h2) + v0 h2 / (h1 (h1 + h2)))`.
 
+## FMU
+
+- **Intermittent crash when the FMU is unloaded after using the parallel dynamic wake.** With the
+  `parallel` feature, the dynamic wake (`wake/dynamic_wake/induced_velocity_calc.rs`), the panel
+  wake of the actuator line and the sparse matrix operations in stormath use the global rayon
+  thread pool. The pool is created the first time it is used, inside the FMU's DLL, and is never
+  shut down. Importers that unload the DLL when the instance is freed, e.g., fmpy, where
+  `freeInstance` also calls `freeLibrary`, can leave rayon worker threads running in, or later waking
+  into, code that is no longer loaded. The process is then killed by an access violation without
+  any message. Reproduced with fmpy by loading, simulating 5 steps and unloading an FMU with a
+  dynamic wake 20 times per run: 2 of 10 runs crashed. The same FMU with a quasi-steady model, where
+  rayon is never used, and the dynamic model without unloading the DLL had no crashes in 10 runs
+  each. A script that frees the FMU before writing its results can therefore stop without any
+  output. Quasi-steady models are not affected. Workarounds:
+  build without the `parallel` feature, or do not unload the DLL in the importer. Fix idea: give
+  each FMU instance its own rayon pool, built with `ThreadPoolBuilder::spawn_handler` so that the
+  join handles of the threads are kept, run the simulation inside `pool.install(...)` so that the
+  global pool is never created, and in `Drop` (called by fmu_from_struct in `fmi2FreeInstance`,
+  before the importer unloads the DLL), drop the pool and join all its threads. Verify with a
+  load/simulate/unload stress test with many more runs than above, and check that the time per
+  step is unchanged.
+
 ## Motion and force calculations
 
 - **Added-mass decomposition for nonorthogonal chord and span.** In
