@@ -92,6 +92,7 @@ fixed, and mention the fix in the change log.
   than negative angular velocity. This can reverse point-motion velocities and gyroscopic moments.
   Fix idea: reconcile the reconstructed axis with the skew-symmetric part whenever it resolves
   the sign, and test signed axes rather than only axis parallelism.
+- **Awkward motion definitions**. Although the motion logic, i.e., how motion of the sails affect the forces *should* be mostly right (except the small errors mentioned above...), the way the motion is applied, and options for changing the coordinate systems feels a bit awkward. That is, it feels like the implementation can be done more elegantly, and perhaps enforce the correct coordinate systems based on some additional types here and there. Need to make a proper plan on this. Suggested fix: go though the architecture properly, and look for inspiration on how this is handled in well established codes that deals with motion, such as game engines. 
 
 ## Actuator line
 
