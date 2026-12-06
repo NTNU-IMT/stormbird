@@ -52,8 +52,8 @@ The FMU has two parameters:
   given as they are. The normal way to use the FMU in hybrid experiments is to do all other
   scaling between model scale and full scale outside the FMU, e.g., in dedicated logic between the
   experiment and the simulation. Note that the velocities computed from the translation and
-  rotation inputs with finite differences use the scaled time step, so the translation must be
-  given in full scale.
+  rotation inputs with finite differences use the scaled time between the steps, so the
+  translation must be given in full scale.
 
 The parameters file contains the complete sail model, under `sail_model`, and settings that are
 specific to the FMU. Only `sail_model` is required:
@@ -188,6 +188,22 @@ roll motion with a heading.
 
 In the first time step, there is no previous position, so the velocities are zero. The motion is
 tracked in every time step, also while waiting for `number_of_iterations_before_building_model`.
+
+The finite differences use the time since the previous call to `do_step`, i.e., the time between
+the current and the previous input, rather than the communication step size of the current call.
+The same time is used as the time step of the lifting line simulation, e.g., for the acceleration
+of the flow and for moving a dynamic wake. Variable communication step sizes are therefore
+supported. In the first time step, and if the time does not increase from one call to the next,
+the communication step size is used instead.
+
+If `input_moving_average_window_size` is larger than zero, the translation, rotation and motion
+velocity inputs are filtered with a moving average over this number of time steps before they are
+used. The filters keep their own history, so the inputs themselves are not changed, and an input
+that is not set again by the importer is filtered as the value it holds. The rotation angles are
+made continuous before they are averaged, so that, e.g., headings of 179 and -179 degrees give an
+average close to 180 degrees, rather than zero. This assumes that each angle changes less than 180
+degrees between two time steps. Each angle is averaged independently, which is a good approximation
+for the short windows that the filter is intended for.
 
 If `use_motion_velocity` is true, the velocity inputs are used instead of the computed velocities.
 The `motion_velocity_angular_*` inputs are the angular velocity *vector*, not the time derivative of

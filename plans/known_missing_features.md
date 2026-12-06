@@ -14,6 +14,85 @@ fixed, and mention the fix in the change log.
   the residual compares it with). Needs a real stop test, e.g., the largest difference between the
   new and the damped angle of attack. Documented in the book (`lifting_line/solver.md`).
 
+- **Inflow corrections depend on how ship motion is supplied.** In
+  `stormbird/src/lifting_line/complete_sail_model/mod.rs`,
+  `freestream_velocity_internal` applies corrections to the true wind minus the explicit ship
+  velocity, but the lifting line simulation subtracts rigid-body sail motion after the correction.
+  The correction-table direction includes sail translation, but the velocity being corrected does
+  not. Equivalent motion inputs therefore give `C(W - V)` or `C(W) - V`. Reproduced with calm wind,
+  ship velocity `(-6, 0, 0)` and a magnitude correction of 0.5: the felt speeds were 3 and 6 m/s,
+  with a factor of four difference in force magnitude. This affects the FMU when ship velocity is
+  represented as sail motion. Fix idea: apply corrections to the same apparent velocity in both
+  representations, while preserving the distinction between sail motion and wake convection.
+- **Steady-state simulations retain added-mass history.** In
+  `stormbird/src/lifting_line/complete_sail_model/mod.rs`,
+  `simulate_steady_state_condition_with_ship_velocity_vector` resets dynamic stall, but not
+  `Simulation::flow_derivatives`, before calling ordinary time stepping with a time step of one
+  second. Independent wind conditions, controller iterations and loading candidates can therefore
+  generate artificial accelerations and added-mass forces. Reproduced with two steady calls at
+  4 m/s followed by one at 10 m/s: the last call gave 9 m/s² acceleration, while a fresh model at
+  10 m/s gave zero. This also affects the steady-state mode of the FMU. Fix idea: disable flow
+  acceleration in steady-state evaluations and isolate them from earlier time-domain history.
+- **Stale-velocity convergence test in the circulation-strength update.** In
+  `stormbird/src/lifting_line/solvers/iterative.rs`, `update_circulation_strength` updates the
+  circulation before calculating the residual, but uses velocities and angles calculated from the
+  old circulation. With `damping_factor = 1`, the residual can be zero by construction, and the
+  solver falsely converges after one iteration. Reproduced with a reported residual of zero while
+  recomputing the velocity from the returned circulation gave a residual of about 0.2124. The
+  returned circulation and velocity also belong to different iteration states. Fix idea: evaluate
+  convergence and final output velocities consistently with the returned circulation.
+- **Dynamic-wake freestream samples refer to the old geometry.** In
+  `stormbird/src/lifting_line/simulation.rs`, freestream samples are supplied for the positions from
+  `get_freestream_velocity_points`, but the wake points are moved before `update_after_solving`
+  stores those samples. In `wake/dynamic_wake/update_data.rs`, `update_velocity_at_points` copies
+  them by index onto the new geometry, while induced velocities are evaluated at the new points.
+  In spatially varying wind, the stored freestream and induced components therefore refer to
+  different positions, and their sum drives the next convection. Identified by code inspection;
+  uniform wind can conceal the mismatch. Fix idea: align freestream sampling, geometry updates and
+  stored convection velocities so that each velocity refers to the point it advances.
+- **Loading optimization mixes global velocity and body-fixed force.** In
+  `stormbird/src/lifting_line/complete_sail_model/mod.rs`,
+  `simulate_optimal_steady_state_condition_with_ship_velocity_vector` projects the global ship
+  velocity onto `settings.thrust_direction`, while `optimal_steady_state_condition` projects the
+  integrated force onto the same unchanged direction. With `output_coordinate_system: Body` and
+  a rotated model, the force is body-fixed, so the two projections use inconsistent frames. This
+  can change the selected loading or retraction decision, including in the optimized steady-state
+  mode of the FMU. Identified by code inspection. Fix idea: define the frame of `thrust_direction`
+  explicitly and transform the force and velocity into a common frame before computing power.
+- **Flow acceleration assumes a constant time step.** In
+  `stormbird/src/common_utils/flow_derivatives.rs`, `FlowDerivatives::acceleration` uses
+  `first_derivative_second_order_backward` from stormath, with the current time step for the whole
+  three-point stencil, i.e., it assumes that the two previous steps had the same length. With
+  variable time steps, the acceleration, and therefore the added-mass forces, are wrong. For a
+  velocity with a constant acceleration `a`, a previous step of 0.2 s followed by a step of 0.1 s
+  gives `a (3 h2 - h1) / (2 h2) = 0.5 a`, i.e., a factor of two error, even though the scheme is
+  exact for this case with equal steps. This affects the FMU, which supports variable communication
+  step sizes and passes the time since the previous step to `Simulation::do_step`. Only relevant
+  when added mass is turned on, which it is not by default. Identified by code inspection. Fix
+  idea: store the time steps of the history in `FlowDerivatives`, and use the second-order backward
+  difference for non-uniform steps, e.g., with step lengths `h1` (older) and `h2` (latest):
+  `(v2 (2 h2 + h1) / (h2 (h1 + h2)) - v1 (h1 + h2) / (h1 h2) + v0 h2 / (h1 (h1 + h2)))`.
+
+## Motion and force calculations
+
+- **Added-mass decomposition for nonorthogonal chord and span.** In
+  `stormbird/src/line_force_model/added_mass.rs`, `AddedMass::force` projects the acceleration onto
+  the original chord after its caller has removed the spanwise acceleration. If the chord has a
+  spanwise component, this projection reintroduces one and corrupts the normal/chordwise split.
+  An isolated mathematical probe reproduced a nonzero force with a spanwise component for a
+  thin-foil model with zero chordwise added mass and acceleration entirely along the in-plane
+  chord, where the force should be zero. Fix idea: use the chord projected into the section plane
+  when decomposing acceleration.
+- **Angular-velocity sign close to a half turn.** In
+  `stormath/src/rigid_body_motion.rs`, `angular_velocity_from_rotation_change` reconstructs the
+  axis from symmetric matrix components near π and forces its largest component positive, without
+  checking its sign against the skew-symmetric part. Axis sign is ambiguous at exactly π, but not
+  for the nearby increments below π that also enter this branch. An isolated mathematical probe
+  with an increment of `-(π - 5e-7)` around x and a one-second time step returned positive rather
+  than negative angular velocity. This can reverse point-motion velocities and gyroscopic moments.
+  Fix idea: reconcile the reconstructed axis with the skew-symmetric part whenever it resolves
+  the sign, and test signed axes rather than only axis parallelism.
+
 ## Actuator line
 
 - **Body-fixed output coordinate system.** The actuator line simulations are currently always run
@@ -28,6 +107,18 @@ fixed, and mention the fix in the change log.
   the global span lines, independent of the output coordinate system.
 
 ## Controller
+
+- **Freestream-based updates omit rigid-body sail motion.** In
+  `stormbird/src/lifting_line/complete_sail_model/mod.rs`,
+  `apply_controller_based_on_freestream` passes freestream directly to
+  `ControllerInput::new_from_velocity`, without subtracting sail-motion velocity. The controller
+  can therefore use different speeds and directions from those experienced by the solver, giving
+  incorrect wing-angle commands and velocity-dependent internal-state conversions. For example,
+  wind `(0, -8, 0)` and sail translation velocity `(-6, 0, 0)` give a measured speed of 8 m/s rather
+  than the felt speed of 10 m/s. Identified by code inspection. This affects the freestream and
+  wind-condition controller APIs; the normal result-based controller update in the FMU avoids
+  this path. Fix idea: convert the freestream at the control points to felt velocity before
+  constructing controller inputs, consistently with the solver.
 
 - **Sign of the apparent wind direction.** The controller measures the apparent wind direction
   around the span direction of each wing, while the wind environment (and the inflow corrections)

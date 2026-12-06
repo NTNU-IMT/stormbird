@@ -12,6 +12,11 @@ This file contains an overview of the changes made to the Stormbird lifting line
 ### Changes
 - The angle of attack, velocity, apparent wind direction and internal state outputs are set to zero in time steps where the velocity felt by the sails is zero, in the same way as the forces. Before, they kept the values from the last simulated time step.
 
+### Bug fixes
+- The moving average filters on the motion input (`input_moving_average_window_size`) no longer write the filtered values back into the inputs of the FMU. As FMI inputs keep their value until they are set again, an importer that did not set an unchanged input made the filter use the previous filtered value rather than the held input, e.g., 1.5 rather than 2 after a step in the translation from 0 to 2 with a window of two time steps.
+- The filtered rotation angles are continuous across ±180 degrees. Before, the angles were averaged as ordinary numbers, so, e.g., headings of 179 and -179 degrees gave an average of zero, with a large false angular velocity and force transient as a result.
+- The velocities from finite differences of the translation and rotation use the time since the previous call to `do_step`, rather than the communication step size of the current call, which is the time to the next call. The same time is used as the time step of the lifting line simulation, e.g., for the acceleration of the flow and for moving a dynamic wake. The results are unchanged with a constant communication step size, but are now correct with variable step sizes. In the first time step, and if the time does not increase from one call to the next, the communication step size is used as before. The controller still uses the communication step size, as the sail settings it computes are first used in the next time step.
+
 ## 0.14.0 - 2026-11-27
 ### Breaking changes
 - Depends on the published versions of Stormbird 0.14.0 and Stormath 0.5.1. See the [Stormbird change log](../../../stormbird/CHANGELOG.md) for details. The inputs and outputs of the FMU are unchanged. The changes that matter most for the `sail_model` in the parameters file and the results are:

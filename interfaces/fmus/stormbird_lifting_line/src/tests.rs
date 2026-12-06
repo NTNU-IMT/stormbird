@@ -876,3 +876,182 @@ fn sail_models_serialize_in_the_same_format() {
         assert_eq!(reparsed.sail_model.builders().len(), parsed.sail_model.builders().len());
     }
 }
+
+// ------------------------------------------------------------------------------------------------
+// Motion input filters and time between samples
+// ------------------------------------------------------------------------------------------------
+
+fn rigid_body_motion(fmu: &StormbirdLiftingLine) -> &stormath::rigid_body_motion::RigidBodyMotion {
+    &fmu.sail_model.as_ref().unwrap().lifting_line_simulation.line_force_model.rigid_body_motion
+}
+
+#[test]
+/// The filters should not change the inputs of the FMU, as the inputs keep their value until the
+/// importer sets them again. An input that is not set again should therefore be filtered as the
+/// held raw value, not as the previous filtered value.
+fn filters_do_not_change_the_raw_input() {
+    let mut filtered = parameters(2);
+    filtered["input_moving_average_window_size"] = json!(2);
+
+    let path = write_file("filters_raw_input", &filtered.to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    fmu.do_step(0.0, TIME_STEP);
+
+    fmu.translation_x = 2.0;
+    fmu.do_step(TIME_STEP, TIME_STEP);
+
+    assert_eq!(fmu.translation_x, 2.0);
+    assert!((rigid_body_motion(&fmu).translation[0] - 1.0).abs() < 1e-12);
+
+    // The input is not set again by the importer
+    fmu.do_step(2.0 * TIME_STEP, TIME_STEP);
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert_eq!(fmu.translation_x, 2.0);
+    assert!(
+        (rigid_body_motion(&fmu).translation[0] - 2.0).abs() < 1e-12,
+        "filtered translation: {}", rigid_body_motion(&fmu).translation[0]
+    );
+}
+
+#[test]
+/// The filtered heading should be continuous across +/- 180 degrees, without a false angular
+/// velocity
+fn filtered_heading_across_pi() {
+    let mut filtered = parameters(2);
+    filtered["input_moving_average_window_size"] = json!(2);
+
+    let path = write_file("filtered_heading", &filtered.to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    for (i, heading) in [179.0, 179.0, -179.0].iter().enumerate() {
+        fmu.rotation_z = *heading;
+        fmu.do_step(i as f64 * TIME_STEP, TIME_STEP);
+    }
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert_eq!(fmu.rotation_z, -179.0);
+
+    let heading = rigid_body_motion(&fmu).rotation[2];
+
+    assert!(
+        (heading - PI).abs() < 1e-12,
+        "filtered heading: {} degrees", heading.to_degrees()
+    );
+
+    // The filtered heading changes from 179 to 180 degrees in one time step
+    let expected = 1_f64.to_radians() / TIME_STEP;
+
+    assert!(
+        (fmu.calculated_motion_velocity_angular_z - expected).abs() < 1e-9,
+        "angular velocity: {}, expected: {}", fmu.calculated_motion_velocity_angular_z, expected
+    );
+}
+
+#[test]
+/// The finite differences should use the time since the previous step, rather than the upcoming
+/// communication step size, which can be different with variable step sizes
+fn finite_differences_use_the_time_since_the_previous_step() {
+    let path = write_file("variable_step_size", &parameters(2).to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    fmu.do_step(0.0, 0.1);
+
+    fmu.translation_x = 0.1;
+    fmu.do_step(0.1, 0.2);
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert!(
+        (fmu.calculated_motion_velocity_linear_x - 1.0).abs() < 1e-9,
+        "velocity: {}", fmu.calculated_motion_velocity_linear_x
+    );
+}
+
+#[test]
+/// The time since the previous step should be scaled with the time model scale
+fn finite_differences_use_the_scaled_time_since_the_previous_step() {
+    let path = write_file("variable_step_size_scaled", &parameters(2).to_string());
+
+    let mut fmu = StormbirdLiftingLine {
+        parameters_path: path.to_string_lossy().to_string(),
+        time_model_scale: 100.0,
+        wind_velocity: 8.0,
+        wind_direction_coming_from: 90.0,
+        ..Default::default()
+    };
+
+    fmu.exit_initialization_mode();
+
+    fmu.do_step(0.0, 0.1);
+
+    // The time since the previous step is 0.1 s in model scale, which is 1 s in full scale
+    fmu.translation_x = 1.0;
+    fmu.do_step(0.1, 0.2);
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert!(
+        (fmu.calculated_motion_velocity_linear_x - 1.0).abs() < 1e-9,
+        "velocity: {}", fmu.calculated_motion_velocity_linear_x
+    );
+}
+
+#[test]
+/// A time that does not increase falls back to the communication step size, rather than giving a
+/// division by zero
+fn repeated_time_uses_the_communication_step_size() {
+    let path = write_file("repeated_time", &parameters(2).to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    fmu.do_step(0.0, TIME_STEP);
+
+    fmu.translation_x = 0.1;
+    fmu.do_step(0.0, TIME_STEP);
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert!((fmu.calculated_motion_velocity_linear_x - 1.0).abs() < 1e-9);
+}
+
+#[test]
+/// In a dynamic simulation, the result should only depend on the times of the steps, and not on
+/// the communication step sizes, except in the first step, where there is no previous step. This
+/// checks that the time since the previous step is also used as the time step of the lifting line
+/// simulation, e.g., for moving the dynamic wake.
+fn dynamic_simulation_uses_the_time_since_the_previous_step() {
+    let parameters = json!({
+        "sail_model": sail_model_json(2, true),
+        "angles_in_degrees": true,
+    });
+
+    let path = write_file("dynamic_variable_step_size", &parameters.to_string());
+
+    let mut fmu_a = initialized_fmu(&path);
+    let mut fmu_b = initialized_fmu(&path);
+
+    let times = [0.0, 0.1, 0.3, 0.4, 0.6, 0.7, 0.9];
+
+    for (i, time) in times.iter().enumerate() {
+        // FMU a gets the actual step sizes, while FMU b gets a constant step size after the first
+        // step
+        let step_size_a = times.get(i + 1).map_or(0.1, |next| next - time);
+        let step_size_b = if i == 0 { step_size_a } else { 0.05 };
+
+        for (fmu, step_size) in [(&mut fmu_a, step_size_a), (&mut fmu_b, step_size_b)] {
+            fmu.translation_x = -6.0 * time;
+            fmu.rotation_x = 2.0 * (3.0 * time).sin();
+
+            fmu.do_step(*time, step_size);
+        }
+    }
+
+    assert_eq!(fmu_a.error_code, error_codes::OK);
+    assert_eq!(fmu_b.error_code, error_codes::OK);
+    assert!(force_magnitude(&fmu_a) > 0.0);
+    assert!((fmu_a.calculated_motion_velocity_linear_x + 6.0).abs() < 1e-9);
+
+    assert_same_outputs(&fmu_a, &fmu_b);
+}
