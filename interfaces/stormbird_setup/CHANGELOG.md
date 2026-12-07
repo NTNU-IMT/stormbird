@@ -2,7 +2,7 @@
 
 This file contains an overview of the changes made to stormbird_setup, the Python library for setting up Stormbird models. See the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the underlying models.
 
-## 0.14.0 - Unreleased
+## 0.14.0 - 2026-12-07
 ### Breaking changes
 - `VelocityCorrections` and `VelocityCorrectionType` are replaced by `InducedVelocitySettings`, following the new settings in Stormbird 0.14.0. The `velocity_corrections` field in `Linearized` and `Iterative` is replaced by `induced_velocities`. The old corrections are now set as the `total_correction`, with the new `TotalVelocityCorrection` class, e.g., `InducedVelocitySettings(total_correction = TotalVelocityCorrection.new_max_induced_velocity_magnitude(2.0))`. Requires Stormbird 0.14.0 or newer.
 - `neglect_self_induced_velocities` is moved from the `DynamicWakeBuilder` to `InducedVelocitySettings`, so that it is set in the solver, and also works for quasi-steady simulations.
@@ -18,7 +18,7 @@ This file contains an overview of the changes made to stormbird_setup, the Pytho
 - New `StraightPanelWakeBuilder`, which can be used as the `wake` in the `LiftingLineCorrectionBuilder`, for a straight wake that is split into panels, where the reference core length can grow downstream with the `reference_core_evolution_length_factor`. See the Stormbird change log for more. Requires Stormbird 0.14.0 or newer.
 - New `DynamicCorrectionWakeBuilder`, which can be used as the `wake` in the `LiftingLineCorrectionBuilder`, for a free wake where the shape follows the velocity sampled from the CFD flow field. See the Stormbird change log for more. Requires Stormbird 0.14.0 or newer, and a CFD interface that samples the velocity at the wake points.
 - New `self_induced_correction` in `InducedVelocitySettings`, with the new `SelfInducedVelocityCorrection` class, to limit the self-induced velocities only.
-- The `sail_model` in `LiftingLineFmuParameters` can be a list of `CompleteSailModelBuilder`, for the support for multiple sail models in the lifting line FMU, where the active model is selected with the `sail_model_index` input of the FMU. The consistency checks are applied to all the models, and an empty list gives an error. The new `sail_models` method returns all the models as a list, also for a single model. Requires a newer version of the FMU than 0.14.0.
+- The `sail_model` in `LiftingLineFmuParameters` can be a list of `CompleteSailModelBuilder`, for the support for multiple sail models in the lifting line FMU, where the active model is selected with the `sail_model_index` input of the FMU. The consistency checks are applied to all the models, and an empty list gives an error. The new `sail_models` method returns all the models as a list, also for a single model. Requires version 0.14.1 or newer of the FMU.
 - New `combine_wind_velocities` option in `sails_on_ship_report` and `read_report_cases`. When it is True, cases that only differ in the true wind velocity are shown as one source in the report, i.e., connected with lines in the overview, with the wind velocity of each case in the hover text. This is useful when each test condition has its own wind velocity. False by default, which gives the same report as before.
 
 ### Fixes

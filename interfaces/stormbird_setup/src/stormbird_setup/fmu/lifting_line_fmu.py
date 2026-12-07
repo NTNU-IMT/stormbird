@@ -32,7 +32,7 @@ class LiftingLineFmuParameters(StormbirdSetupBaseModel):
     Can also be a list of sail models, e.g., different sail configurations for different runs in a
     hybrid experiment. The active model is then selected with the `sail_model_index` input of the
     FMU, starting at zero, and can be switched during a simulation. The other settings are shared
-    by all the models. Requires a newer version of the FMU than 0.14.0.
+    by all the models. Requires version 0.14.1 or newer of the FMU.
     '''
     angles_in_degrees: bool = False
     '''Whether the angles in the inputs and outputs of the FMU are given in degrees.'''

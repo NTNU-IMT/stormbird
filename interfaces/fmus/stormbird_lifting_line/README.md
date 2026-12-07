@@ -193,8 +193,10 @@ The finite differences use the time since the previous call to `do_step`, i.e., 
 the current and the previous input, rather than the communication step size of the current call.
 The same time is used as the time step of the lifting line simulation, e.g., for the acceleration
 of the flow and for moving a dynamic wake. Variable communication step sizes are therefore
-supported. In the first time step, and if the time does not increase from one call to the next,
-the communication step size is used instead.
+supported, with one exception: the flow acceleration in Stormbird still assumes a constant time
+step, so added mass forces, if turned on (not the default), are not correct with variable step
+sizes. This will be fixed in a later version. In the first time step, and if the time does not
+increase from one call to the next, the communication step size is used instead.
 
 If `input_moving_average_window_size` is larger than zero, the translation, rotation and motion
 velocity inputs are filtered with a moving average over this number of time steps before they are
