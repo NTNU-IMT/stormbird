@@ -32,7 +32,7 @@ use stormbird::wind::{
 };
 
 use error_codes::FmuError;
-use input_filters::InputFilters;
+use input_filters::{InputFilters, MotionInput};
 use parameters::FmuParameters;
 use model_scaling::ModelScaling;
 
@@ -105,11 +105,17 @@ pub struct StormbirdLiftingLine {
     pub section_models_internal_state_10: f64,
     /// Optional variable to control the amount of thrust from controller
     pub controller_loading: f64,
+    /// Index of the active sail model, starting at zero, when the parameters file contains a list
+    /// of sail models. Changing the index during a simulation switches to a fresh copy of the
+    /// selected model. Must be zero if the parameters file contains a single sail model.
+    pub sail_model_index: i32,
     #[fmu_from_struct(output)]
     /// Error code. Zero means that everything is OK. Any other value means that an error has
     /// occurred, and that the model is not simulated anymore. All other outputs are then zero. See
     /// the README or the Stormbird book for the meaning of each code.
     pub error_code: i32,
+    /// Index of the sail model that is currently simulated
+    pub active_sail_model_index: i32,
 
     /// Global forces and moments acting on the lifting line model.
     pub force_x: f64,
@@ -272,10 +278,22 @@ pub struct StormbirdLiftingLine {
     model_steps_completed: usize,
     /// Whether the motion of the sails has been set from the input at least once
     motion_is_initialized: bool,
+    /// The time of the previous call to `do_step`, after any time scaling. Used to compute the
+    /// time between the samples of the input, which is not necessarily the same as the
+    /// communication step size given to `do_step`.
+    previous_step_time: Option<f64>,
+
+    /// Time that is subtracted from the time of the FMU before it is given to the active sail
+    /// model, so that the time of the model starts at zero when it is switched to
+    sail_model_time_offset: f64,
 
     /// Non public variables containing functionality from the Stormbird library
     parameters: Option<FmuParameters>,
+    /// The active sail model, which is a copy of one of the templates
     sail_model: Option<CompleteSailModel>,
+    /// All the sail models from the parameters file, built but never simulated. They are cloned
+    /// when activated, so that the active model always starts from a fresh state.
+    sail_model_templates: Vec<CompleteSailModel>,
     input_filters: Option<InputFilters>,
     time_model_scaling: Option<ModelScaling>
 }
@@ -336,8 +354,6 @@ impl StormbirdLiftingLine {
             (current_time_in, time_step_in)
         };
 
-        self.apply_filters_to_input_if_activated();
-
         let Some(parameters) = self.parameters.clone() else {
             return Err(FmuError::new(
                 error_codes::MODEL_NOT_INITIALIZED,
@@ -345,9 +361,40 @@ impl StormbirdLiftingLine {
             ));
         };
 
+        let elapsed_time = self.elapsed_time_since_previous_step(
+            current_time,
+            time_step,
+            !parameters.steady_state
+        );
+
+        // Switch to another sail model if the index has changed. This is done before the motion is
+        // updated, so that the new model gets the motion from this time step.
+        if self.sail_model_index != self.active_sail_model_index {
+            eprintln!(
+                "Stormbird lifting line FMU: switching from sail model {} to {} at time {}",
+                self.active_sail_model_index, self.sail_model_index, current_time
+            );
+
+            self.activate_sail_model(self.sail_model_index, current_time)?;
+        }
+
+        // The time of the active sail model, which starts at zero when the model is switched to
+        let model_time = current_time - self.sail_model_time_offset;
+
+        // The time since the previous step, which is the interval between the current and the
+        // previous input samples. This is used both for the finite differences of the motion and as
+        // the time step of the lifting line simulation, which, e.g., computes the acceleration of
+        // the flow and moves the dynamic wake over the time since the previous step. In the first
+        // step, there is no previous step, and the communication step size is used instead.
+        let simulation_time_step = elapsed_time.unwrap_or(time_step);
+
+        // The motion input is filtered in every time step, also while waiting for the simulation to
+        // start, so that the filters are filled when the simulation starts.
+        let motion_input = self.motion_input(&parameters);
+
         // The motion is updated in every time step, also while waiting for the simulation to start,
         // so that the velocities from finite differences are correct when the simulation starts.
-        self.update_motion(&parameters, time_step)?;
+        self.update_motion(&parameters, &motion_input, simulation_time_step)?;
 
         let waiting_iterations_is_done =
             self.iterations_completed >= parameters.number_of_iterations_before_building_model;
@@ -361,12 +408,12 @@ impl StormbirdLiftingLine {
         self.set_control_values(&parameters)?;
 
         let wind_condition = self.wind_condition(&parameters);
-        let ship_velocity_vector = self.ship_velocity_vector(&parameters);
+        let ship_velocity_vector = self.ship_velocity_vector(&parameters, &motion_input);
 
         let freestream_velocity = self.sail_model()?.freestream_velocity_with_ship_velocity_vector(
             &wind_condition,
             ship_velocity_vector,
-            current_time
+            model_time
         );
 
         // The velocity felt by the sails, i.e., the freestream minus the motion of the sails. The
@@ -397,6 +444,7 @@ impl StormbirdLiftingLine {
 
         if !non_zero_input {
             self.set_zero_force_output();
+            self.set_measurement_output(&[]);
 
             return Ok(());
         }
@@ -419,8 +467,8 @@ impl StormbirdLiftingLine {
             )
         } else {
             model.lifting_line_simulation.do_step(
-                current_time,
-                time_step,
+                model_time,
+                simulation_time_step,
                 &freestream_velocity
             )
         };
@@ -432,9 +480,13 @@ impl StormbirdLiftingLine {
             &result
         );
 
-        // In the steady state mode, the controller is applied by the steady state simulation
+        // In the steady state mode, the controller is applied by the steady state simulation.
+        //
+        // The controller uses the communication step size, rather than the time since the previous
+        // step, as the sail settings it computes are first used in the next step, at the end of
+        // the communication step. The rate limits are therefore applied over this interval.
         if !parameters.steady_state {
-            model.update_controller(current_time, time_step, &flow_measurements);
+            model.update_controller(model_time, time_step, &flow_measurements);
         }
 
         self.model_steps_completed += 1;
@@ -497,10 +549,101 @@ impl StormbirdLiftingLine {
         Ok(())
     }
 
+    /// Returns the time since the previous call to `do_step`, and stores the current time for the
+    /// next call. Both times are after any time scaling.
+    ///
+    /// Returns `None` in the first call, as there is no previous call. If the time has not
+    /// increased since the previous call, e.g., if the importer repeats a step, `None` is returned,
+    /// so that the communication step size is used instead, and a message is printed if
+    /// `print_message` is true. The message is not needed in the steady state mode, where the time
+    /// is not used.
+    fn elapsed_time_since_previous_step(
+        &mut self,
+        current_time: f64,
+        time_step: f64,
+        print_message: bool
+    ) -> Option<f64> {
+        let previous_step_time = self.previous_step_time.replace(current_time)?;
+
+        let elapsed_time = current_time - previous_step_time;
+
+        if elapsed_time.is_finite() && elapsed_time > 0.0 {
+            Some(elapsed_time)
+        } else {
+            if print_message {
+                eprintln!(
+                    "Stormbird lifting line FMU: the time {} is not later than the time of the \
+                    previous step, {}. The communication step size, {}, is used as the time \
+                    since the previous step",
+                    current_time, previous_step_time, time_step
+                );
+            }
+
+            None
+        }
+    }
+
+    /// Returns the motion input in the units used by Stormbird, filtered with the moving average
+    /// filters if they are activated. The velocities are in the coordinate system of the input.
+    ///
+    /// The inputs of the FMU are never changed, as they keep their value until the importer sets
+    /// them again. The filters therefore always get the raw input, also if the importer does not
+    /// set an input that has not changed.
+    fn motion_input(&mut self, parameters: &FmuParameters) -> MotionInput {
+        let raw_input = MotionInput {
+            translation: SpatialVector::new(
+                self.translation_x,
+                self.translation_y,
+                self.translation_z
+            ),
+            rotation: SpatialVector::new(
+                Self::input_angle(parameters, self.rotation_x),
+                Self::input_angle(parameters, self.rotation_y),
+                Self::input_angle(parameters, self.rotation_z),
+            ),
+            velocity_linear: SpatialVector::new(
+                self.motion_velocity_linear_x,
+                self.motion_velocity_linear_y,
+                self.motion_velocity_linear_z,
+            ),
+            velocity_angular: SpatialVector::new(
+                Self::input_angle(parameters, self.motion_velocity_angular_x),
+                Self::input_angle(parameters, self.motion_velocity_angular_y),
+                Self::input_angle(parameters, self.motion_velocity_angular_z),
+            ),
+        };
+
+        match &mut self.input_filters {
+            Some(filters) => filters.filter(&raw_input),
+            None => raw_input,
+        }
+    }
+
+    /// Converts a velocity from the motion input to the global coordinate system, if the motion
+    /// velocity is given in the body fixed coordinate system. The conversion uses the rotation from
+    /// the same motion input.
+    fn motion_velocity_to_global(
+        &self,
+        parameters: &FmuParameters,
+        motion_input: &MotionInput,
+        velocity: SpatialVector
+    ) -> SpatialVector {
+        match &self.sail_model {
+            Some(model) if parameters.motion_velocity_in_body_fixed_frame => {
+                velocity.from_rotated_to_global_system(
+                    motion_input.rotation,
+                    model.lifting_line_simulation.line_force_model.rigid_body_motion.rotation_type
+                )
+            },
+            _ => velocity,
+        }
+    }
+
     /// Updates the motion of the sails from the input.
     ///
     /// The translation and rotation are set from the input, and the velocities are computed with
-    /// finite differences from the previous translation and rotation. In the first call, the
+    /// finite differences from the previous translation and rotation, over the given time step,
+    /// which should be the time since the previous sample of the input. In the first call, the
     /// translation and rotation are set directly, with zero velocity, as there is no previous
     /// motion. Otherwise, a non-zero initial position, e.g., a ship position far from the origin or
     /// a heading, would give a large velocity in the first time step. The velocities are replaced
@@ -508,12 +651,22 @@ impl StormbirdLiftingLine {
     ///
     /// In the steady state mode, the translation and rotation are always set directly, with zero
     /// velocity, as the ship velocity is given as a freestream velocity.
-    fn update_motion(&mut self, parameters: &FmuParameters, time_step: f64) -> Result<(), FmuError> {
-        let translation = self.translation_vector();
-        let rotation    = self.rotation_vector(parameters);
+    fn update_motion(
+        &mut self,
+        parameters: &FmuParameters,
+        motion_input: &MotionInput,
+        time_step: f64
+    ) -> Result<(), FmuError> {
+        let translation = motion_input.translation;
+        let rotation    = motion_input.rotation;
 
-        let motion_velocity_linear  = self.motion_velocity_linear_vector(parameters);
-        let motion_velocity_angular = self.motion_velocity_angular_vector(parameters);
+        let motion_velocity_linear = self.motion_velocity_to_global(
+            parameters, motion_input, motion_input.velocity_linear
+        );
+
+        let motion_velocity_angular = self.motion_velocity_to_global(
+            parameters, motion_input, motion_input.velocity_angular
+        );
 
         let use_finite_difference = self.motion_is_initialized && !parameters.steady_state;
 
@@ -567,44 +720,6 @@ impl StormbirdLiftingLine {
         Ok(())
     }
 
-    /// Function that checks if the filters are activated, and if yes, applies the filters to the
-    /// input data.
-    fn apply_filters_to_input_if_activated(&mut self) {
-        if let Some(filters) = &mut self.input_filters {
-            filters.translation_x.add(self.translation_x);
-            filters.translation_y.add(self.translation_y);
-            filters.translation_z.add(self.translation_z);
-
-            filters.rotation_x.add(self.rotation_x);
-            filters.rotation_y.add(self.rotation_y);
-            filters.rotation_z.add(self.rotation_z);
-
-            filters.motion_velocity_linear_x.add(self.motion_velocity_linear_x);
-            filters.motion_velocity_linear_y.add(self.motion_velocity_linear_y);
-            filters.motion_velocity_linear_z.add(self.motion_velocity_linear_z);
-
-            filters.motion_velocity_angular_x.add(self.motion_velocity_angular_x);
-            filters.motion_velocity_angular_y.add(self.motion_velocity_angular_y);
-            filters.motion_velocity_angular_z.add(self.motion_velocity_angular_z);
-
-            self.translation_x = filters.translation_x.get_average();
-            self.translation_y = filters.translation_y.get_average();
-            self.translation_z = filters.translation_z.get_average();
-
-            self.rotation_x = filters.rotation_x.get_average();
-            self.rotation_y = filters.rotation_y.get_average();
-            self.rotation_z = filters.rotation_z.get_average();
-
-            self.motion_velocity_linear_x = filters.motion_velocity_linear_x.get_average();
-            self.motion_velocity_linear_y = filters.motion_velocity_linear_y.get_average();
-            self.motion_velocity_linear_z = filters.motion_velocity_linear_z.get_average();
-
-            self.motion_velocity_angular_x = filters.motion_velocity_angular_x.get_average();
-            self.motion_velocity_angular_y = filters.motion_velocity_angular_y.get_average();
-            self.motion_velocity_angular_z = filters.motion_velocity_angular_z.get_average();
-        }
-    }
-
     /// Converts an angle from the input to radians, if `angles_in_degrees` is set to true
     fn input_angle(parameters: &FmuParameters, angle: f64) -> f64 {
         if parameters.angles_in_degrees {
@@ -621,62 +736,6 @@ impl StormbirdLiftingLine {
             angle.to_degrees()
         } else {
             angle
-        }
-    }
-
-    /// Returns the rotation as a vector, in radians
-    fn rotation_vector(&self, parameters: &FmuParameters) -> SpatialVector {
-        SpatialVector::new(
-            Self::input_angle(parameters, self.rotation_x),
-            Self::input_angle(parameters, self.rotation_y),
-            Self::input_angle(parameters, self.rotation_z),
-        )
-    }
-
-    /// Returns the translation as a vector
-    fn translation_vector(&self) -> SpatialVector {
-        SpatialVector::new(self.translation_x, self.translation_y, self.translation_z)
-    }
-
-    /// Returns the linear motion velocity as a vector, in the global coordinate system
-    fn motion_velocity_linear_vector(&self, parameters: &FmuParameters) -> SpatialVector {
-        let velocity = SpatialVector::new(
-            self.motion_velocity_linear_x,
-            self.motion_velocity_linear_y,
-            self.motion_velocity_linear_z,
-        );
-
-        match &self.sail_model {
-            Some(model) if parameters.motion_velocity_in_body_fixed_frame => {
-                velocity.from_rotated_to_global_system(
-                    self.rotation_vector(parameters),
-                    model.lifting_line_simulation.line_force_model.rigid_body_motion.rotation_type
-                )
-            },
-            _ => velocity,
-        }
-    }
-
-    /// Returns the angular motion velocity as a vector in the global coordinate system, in radians
-    /// per second. The input is the angular velocity vector, either in the global coordinate
-    /// system, or in the body fixed coordinate system if `motion_velocity_in_body_fixed_frame` is
-    /// true, e.g., (p, q, r) from a ship simulator. It is not the time derivative of the rotation
-    /// angles.
-    fn motion_velocity_angular_vector(&self, parameters: &FmuParameters) -> SpatialVector {
-        let velocity = SpatialVector::new(
-            Self::input_angle(parameters, self.motion_velocity_angular_x),
-            Self::input_angle(parameters, self.motion_velocity_angular_y),
-            Self::input_angle(parameters, self.motion_velocity_angular_z),
-        );
-
-        match &self.sail_model {
-            Some(model) if parameters.motion_velocity_in_body_fixed_frame => {
-                velocity.from_rotated_to_global_system(
-                    self.rotation_vector(parameters),
-                    model.lifting_line_simulation.line_force_model.rigid_body_motion.rotation_type
-                )
-            },
-            _ => velocity,
         }
     }
 
@@ -715,9 +774,13 @@ impl StormbirdLiftingLine {
     /// linear motion velocity if `use_motion_velocity_linear_as_freestream` is true, or in the
     /// steady state mode, and zero otherwise. Without it, the velocity of the ship is taken into
     /// account through the motion of the sails.
-    fn ship_velocity_vector(&self, parameters: &FmuParameters) -> SpatialVector {
+    fn ship_velocity_vector(
+        &self,
+        parameters: &FmuParameters,
+        motion_input: &MotionInput
+    ) -> SpatialVector {
         if parameters.use_motion_velocity_linear_as_freestream || parameters.steady_state {
-            self.motion_velocity_linear_vector(parameters)
+            self.motion_velocity_to_global(parameters, motion_input, motion_input.velocity_linear)
         } else {
             SpatialVector::default()
         }

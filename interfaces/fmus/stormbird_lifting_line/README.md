@@ -52,8 +52,8 @@ The FMU has two parameters:
   given as they are. The normal way to use the FMU in hybrid experiments is to do all other
   scaling between model scale and full scale outside the FMU, e.g., in dedicated logic between the
   experiment and the simulation. Note that the velocities computed from the translation and
-  rotation inputs with finite differences use the scaled time step, so the translation must be
-  given in full scale.
+  rotation inputs with finite differences use the scaled time between the steps, so the
+  translation must be given in full scale.
 
 The parameters file contains the complete sail model, under `sail_model`, and settings that are
 specific to the FMU. Only `sail_model` is required:
@@ -105,7 +105,64 @@ parameters.to_json_file("parameters.json")
 
 See the `two_moving_wings` example in the `examples` folder for a complete setup.
 
+The `sail_model` can also be a list of sail models, which is described in the section on
+[multiple sail models](#multiple-sail-models) below.
+
 The FMU can model up to 10 sails, which is the number of inputs and outputs for each sail.
+
+## Multiple sail models
+The `sail_model` in the parameters file can be a list of complete sail models, rather than a single
+model. This is intended for cases where the sail configuration should be changed during a
+simulation, without restarting the FMU, e.g., for different runs in a hybrid experiment. The models
+can, for instance, have a different number of sails, different sail positions or different
+controllers. All the other settings in the parameters file are shared by the models.
+
+```json
+{
+    "sail_model": [
+        { "lifting_line_simulation": { ... } },
+        { "lifting_line_simulation": { ... }, "controller": { ... } }
+    ],
+    "angles_in_degrees": true
+}
+```
+
+The active model is selected with the integer input `sail_model_index`, starting at zero. The
+default value is zero, so the first model is used if the input is not connected. With a single sail
+model, the index must be zero. The index of the model that is simulated is given as the output
+`active_sail_model_index`.
+
+All the models are built and checked when the FMU is set up, so errors in any of the models are
+reported at the start of the simulation, rather than when the model is switched to. In the
+`LiftingLineFmuParameters` class in stormbird_setup, `sail_model` can also be given as a list.
+
+When the index changes during a simulation, the FMU switches to the new model at the start of the
+next time step. The switch behaves as if the FMU was restarted with the new model:
+
+- The new model is a fresh copy, so the wake, the dynamic stall models and the controller, including
+  its input filters and rate limits, start from scratch. Switching back to an earlier model also
+  gives a fresh copy, without the state from the earlier run.
+- The time given to the new model starts at zero at the switch, so that, e.g., the `start_time` of
+  the controller is counted from the switch.
+- The local wing angles and internal states from the inputs are used as initial values, in the same
+  way as in the first time step of the FMU.
+- All the outputs for the sails are set to zero, so that sails that are not in the new model get
+  zero output.
+- The motion of the sails is continuous across the switch, so that the velocities from finite
+  differences are correct also in the first time step after the switch. This requires that both
+  models use the same `rotation_type`. Otherwise, the first time step after the switch has zero
+  velocity, as the first time step of the FMU.
+- Settings that are not part of the sail model are not reset. This includes the moving average
+  filters on the motion input and `number_of_iterations_before_building_model`, which is only used
+  at the start of the simulation.
+
+With dynamic settings for the lifting line simulation, the wake must develop again after a switch,
+so the forces have a transient in the first time steps, as at the start of a simulation. A message
+is printed to the standard error output at each switch.
+
+An index that does not refer to one of the models gives error code 16. As for other errors, the
+model is then not simulated anymore until the FMU is restarted, also if the index is changed back
+to a valid value.
 
 ## Output
 The outputs are:
@@ -117,6 +174,7 @@ The outputs are:
 - the angle of attack, velocity and apparent wind direction measured on each sail, and the current
   internal state of each sail
 - the velocities of the motion computed from the translation and rotation inputs
+- the index of the active sail model, `active_sail_model_index`
 - the error code, see below
 
 ## Motion
@@ -130,6 +188,24 @@ roll motion with a heading.
 
 In the first time step, there is no previous position, so the velocities are zero. The motion is
 tracked in every time step, also while waiting for `number_of_iterations_before_building_model`.
+
+The finite differences use the time since the previous call to `do_step`, i.e., the time between
+the current and the previous input, rather than the communication step size of the current call.
+The same time is used as the time step of the lifting line simulation, e.g., for the acceleration
+of the flow and for moving a dynamic wake. Variable communication step sizes are therefore
+supported, with one exception: the flow acceleration in Stormbird still assumes a constant time
+step, so added mass forces, if turned on (not the default), are not correct with variable step
+sizes. This will be fixed in a later version. In the first time step, and if the time does not
+increase from one call to the next, the communication step size is used instead.
+
+If `input_moving_average_window_size` is larger than zero, the translation, rotation and motion
+velocity inputs are filtered with a moving average over this number of time steps before they are
+used. The filters keep their own history, so the inputs themselves are not changed, and an input
+that is not set again by the importer is filtered as the value it holds. The rotation angles are
+made continuous before they are averaged, so that, e.g., headings of 179 and -179 degrees give an
+average close to 180 degrees, rather than zero. This assumes that each angle changes less than 180
+degrees between two time steps. Each angle is averaged independently, which is a good approximation
+for the short windows that the filter is intended for.
 
 If `use_motion_velocity` is true, the velocity inputs are used instead of the computed velocities.
 The `motion_velocity_angular_*` inputs are the angular velocity *vector*, not the time derivative of
@@ -187,6 +263,7 @@ looked into before running again.
 | 13   | The sail model has more than 10 sails                                         |
 | 14   | A time step was simulated before the model was set up                         |
 | 15   | The input gave a freestream velocity that is not finite, e.g., a NaN input    |
+| 16   | The `sail_model_index` input does not refer to one of the sail models         |
 
 The codes from 1 to 4 are the same as the codes from `stormbird::error::Error::code`, and the same codes are used by the C interface, cstormbird, which uses the codes from 20 and up for its own errors. Codes 10 and
 11 indicate a bug in Stormbird or in the FMU, and should be reported.

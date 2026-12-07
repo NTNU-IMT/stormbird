@@ -1,6 +1,21 @@
 # Change log Stormbird lifting line FMU
 
-This file contains an overview of the changes made to the Stormbird lifting line FMU. See the [Stormbird change log](../../../stormbird/CHANGELOG.md) for changes to the underlying models. The version of the FMU follows the version of Stormbird.
+This file contains an overview of the changes made to the Stormbird lifting line FMU. See the [Stormbird change log](../../../stormbird/CHANGELOG.md) for changes to the underlying models. The version of the FMU follows the version of Stormbird, except for patch versions with changes to the FMU only, such as 0.14.1, which still depends on Stormbird 0.14.0.
+
+## 0.14.1 - 2026-12-07
+### Features
+- Support for multiple sail models in one FMU, e.g., to switch between sail configurations for different runs in a hybrid experiment without restarting the FMU. The `sail_model` in the parameters file can be a list of complete sail models, in addition to a single model as before, so existing parameters files are unchanged. The active model is selected with the new integer input `sail_model_index`, starting at zero, and the index of the simulated model is given as the new output `active_sail_model_index`. The other settings in the parameters file are shared by all the models.
+    - All the models are built and checked when the FMU is set up, so errors in any of them are reported at the start of the simulation.
+    - When the index changes during a simulation, the FMU switches to a fresh copy of the selected model, which behaves as if the FMU was restarted with it: the wake, the dynamic stall models and the controller start from scratch, the time of the model starts at zero at the switch, the inputs are used as initial values for the local wing angles and internal states, and all the outputs for the sails are set to zero. The motion of the sails is kept, so that the velocities from finite differences are correct after the switch, as long as both models use the same `rotation_type`.
+    - New error code 16 for an index that does not refer to one of the models.
+
+### Changes
+- The angle of attack, velocity, apparent wind direction and internal state outputs are set to zero in time steps where the velocity felt by the sails is zero, in the same way as the forces. Before, they kept the values from the last simulated time step.
+
+### Bug fixes
+- The moving average filters on the motion input (`input_moving_average_window_size`) no longer write the filtered values back into the inputs of the FMU. As FMI inputs keep their value until they are set again, an importer that did not set an unchanged input made the filter use the previous filtered value rather than the held input, e.g., 1.5 rather than 2 after a step in the translation from 0 to 2 with a window of two time steps.
+- The filtered rotation angles are continuous across ±180 degrees. Before, the angles were averaged as ordinary numbers, so, e.g., headings of 179 and -179 degrees gave an average of zero, with a large false angular velocity and force transient as a result.
+- The velocities from finite differences of the translation and rotation use the time since the previous call to `do_step`, rather than the communication step size of the current call, which is the time to the next call. The same time is used as the time step of the lifting line simulation, e.g., for the acceleration of the flow and for moving a dynamic wake. The results are unchanged with a constant communication step size, but are now correct with variable step sizes, except for the added mass forces: the flow acceleration in Stormbird still assumes a constant time step, so the added mass forces, if turned on (not the default), are not correct with variable step sizes. In the first time step, and if the time does not increase from one call to the next, the communication step size is used as before. The controller still uses the communication step size, as the sail settings it computes are first used in the next time step.
 
 ## 0.14.0 - 2026-11-27
 ### Breaking changes

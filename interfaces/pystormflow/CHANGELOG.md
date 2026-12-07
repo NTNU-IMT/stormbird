@@ -2,7 +2,7 @@
 
 This file contains an overview of the changes made to pystormflow, the Python interface to the Stormflow CFD solver. See the [Stormflow change log](../../stormflow/CHANGELOG.md) for changes to the solver, and the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the actuator line model.
 
-## Unreleased
+## 0.5.0 - 2026-12-07
 ### Features
 - New `Simulation.export_correction_wake_as_vtk(file_path, binary)` and `Simulation.correction_wake_as_vtk(binary)`, to export the wake of the lifting line correction as a legacy VTK file, e.g., to follow the shape of the new dynamic wake during a simulation. The export returns `False` if there is no wake to export.
 - The new `Dynamic` wake of the lifting line correction is supported, with the velocity at the wake points sampled by Stormflow. See the Stormflow and Stormbird change logs.
