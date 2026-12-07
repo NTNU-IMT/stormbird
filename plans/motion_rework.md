@@ -1,0 +1,1193 @@
+# Rework of the motion functionality
+
+Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
+
+**Current state:** plan written and all open decisions settled (2026-12-07), reviewed for unclear
+points and clarified (2026-12-08), not started. New open
+decisions found during the implementation are listed at the end, and should be settled before the
+affected steps are started.
+
+## Before starting a step
+
+Anyone (person or agent) who starts on a step reads, in this order:
+
+1. This plan, in full, including the decisions and the bug table.
+2. The book (`book/src/`, table of contents in `book/src/SUMMARY.md`): the common chapters, the
+   chapters listed for the step below, and the chapter of each interface (under
+   `different_versions/`) that the step has to update (see the rules after [Steps](#steps)).
+3. `plans/known_missing_features_and_minor_bugs.md`, for the items that the step touches.
+
+**The book describes the current behaviour, before this rework.** It explains the concepts and
+conventions that the code is built on, but several of the things it documents are changed by this
+plan (e.g., `output_coordinate_system`, the motion setters, the global geometry, and
+`use_motion_velocity_linear_as_freestream`). Where the book and the plan disagree, **the plan
+wins**: the new code must not be changed back to match the book. The book is updated in step 12;
+differences that are found during a step are noted for that update.
+
+Common chapters, for every step:
+
+- `introduction.md`, `different_versions/io_overview.md`
+- `line_model/line_model_intro.md`, `line_model/move_line_models.md`
+- `lifting_line/simulation_overview.md`, `lifting_line/velocity_input.md`
+
+Additional chapters per step:
+
+| Step | Chapters |
+|---|---|
+| 0 | `line_model/force_calculations.md`, `lifting_line/complete_sail_model.md`, `different_versions/python_interface.md`, `different_versions/c_interface.md`, `different_versions/fmu_version.md` |
+| 1–2 | (common chapters only) |
+| 3 | `line_model/building_line_model.md` |
+| 4 | `line_model/force_calculations.md` (added mass) |
+| 5 | `lifting_line/solver.md`, `lifting_line/wake.md`, `line_model/force_calculations.md` |
+| 6 | `line_model/force_calculations.md`, `line_model/building_line_model.md` |
+| 7 | `line_model/building_line_model.md`, `utils/control_system.md` |
+| 8 | `lifting_line/complete_sail_model.md`, `utils/wind_environment.md`, `utils/control_system.md` |
+| 9 | (common chapters only) |
+| 10 | all chapters under `actuator_line/`, `different_versions/cfd_solvers.md` |
+| 11 | all chapters under `different_versions/`, `actuator_line/stormflow.md`, `actuator_line/openfoam_interface.md` |
+| 12 | all chapters listed in [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs) |
+
+## Goal
+
+The point of this update is **not** to add new simulation capabilities, but to:
+
+1. **Simplify the code** that handles motion, coordinate systems and time history, so that it is
+   easier to reason about and harder to get wrong when developing the library further.
+2. **Make the library robust against user errors** when motion is applied: there should be one
+   obvious way to give motion, the order of calls should not matter, and the coordinate system of
+   every input and output should be explicit and, where possible, enforced by types.
+
+It is extremely important that the rework does not introduce new errors in simulations with
+motion. The work is therefore ordered so that behaviour-preserving refactoring and deliberate
+changes in results (bug fixes) are done in separate steps, and checked against reference results
+from the current version (see [Verification](#verification)).
+
+Two new features are included, as they touch the same code and are needed to get the motion right
+for wings that are not straight (see [Wing rotation axis and wing angle motion](#wing-rotation-axis-and-wing-angle-motion)):
+
+1. **Explicit rotation axis for the local wing angles.** Each wing stores a rotation point and axis,
+   which defaults to today's behaviour but can be set through the builder.
+2. **Motion from changing wing angles.** A changing local wing angle gives a motion velocity on the
+   wing, which is non-zero for wings that are not straight or not rotated around their own span.
+
+## Problems with the current implementation
+
+- `RigidBodyMotion` (stormath) is public state with many partial setters on `LineForceModel` and in
+  the interfaces (`set_translation_only`, `set_rotation_only`, the finite difference variants,
+  `set_velocity_linear/angular` with `in_body_fixed_frame`). The order of calls matters, e.g., the
+  rotation must be set before a body-fixed velocity, and the finite differences rely on the previous
+  values stored in the same structure.
+- The global geometry is a mutable cache that must be updated with
+  `update_global_data_representations` after every change. `do_step` calls it again to be safe.
+- Frames are a convention only: global, body and wing-rotated vectors are all `SpatialVector`. The
+  `CoordinateSystem` switch is checked again in each force function, and the forces are computed
+  with body or global geometry depending on the *output* setting, so the output choice leaks into
+  the physics. This is the source of the actuator line and `thrust_direction` issues.
+- The ship velocity can be given in two ways that are not equivalent: as part of the freestream
+  (`ship_velocity_vector`, `use_motion_velocity_linear_as_freestream`), or as motion of the sails.
+  Code that needs the felt velocity (inflow corrections, controller, FMU input checks) works it out
+  separately each time, and not in the same way.
+- Rotations are stored as Euler angles and a `RotationType`, and the angular velocity is
+  reconstructed from rotation matrices (with the sign bug close to π).
+- The time history is spread out: previous pose in `RigidBodyMotion`, flow velocity history in
+  `FlowDerivatives` (constant time step assumed, not reset in steady-state calls), and wake
+  velocities that refer to the old geometry.
+
+## Agreed design
+
+### Frames
+
+There are exactly two frames, and one way to go between them:
+
+- **World frame** (`World`): a frame that never rotates, and is either
+  - *fixed to the ground* (reference frame velocity zero), where the wings move through the frame
+    with the full motion, or
+  - *translating* with a *reference frame velocity* `U_ref` relative to the ground, which may vary
+    in time, see [Reference frame velocity](#reference-frame-velocity). This is the common case,
+    e.g., a frame that follows the mean forward motion of the ship, so that the pose only contains
+    the motion relative to it (or nothing, for a ship with constant velocity).
+
+  Both cases use the same `World` type, as the axes are the same (no rotation) and the code that
+  works in the world frame does not depend on which case is used. **Positions** in the world frame
+  are always relative to this (possibly moving) frame: the pose, the wakes, the symmetry plane, the
+  freestream points, the wind-field sampling points (including height above the water plane), and
+  the positions given to and from CFD solvers. **Velocities** used in the felt velocity are always
+  relative to the ground (see below), and only differ from velocities relative to the frame by
+  `U_ref`. The frame is only inertial when `U_ref` is constant; this is not a problem, as the felt
+  velocity and its time derivative are the same in all non-rotating frames.
+- **Body frame** (`Body`): fixed to the ship/body. **The core of the sail model works in the body
+  frame**: the wing geometry, the felt velocities, angles of attack, the solver, all force
+  calculations, controller inputs, inflow corrections, and all results.
+- The **pose** of the body, `x_world = R x_body + t`, is the only bridge between the two.
+
+Wing angles are a child transform below the body: each wing is rotated around its own stored
+rotation axis, given in the body frame (see
+[Wing rotation axis and wing angle motion](#wing-rotation-axis-and-wing-angle-motion)).
+
+Results are always in the body frame, with moments about the body origin. Conversion to the world
+frame is done *outside* the core: with helper functions on the results (Rust and Python), and as
+the last step before force projection in the actuator line. The FMU always gives body-frame
+outputs, without an option for world-frame outputs.
+
+### Felt velocity: one definition
+
+There are two levels of felt velocity, and the plan uses these names for them:
+
+- **Felt freestream velocity** (`u_felt_B`): the air velocity felt by a point on the sails from
+  the freestream and the motion, *without* the induced velocities. This is the quantity with one
+  definition. All code that needs it (solvers, wakes, controller, inflow corrections, FMU checks)
+  calls one function. It replaces today's `felt_ctrl_points_velocity` and
+  `felt_span_points_velocity`, which return the same quantity.
+- **Total felt velocity** (`u_felt_B + u_ind_B`): the felt freestream velocity plus the induced
+  velocities from the wakes, in body axes. This is the velocity at the control points that is used
+  for both the circulatory forces and the added-mass forces. It is formed in one place, by the
+  solver, as today, as the induced velocities are only known there. It is stored in the results
+  together with the felt freestream velocity.
+
+For a point `x_B` on wing `k`, in body axes:
+
+```
+u_felt_B = Rᵀ u_air_W(x_W) − v_B − ω_B × x_B − ω_k a_k × (x_B − p_k)
+```
+
+where `u_air_W` is the air velocity relative to the ground (i.e., the true wind, in world axes),
+`v_B` and `ω_B` are the *total* linear velocity of the body origin (relative to the ground) and the
+angular velocity of the body, both in body axes, and `ω_k`, `a_k` and `p_k` are the rate, axis and
+point of the wing rotation axis. The felt velocity does not depend on how the ship velocity is
+split between the reference frame velocity and the pose (see below), which removes the root of the
+inflow-correction and controller issues. The induced velocities are computed from the wakes in the
+world frame and rotated to body axes, see [Wake boundary](#wake-boundary); they are relative to
+the air, so no motion terms are added to them.
+
+Inflow corrections model the disturbance from the ship, so they are applied to the translational
+part of the felt velocity, i.e., `C(Rᵀ u_air_W − v_B)`, before the rotational terms are subtracted.
+The apparent wind direction used to look up the corrections is measured in the body frame, i.e.,
+relative to the ship.
+
+### Reference frame velocity
+
+The wake must be convected with the air, relative to the frame where the pose is given. If the ship
+velocity is given as a body velocity while the translation is kept fixed (the typical case when
+the pose comes from a seakeeping model without the forward motion), the world-frame wake would pile
+up at the sails. Today this is handled by giving the ship velocity as part of the freestream.
+
+In the new design this is made explicit: the motion input contains a `reference_frame_velocity`
+(world axes, the part of the ship velocity that is *not* represented by changes in the pose). The
+pose is relative to this moving frame, the wake is convected with `u_air_W − U_ref`, and the felt
+velocity is computed from the total body velocity, so the split only affects the wake and the
+range of the translation, not the forces. This also keeps the translation bounded in long
+simulations, which matters with `single_precision`.
+
+**Definitions,** so that every motion input gives a well-defined total body velocity:
+
+- The *reference frame* is the world frame from [Frames](#frames); the two names refer to the same
+  frame. `U_ref` is its velocity relative to the ground, in world axes. `U_ref = 0` gives a
+  ground-fixed world frame.
+- The pose is relative to the reference frame.
+- The wind field is sampled at world-frame positions, i.e., relative to the reference frame, and
+  returns the air velocity relative to the ground.
+- `v_B` in the felt velocity is always the *total* velocity of the body origin relative to the
+  ground, in body axes. It follows from the `body_velocity` of the motion input as:
+  - `Static`: no motion relative to the reference frame, i.e., `v_B = Rᵀ U_ref`, `ω_B = 0`,
+  - `FiniteDifference`: first-order backward difference of the pose, with `n` the current time
+    step, `t_n` and `R_n` the translation and rotation of the pose, and `h_n` the time step
+    (current time minus the time of the previous step):
+
+    ```
+    v_B = R_nᵀ ((t_n − t_{n−1}) / h_n + U_ref)
+    ω_B = log(R_{n−1}ᵀ R_n) / h_n        (body axes, log map of the relative rotation)
+    ```
+
+    In the **first time step**, the previous pose is the **initial pose from the builder**, as
+    today: the builder defines where the body is at the start. A first pose far from the builder
+    pose therefore gives a large velocity in the first step. To move the wings into place without
+    this, either give the pose in the builder, or use one `Static` step first, which sets the pose
+    with no motion and stores it as the previous pose. This must be documented. After `reset()` of
+    the tracker, the previous pose is the current pose at the time of the reset.
+  - `Given`: the given velocities are the total velocities, as from a ship motion model.
+- The freestream input is the air velocity relative to the ground (the true wind) at the
+  freestream points. Giving the apparent wind for a ship with constant velocity instead, with
+  `U_ref = 0` and a fixed pose, is still valid (it is the same as choosing an inertial frame that
+  moves with the ship), and gives the same forces, but then the ship velocity must not also be given
+  as motion.
+- The wakes are convected with `u_air_W − U_ref` (plus the induced velocities), relative to the
+  reference frame. Positions given to and returned from the simulation (freestream points, wake
+  points) are in the reference frame, as today when the ship velocity is given in the freestream.
+- With a symmetry plane, `U_ref` must have no component normal to the plane, as the plane would
+  otherwise move relative to the reference frame. This is checked, and gives an error.
+
+Decisions:
+
+- **Always explicit, never estimated.** An estimate from the pose and the velocities would be noisy
+  for oscillating motion (the finite difference of the translation lags the given velocity by
+  O(Δt)), has no history in the first step, interacts with input filters, and gives errors that only
+  show up in the wake geometry, with no setting for the user to point at.
+- **Default zero**, i.e., the pose describes all the motion. This is correct for static cases and
+  for fully integrated trajectories.
+- **It is state, and persists.** The reference frame velocity describes how the world frame moves,
+  in the same way as the pose describes where the body is, so it keeps its value until it is set
+  again. Its initial value is set in the simulation builder (default zero), and it is changed
+  through the motion input (see [Motion input](#motion-input)). A step without `set_motion` keeps
+  it, so that the body then moves with the reference frame.
+- **Constant ship velocity** is therefore defined without any motion input: the ship velocity in
+  world axes as the initial reference frame velocity in the builder, the heading in the initial
+  pose, and the true wind as the freestream. The wake is convected correctly, the translation
+  stays bounded, and the felt velocity includes the ship velocity through `v_B = Rᵀ U_ref`.
+- **It may vary in time.** The reference frame must not rotate, but it may accelerate: the felt
+  velocity and its time derivative are the same in all non-rotating frames, so a time-varying value
+  is exact, not an approximation. A user can, e.g., give the current ship velocity in world axes in
+  every time step, with the heading in the pose.
+- **It only affects the dynamic wake** (and the range of the translation). The quasi-steady wake
+  follows the felt velocity and is rebuilt every time step, so it is not affected.
+- **Consistency residual in the result.** Each `SimulationResult` contains a
+  `motion_consistency_residual`, which checks that the change in pose and the given velocities
+  describe the same motion. It does not stop or warn, but can be checked by users, tests and the
+  FMU. It catches the most likely errors: ship velocity given as body velocity without a reference
+  frame velocity, and motion that is counted twice (e.g., heave both in the pose and in the
+  reference frame velocity).
+
+  *Definition.* With `w = R v_B − U_ref` the linear velocity of the body origin relative to the
+  reference frame (world axes), and the notation from the `FiniteDifference` definition above:
+
+  ```
+  r_linear  = R_nᵀ [ (t_n − t_{n−1}) / h_n − ½ (w_n + w_{n−1}) ]      (body axes, m/s)
+  r_angular = log(R_{n−1}ᵀ R_n) / h_n − ½ (ω_B,n + ω_B,n−1)           (body axes, rad/s)
+  ```
+
+  - **Two dimensional vectors, not a normalized value.** No single normalization fits all cases
+    (the ship speed may be zero, oscillation amplitudes may be small), so the residual is reported
+    in physical units, and each test or user judges it against the scale that is relevant for the
+    case. The FMU outputs the magnitudes of both.
+  - **Average of the given velocities at both ends of the time step** (trapezoidal rule). The
+    change in pose over a time step is the *average* velocity over the step, so comparing with the
+    current velocity only would give a first-order error (`≈ h/2 · |acceleration|`), which for
+    oscillating motion can be of the same order as the errors to be caught. With the average, the
+    error for consistent input is of second order (`≈ h²/12 · |jerk|`), and exactly zero for a
+    constant linear velocity and for a constant body angular velocity (log map).
+  - **Only computed for `Given` input.** `FiniteDifference` input is consistent by definition, and
+    `Static` input explicitly sets the pose without motion, also when the pose changes (e.g., to
+    move the wings into place), so the residual is reported as zero for both.
+  - **Velocities at the previous step** are the total velocities that were used in that step,
+    whatever the input (`Given`, `FiniteDifference`, `Static`, or no motion set). In the first time
+    step, the previous pose is the builder pose, and there is no previous velocity, so only the
+    current velocity is used (first-order, documented).
+
+  *How it is used in tests (no fixed limit):*
+
+  - *Exact cases:* constant linear velocity, constant angular velocity (also close to π, and about
+    several axes), and a time-varying `U_ref` with consistent pose input must give a residual of
+    zero to round-off.
+  - *Oscillating cases:* consistent input from an analytical motion must show second-order
+    convergence: halving the time step reduces the residual by about a factor 4. This checks the
+    implementation without choosing a threshold.
+  - *Error cases:* a known error is injected (missing `U_ref`, heave counted twice, angular
+    velocity given in the wrong frame), and the residual must recover the injected error to
+    leading order.
+  - Other tests that use the residual choose the tolerance for each case from the analytical error
+    estimate above, and state the estimate next to the tolerance.
+
+### Motion input
+
+Motion is given once per time step as a complete value, instead of through partial setters, e.g.:
+
+```rust
+pub struct MotionInput {
+    /// The pose of the body, relative to the reference frame
+    pub pose: PoseInput,
+    /// How the velocity of the body is found
+    pub body_velocity: BodyVelocityInput,
+    /// New velocity of the reference frame relative to the ground, in world axes. `None` keeps the
+    /// current value (initially the value from the builder, default zero).
+    pub reference_frame_velocity: Option<FrameVector<World>>,
+}
+
+pub enum BodyVelocityInput {
+    /// No motion relative to the reference frame, e.g., steady-state simulations
+    Static,
+    /// Velocities computed from the change in pose since the previous time step
+    FiniteDifference,
+    /// Total velocities given directly, e.g., from a ship motion model
+    Given(VelocityInput),
+}
+```
+
+- The pose and the reference frame velocity are needed in all cases, so they are fields of the
+  struct. Only the way the body velocity is found differs between the cases, so only that is an
+  enum. There is no separate setter for the reference frame velocity, so the motion of a time step
+  is always given as one complete value (see below).
+- The reference frame velocity is an `Option`, as it persists (see
+  [Reference frame velocity](#reference-frame-velocity)): `None` keeps the current value, and
+  `Some` sets a new value that is kept until it is set again. A plain field with a default of zero
+  would silently reset it in every `set_motion` call that does not mention it.
+- `PoseInput` takes the translation and the Euler angles together with the `RotationType` (or a
+  rotation directly). Euler angles are only used here, at the edge of the API.
+- `VelocityInput` takes the total linear and angular velocity, tagged with the frame they are given
+  in. The default is the body frame, i.e., (u, v, w) and (p, q, r). World-frame velocities are
+  converted with the *new* pose, so there is no order dependency.
+- How the total body velocity follows from each `BodyVelocityInput` variant is defined in
+  [Reference frame velocity](#reference-frame-velocity).
+- Convenience constructors cover the common cases, e.g., `MotionInput::static_pose(pose)`, with
+  `with_reference_frame_velocity(...)` to set a new value.
+- Wing angles and internal states are set as today, and are not part of the motion input. The wing
+  angle rates are **only** computed by the tracker, as the finite difference of the wing angles
+  between time steps (unwrapped across ±π, see
+  [Where challenges are expected](#where-challenges-are-expected)). There is no input for given
+  wing angle rates: the wing angles are typically set by a controller, so there is no other source
+  for the rate. In steady mode the rate is zero.
+
+**The motion is set with a separate call before `do_step`**, e.g., `simulation.set_motion(motion)`.
+The motion applies to the next time step only, and is consumed by `do_step`:
+
+- If `set_motion` is not called before a time step, **no motion relative to the reference frame is
+  assumed in that time step**, i.e., the same as `Static` with the current pose and reference
+  frame velocity: the state is kept and the relative velocities are zero. The pose stays as it was
+  after the previous time step (or the initial pose from the builder), and does not jump back to
+  the initial pose. The reference frame velocity keeps its current value (or the initial value
+  from the builder), so the body moves with the reference frame, e.g., a ship with constant
+  velocity.
+- A later `FiniteDifference` input uses the pose from the last time step as the previous pose,
+  also if the steps in between had no motion set.
+- Calling `set_motion` more than once before a time step replaces the earlier value, it does not
+  add to it. All conversions (e.g., body-fixed velocities) are done when the time step is run, with
+  the pose of that step, so there is no order dependency within the call.
+- The motion of the last time step is available in the result, so that the motion that was used
+  can always be checked.
+- The same applies to the wing angle rates: if the wing angles are not changed, the rate is zero.
+  In the first time step the wing angle rates are taken against the initial wing angles from the
+  builder, in the same way as the pose.
+
+Challenge: a user that sets motion in some steps but forgets it in others gets steps with zero
+motion velocity relative to the reference frame, without any error. This must be documented clearly, and the result of each step
+contains the motion that was used. In the FMU, the motion is set in every step, so this can not
+happen there.
+
+### One owner of time history
+
+A `KinematicsTracker` (name open) on `Simulation` owns all history: the previous pose and wing
+angles (for finite differences), the time-step history, and the history of the total felt velocity
+(including induced velocities) for the flow acceleration. It has an explicit `reset()`.
+This replaces `FlowDerivatives` and the history in `RigidBodyMotion`, fixes the constant-time-step
+assumption, and makes steady-state calls explicit.
+
+The tracker is part of the simulation, and is never moved between models. **FMU model switching**
+keeps today's behaviour (`activate_sail_model` in the FMU): the new model is a fresh copy, so its
+tracker starts empty, together with the wake, the dynamic stall models and the controller. The
+only state that crosses the switch is the motion of the ship, i.e., the previous body pose (and
+the current reference frame velocity), so that the finite-difference velocities stay continuous.
+This is given to the new model through a small method on the simulation (e.g.,
+`continue_motion_from(&previous_simulation)` or setting the previous pose of the tracker), instead
+of copying `RigidBodyMotion`. As today, this is only done when both models use the same
+`RotationType`, as the Euler angle inputs of the FMU otherwise give a different pose; if not, the
+next time step sets the pose with zero velocity (`Static`), as in the first time step of the FMU.
+
+**Steady mode is a setting, not a switch.** Whether a simulation uses history is chosen once, in
+the simulation builder, and can not be changed on the same model. It is a separate setting from
+the wake type, as a quasi-steady wake is also used in time-domain simulations with added mass. In
+steady mode, the tracker never stores or reads history: all velocities from finite differences,
+the wing angle rates and the flow acceleration are zero, and `FiniteDifference` input behaves as
+`Static`.
+
+**Steady-state calls in the complete sail model** (`simulate_steady_state_condition*`) are
+available on all models, also those built for time-domain use. They **bypass the tracker**: they
+neither read nor write the history (zero velocities from history, zero flow acceleration), and the
+tracker is left exactly as it was. A later `do_step` continues from the history as if the
+steady-state call had not been made. This is how bug fix 9 (steady-state simulations retain
+added-mass history) is done, and it keeps the documented promise that a steady-state call is
+independent of earlier calls.
+
+### Flow acceleration for added mass
+
+**Today:** the added-mass force on each line element is `F = m_ref (C_n a_n + C_c a_c)`, with
+`m_ref = ρ π c² / 4 Δs`. The acceleration `a` is the backward finite difference of the *total*
+felt velocity at each control point (freestream + induced − motion), stored as *global* vectors in
+`FlowDerivatives`. As the same index always refers to the same control point, this is the rate of
+change of the relative flow velocity *following the moving section, measured in an inertial
+frame*. It is then projected onto the section plane and split along and normal to the current
+chord. Call this **definition A**.
+
+**Decided: definition A is kept, and reproduced exactly in the new design.**
+
+- The tracker stores the history of the total felt velocity at the control points (including the
+  induced velocities, as today) as **world-axis** vectors (`R u_B`), differentiates them with the
+  second-order backward difference for non-uniform time steps, and rotates the result to body axes with the current pose. The force is then
+  computed in the body frame as today.
+- This is equal to definition A by construction, needs no finite difference of the angular
+  velocity, includes the wing angle rate automatically (the history follows the moving control
+  point), and can be compared directly with the reference results. The results only change through
+  the bug fixes that are already listed (non-uniform time steps, history in steady-state calls,
+  chord projected into the section plane).
+
+**Warning: the naive body-frame derivative (definition B) must not be used.** Differentiating the
+body-frame components `u_B` directly is not the same as A, as the body axes rotate:
+
+```
+Rᵀ d(u_W)/dt = d(u_B)/dt + ω × u_B
+```
+
+where `ω` is the angular velocity of the section (body rotation plus wing angle rate). B misses
+`ω × u_B`, which is of the same order as the translational accelerations from the motion (e.g., a
+roll rate of 0.1 rad/s with 10 m/s apparent wind gives about 1 m/s²). B is wrong even in the
+simplest case: a rotor sail on a ship in a steady turn in calm air has a constant felt velocity in
+the body frame, so B gives zero, while the rotor has a centripetal acceleration and must feel an
+added-mass force, which A gives correctly. This case is a required test, specified below.
+
+**Steady-turn test (required).** From the code (`added_mass.rs`, `force_calculations.rs`): the
+force is `F = m_ref (C_n a_n + C_c a_c)`, where `a` is the time derivative of the *total* felt
+velocity at the control point (`output_ctrl_points_velocity`, including induced velocities),
+following the control point and in inertial axes, projected onto the section plane. The sign is
+such that a section that accelerates in still air feels `a = −dV/dt`, i.e., the force opposes the
+acceleration of the section.
+
+Setup: a rotor sail with a vertical span and `C_n = C_c = C`, on a body that yaws with a constant
+rate `Ω` about a vertical axis through the body origin, with a constant forward velocity `U` (e.g.,
+through `U_ref`, with the heading in the pose), in calm air. The section velocity relative to the
+ground, in body axes, is `V_B = v_B + Ω × x_B`, which is constant in body axes, so the total felt
+velocity `u_B` is also constant in body axes, while `R u_B` rotates with `Ω`. Definition A
+therefore gives, in body axes:
+
+```
+a = Ω × u_B,        F = C m_ref (Ω × u_B)
+```
+
+`Ω × u_B` lies in the section plane (vertical span, vertical `Ω`), so the projection removes
+nothing, and `C_n = C_c` makes the chord direction irrelevant. Two variants:
+
+- *(a) Non-lifting:* zero spin, so zero circulation and zero induced velocity, `u_B = −V_B`. The
+  force must equal the purely analytical value `F = −C m_ref (Ω × V_B)`.
+- *(b) Lifting:* with spin, so `u_B` includes the induced velocity. The force must equal
+  `C m_ref (Ω × u_B)`, with `u_B` the total felt velocity from the result.
+
+Tolerance: the second-order backward difference of a vector that rotates uniformly has a relative
+error of about `(Ω h)²/3`, so `Ω h` is chosen small (about `10⁻³`), and the tolerance is set from
+this estimate. Only the time steps after the history is filled (and, for (b), after the wake has
+reached a steady state in the body frame) are checked. The naive body-frame derivative (B) gives
+exactly zero, against a correct force of order `C m_ref Ω U`, so the test separates the two
+clearly.
+
+**Physical accuracy of definition A** (limitations, not frame errors; not changed in this update):
+
+- A is exact compared with the Kirchhoff equations for a 2D body in potential flow,
+  `F = −(M dV/dt + Ω × (M V))`, when the added mass is equal in all directions (`C_n = C_c`, e.g.,
+  rotor sails), for any motion, and for all sections in pure translation.
+- For foils (`C_c ≈ 0`) that rotate, A misses the coupling terms between rotation and velocity. The
+  best known example is a foil pitching in a steady flow, where classical theory (Theodorsen) gives
+  a non-circulatory normal force `≈ π ρ b² U α̇` (b = half chord), while A gives zero.
+- The felt acceleration also includes changes in the freestream (gusts) and induced velocities.
+  For an accelerating fluid, there is also a Froude–Krylov term (`ρ · volume · a_fluid`), which is
+  not modeled. It is negligible for thin foils, but of the same size as the added mass for
+  cylinders.
+- Strip theory does not give a unique answer for rotation components that are not around the span
+  (e.g., a roll axis that is not parallel to the span); A handles these through the felt
+  acceleration of the control point.
+
+These are added to `known_missing_features_and_minor_bugs.md` as a later model improvement (a full
+Kirchhoff strip form with the rotation around the span, the Froude–Krylov term for fluid
+acceleration, and possibly the Munk moment), which needs its own decisions on reference points and
+validation, e.g., against Theodorsen. It is new physics, so it is outside the goal of this update.
+In air, the added-mass forces are small in most cases (rough estimate: `m_ref ≈ 700 kg` for a wing
+with 5 m chord and 30 m span, i.e., about 0.7 kN per m/s², against lift forces of the order of
+10–50 kN), and the model is off by default, but they can matter for rotor sails and large motions,
+e.g., in hybrid tests.
+
+### Typed frames
+
+Decided: the **mechanism** for typed frames is general math and lives in **stormath**, while the
+**specific frames** (`Body` and `World`) are declared in **stormbird**, as their meaning (the wind
+defines the world frame, the motion input defines the body frame) belongs to the lifting line
+domain.
+
+**stormath (new module, e.g., `frame`):**
+
+```rust
+/// Marker trait for coordinate frames. Implemented by zero-sized marker structs.
+pub trait Frame: Copy + Clone + Debug + PartialEq {}
+
+/// A free vector (direction, velocity, force, ...) with components in frame F
+#[repr(transparent)]
+pub struct FrameVector<F: Frame>(SpatialVector, PhantomData<F>);
+
+/// A position in frame F
+#[repr(transparent)]
+pub struct FramePoint<F: Frame>(SpatialVector, PhantomData<F>);
+
+/// A rigid transform (unit quaternion rotation + translation) from frame From to frame To
+pub struct RigidTransform<From: Frame, To: Frame> { /* rotation, translation, PhantomData */ }
+
+/// Linear and angular velocity, with components in frame F
+pub struct RigidBodyVelocity<F: Frame> { pub linear: FrameVector<F>, pub angular: FrameVector<F> }
+```
+
+- **Points and vectors are separate types.** A transform applies the translation to points, and
+  only the rotation to vectors. Arithmetic follows: point − point = vector, point + vector = point,
+  vector ± vector = vector, and dot and cross products only between vectors in the same frame. This
+  removes the class of errors where the translation is applied to a velocity, or forgotten for a
+  position (today `transform_point` and `transform_vector` both take a `SpatialVector`).
+- **Transforms are typed with both frames.** `apply` maps `FramePoint<From>`/`FrameVector<From>` to
+  `To`; `inverse()` returns `RigidTransform<To, From>`; composition (`then` or similar) only compiles
+  when the frame in the middle matches. Transforms are applied with explicit methods, not with
+  operators.
+- **Constructors are explicit and named**, e.g., `from_euler_angles(translation, angles,
+  RotationType)` and `from_quaternion(translation, rotation)`. No `unsafe` is used as a marker.
+- **`#[repr(transparent)]`** on the wrappers guarantees the same memory layout as `SpatialVector`.
+  This costs nothing, and allows a small, well-tested helper in stormath to convert slices between
+  `&[FrameVector<F>]` and `&[SpatialVector]` without copying, e.g., for large slices of control
+  points and the frozen wake. It is the only place with `unsafe` code. The `padded_spatial_vectors`
+  feature is unaffected.
+- **Escape hatch:** `.raw()` and an explicitly named constructor (e.g., `from_raw`) let internal
+  code keep plain `SpatialVector` where typing only adds noise.
+- The `Frame` trait requires `Copy + Clone + Debug + PartialEq`, so that the wrappers can derive the
+  same traits through `PhantomData<F>`.
+- **Serialization (decided):** `FrameVector<F>` and `FramePoint<F>` use `#[serde(transparent)]`
+  (with `#[serde(bound = "")]`, so that the marker types do not need to implement serde traits),
+  and serialize exactly as a `SpatialVector` today. Setup files and other JSON with vectors are
+  therefore unchanged by the typing. The frame is not stored in the JSON; it follows from the field.
+  `RigidTransform` serializes as a quaternion and a translation. The only intended changes in the
+  JSON formats are in the results (the pose as a quaternion with the Euler angles next to it, the
+  body velocities, the reference frame velocity and the consistency residual, and the removed
+  coordinate system), and in the builders that lose `output_coordinate_system` or get new fields.
+
+**stormbird:**
+
+```rust
+#[derive(Copy, Clone, Debug, PartialEq)] pub struct Body;
+#[derive(Copy, Clone, Debug, PartialEq)] pub struct World;
+impl Frame for Body {}
+impl Frame for World {}
+
+pub type Pose = RigidTransform<Body, World>;
+```
+
+- The domain alias `Pose` keeps the stormbird code readable in ship terms, while stormath stays
+  general.
+- The wing angle is **not** a separate frame type: the reference geometry of the wings is already
+  given in body axes, so the wing rotation is a transform within `Body` around the stored axis.
+  A frame type per wing would also not work well, as the number of wings is only known at runtime.
+
+**How far the typing goes into the internals (decided, can be revisited).** The goal is a good
+balance: catch the frame errors that actually occur, without introducing unnecessary noise. Three
+levels were considered:
+
+1. *Public API only:* only the functions that users call are typed (`set_motion`, the freestream
+   input, `SimulationResult`, `induced_velocities`), and everything is converted to raw values
+   immediately inside. Catches user errors, but not errors inside the library.
+2. *Data structures and interfaces between modules:* the struct fields and the function signatures
+   between modules are typed as well, while the numerical kernels are not.
+3. *Everything typed:* also the kernels and the geometry helpers in stormath. Little extra safety,
+   as kernels work within one frame, but the most noise.
+
+**The target is level 2:**
+
+- Typed: the fields of the data structures that hold geometry, velocities and forces, e.g., the
+  body geometry of the line force model (`FrameVector<Body>`/`FramePoint<Body>`), the world
+  snapshot (`FramePoint<World>`), the dynamic wake points, the felt velocities, the frozen wake
+  after the conversion to the body frame, the forces and the results; and the signatures of the
+  functions between modules, e.g., the felt-velocity function, the solver input, the wake update
+  and the conversion of the frozen wake.
+- Not typed: the numerical kernels (induced velocity from vortex lines and panels, the sectional
+  models, linear algebra, the general geometry helpers in stormath). They always work within a
+  single frame, so typing them gives little. They keep plain `SpatialVector`, and the typed callers
+  use `.raw()`/`from_raw` at the call, or the kernel gets a thin generic wrapper
+  (`fn f<F: Frame>(...) -> FrameVector<F>`) where that is simpler.
+- The errors that this level is meant to catch are the kind that have actually occurred, where a
+  value from one frame was passed to code that expected another: e.g., body-frame forces projected
+  onto the world-frame CFD grid in the actuator line, and the dot product of a global velocity with
+  a body-frame force in the loading optimization.
+- Edge cases, e.g., whether `SpanLine` should be generic over the frame, or whether the world
+  snapshot only stores typed points, are decided during the implementation.
+
+**This decision can be revisited.** If the typing gives more noise than safety in some part of the
+code (e.g., many `.raw()`/`from_raw` calls in a hot loop or in code that only works in one frame),
+the line can be moved towards level 1 there. If a frame error is found in code that is not typed,
+the line can be moved towards level 3 there. Such changes should be noted in this plan, with the
+reason.
+
+**Naming (decided):** `SpatialVector` is kept unchanged as the raw, untyped storage type: its broad
+meaning (anything spatial, no frame) is the right description of the layer below the typed
+wrappers. Renaming it (e.g., to `Vec3`) would touch more than 2000 uses across the workspace, with
+no relation to the goal of this update, and would make the comparison against the reference
+results harder to review. The typed names are prefixed with `Frame` so that they show the relation
+to `SpatialVector` and do not clash with other names (a bare `Vector` would clash with glob imports
+and be easy to confuse with `Vec` or the vectors in the matrix and solver code):
+
+| Layer | Type | Meaning |
+|---|---|---|
+| Raw storage | `SpatialVector` | three components, no frame, point or vector |
+| Typed | `FrameVector<F>`, `FramePoint<F>` | a vector or point in frame `F` |
+| Between frames | `RigidTransform<From, To>` | the only way to convert between frames |
+| Velocities | `RigidBodyVelocity<F>` | linear and angular velocity, with components in `F` |
+| stormbird alias | `Pose = RigidTransform<Body, World>` | the pose of the body |
+
+**Limitation of frame typing:** the types protect which *axes* a vector is expressed in, not what
+a motion is measured *relative to*. Converting a velocity between frames that move relative to
+each other needs `v + ω × r`, not only a rotation, which the types can not enforce. The single
+felt-velocity function and `RigidBodyVelocity` are therefore still needed, and `RigidTransform`
+should only offer the pure rotation for vectors, with documentation that this is not a velocity
+transformation between moving frames.
+
+**Inspiration from sguaba.** The crate [sguaba](https://github.com/helsing-ai/sguaba) (type-safe
+coordinate systems in Rust, version 0.10 when this plan was written) has a similar but broader
+scope, and can be used as inspiration during the implementation. It is **not** to be used as a
+dependency. Ideas taken from it:
+
+- separate types for points (`Coordinate<In>`) and vectors (`Vector<In>`), each tagged with the
+  coordinate system,
+- transforms typed with both systems (`RigidBodyTransform<From, To>`, `Rotation<From, To>`), where
+  `inverse()` swaps the type parameters and composition checks the frame in the middle at compile
+  time,
+- a unit quaternion as the internal representation of rotations,
+- builders for Euler/Tait-Bryan angles that make the order of the rotations explicit, which
+  corresponds to the `RotationType` handling at the edge of our API.
+
+Ideas from sguaba that are deliberately **not** taken:
+
+- `unsafe` constructors as a marker for frame assertions (its documentation calls this a slight
+  abuse of `unsafe`); we use explicitly named constructors and documentation instead,
+- units through `uom`, the NED/ENU/FRD conventions, and the `system!` macro; our world frame is
+  arbitrary and defined by the wind environment, so plain marker structs and one trait are enough,
+- the non-standard operand order of `*` for transforms; we use explicit methods,
+- the dependencies on nalgebra and uom; stormath stays free of them.
+
+### Wake boundary
+
+Both wake types stay in the world frame (symmetry plane, convection with the air, no numerical
+drift from rotating-frame convection). The boundary is the frozen wake:
+
+- A world-frame snapshot of the wing geometry (span points, control points, chord vectors) is built
+  from the body geometry and the pose once per time step, in one place. It is used by the wakes,
+  the freestream points and the exports.
+- The frozen wake is built in the world frame as today, and its induced-velocity matrix and fixed
+  induced velocities are rotated to the body frame once per time step. The solver then works only
+  in the body frame.
+- The shedding direction of the first wake panels uses the felt velocity rotated to the world frame.
+- `induced_velocities` on the simulation keeps taking and returning world-frame values.
+
+### Wing rotation axis and wing angle motion
+
+**Today:** the axis of the local wing angle is computed on the fly from the direction of the first
+span line (`LineForceModel::wing_rotation_axis`), and the wing angle only rotates the chord vectors
+around this direction. There is no rotation point, and the span lines are not moved. This is only
+correct for straight wings rotated around their own span.
+
+**New: explicit, stored rotation axis.**
+
+- The line force model stores a rotation axis per wing, e.g., a `WingRotationAxis { point,
+  direction }` in the body frame (before any wing angle is applied), with a normalized direction.
+- `WingBuilder` gets an optional field for it (e.g., `rotation_axis: Option<WingRotationAxisBuilder>`
+  with `point` and `direction`). When it is not given, the default is the start point of the first
+  span line and the direction of the first span line, including the sign, so that existing setups
+  with straight wings give identical results and the positive direction of the wing angles is
+  unchanged.
+- The builder validates the input: a direction of zero length is an error. A rotation axis that is
+  far from the wing is allowed, but documented.
+- `wing_rotation_axis` and `wing_rotation_data` return the stored axis instead of computing it.
+- The axis is only set through the builder, and can not be changed after the model is built. No
+  setter is added to the line force model or the interfaces (Python, C, FMU).
+- The same field is added to the wing builder in stormbird_setup, and documented in the book
+  (`building_line_model.md` and `move_line_models.md`).
+
+**New: the wing angle rotates the whole wing.**
+
+- The wing angle rotates the span lines, control points and chord vectors around the stored axis,
+  i.e., the body geometry of the wing is the reference geometry rotated by the wing angle. For the
+  default axis and a straight wing, the span lines lie on the axis and do not move, so the results
+  are identical to today.
+- **Deliberate change for non-straight wings (bug fix).** Today, a wing that is not straight
+  (e.g., kinked or curved) with a non-zero wing angle only gets its chords rotated, while the span
+  lines stay in place. This is physically inconsistent, as a real wing that is turned moves its
+  whole span. With the new design, the same input also rotates the span lines, so the results
+  change. This is treated as a bug fix (see [Known bugs](#known-bugs-addressed-by-this-update)),
+  done in its own commit with a test that shows the expected change. Only straight wings are
+  tested and used today, so no existing tested setup is affected.
+- The wing angle rate (only from the finite difference in the tracker, see
+  [Motion input](#motion-input)) adds `ω_k a_k × (x_B − p_k)` to
+  the motion velocity, and is included in the acceleration for added mass. For a straight wing with
+  the default axis, the contribution is zero at the control points.
+
+**Other code that uses the first span line as the axis of the wing** (decided):
+
+- The apparent wind direction measured for the controller
+  (`apparent_wind_direction_from_velocity_and_line_force_model` in `wind/environment.rs`) is
+  measured **around the stored wing rotation axis**, relative to the non-rotated chord of the first
+  line element, with both the chord and the velocity projected onto the plane normal to the axis.
+  Today it is measured around the first span line, so the default axis gives identical results,
+  including the sign convention (the separate known issue with the sign of the apparent wind
+  direction is not changed by this). The measurement is done in the body frame, so the chord is no
+  longer transformed with the rigid body motion.
+- The gyroscopic moments keep using the **span direction** as the spin axis of the rotor, as the
+  spin axis is a property of the rotor and not of how the wing is turned. The angular velocity in
+  the gyroscopic moments is the body angular velocity `ω_B` only, **without** the wing angle rate
+  `ω_k a_k`: the gyroscopic moment is a rotor sail feature, and wing angles are not relevant for
+  rotor sails.
+- The angle of attack keeps using the span direction of each line element.
+
+### Results and outputs
+
+- `SimulationResult` is always in the body frame and contains the pose, the body velocities and
+  the reference frame velocity, so that it can be converted. The pose is stored as a quaternion,
+  and the Euler angles (with the `rotation_type` of the model) are given next to it for
+  readability.
+- `SimulationResult::to_world()` (and the same in Python) converts forces `R F`, moments
+  `R M + t × R F` (about the world origin, matching the current `Global` output), control points
+  and velocities.
+- `output_coordinate_system` is removed from the line force model builder, together with
+  `CoordinateSystem` in `SectionalForcesInput` and `SectionalForces`.
+- The FMU always outputs forces and moments in the body frame, with moments about the body origin.
+  There is no option for world-frame outputs, as the intended use cases of the FMU always need
+  body-frame forces. FMU setups that currently use the default `Global` output will get different
+  outputs when there is rotation, which must be stated clearly in the change log and the FMU
+  chapter of the book.
+- VTK exports of the wakes stay in the world (reference) frame, as today. stormbird has no export
+  of the sail geometry; if stormflow or the interfaces export it, they use the world snapshot.
+
+### Wind and ship directions
+
+Decided:
+
+- `zero_direction_vector` (together with `wind_rotation_axis` and `up_direction`) defines the
+  direction of the wind, and is a **world-frame** axis.
+- `thrust_direction` in the complete sail model is a **body-frame** axis, as the thrust direction
+  follows the heading of the ship. The thrust is computed from the body-frame forces directly, and
+  the ship velocity along the thrust direction from the body-frame velocity, which fixes the frame
+  mix in the loading optimization.
+
+Today `zero_direction_vector` also has two roles that are really ship directions, and that are
+only the same as the wind reference while the pose is the identity:
+
+1. The direction of the scalar ship velocity in the complete sail model:
+   `ship_velocity_vector = −ship_velocity · zero_direction_vector`.
+2. The reference of the apparent wind direction used to look up the inflow corrections
+   (`apparent_wind_direction_from_condition_and_linear_velocity` and
+   `apparent_wind_direction_from_velocity_based_on_rotation_axis` in `wind/environment.rs`).
+   The corrections describe the disturbance from the ship, so the direction must be measured
+   relative to the ship, i.e., in the body frame.
+
+Decided: these two roles get explicit body-frame definitions, with defaults that give identical
+results to today for the identity pose:
+
+- the scalar ship velocity is along the body-frame `thrust_direction` (default `(−1, 0, 0)`, which
+  is today's `−zero_direction_vector`), and becomes a reference frame velocity through the pose,
+  `U_ref = R (U_ship · thrust_direction)` with `thrust_direction` normalized. This gives the same
+  ship velocity vector as today (`−U_ship · zero_direction_vector`) for the identity pose and the
+  default values,
+- the inflow corrections get their own body-frame reference direction and rotation axis (defaults
+  `(1, 0, 0)` and `(0, 0, −1)`, i.e., today's defaults of the wind environment), and the apparent
+  wind direction for the lookup is measured from the body-frame felt velocity.
+
+Using the same field for a world and a body axis would hide errors whenever the pose is the
+identity, which is the case for all current tests, so the roles should not share a field.
+
+### Actuator line
+
+Moving wings in a static CFD mesh is **not** implemented in this update, and moving meshes are out
+of scope. The actuator line uses the identity pose, so body and world are the same. This is
+**enforced, not assumed**: the actuator line has no `set_motion` (or other motion input), and the
+identity pose is built in, so motion can not be given by mistake. The code is still structured so
+that moving wings later only need the motion input and an update of the affected cells:
+
+- the sampled CFD velocities are converted from world to body (identity for now) before use,
+- the forces to project are converted from body to world as the last step, which also removes the
+  issue with body-fixed output in the actuator line.
+
+## What changes
+
+### stormath
+
+- [ ] New `Quaternion` (unit quaternion) rotation type, the canonical representation of rotations:
+  conversion from and to Euler angles for all `RotationType` variants, composition, inverse,
+  renormalization, and conversion to and from rotation vectors (exp/log map). The log map uses the
+  sign convention with a non-negative scalar part, so that `q` and `−q` give the same rotation
+  vector, and is robust for all angles up to π. Comparisons and tests must account for `q` and `−q`
+  being the same rotation.
+- [ ] New fixed-size 3×3 rotation matrix type (the existing `Matrix<T>` is dynamically sized), used
+  for fast transformation of many vectors. Computed from the quaternion, not stored as state.
+- [ ] Averaging of rotations with quaternions, for the moving average filter of the FMU (replaces
+  the averaging of unwrapped Euler angles, see the FMU item below).
+- [ ] New `frame` module with the `Frame` trait, `FrameVector<F>`, `FramePoint<F>` (with
+  `#[repr(transparent)]`), their arithmetic, `.raw()`/`from_raw`, and zero-copy slice conversion,
+  see [Typed frames](#typed-frames).
+- [ ] New `RigidTransform<From, To>` (unit quaternion + translation), with a method that returns
+  the rotation matrix. The hot loops (world snapshot, rotation of the frozen wake) compute the
+  matrix once per time step and use it for all vectors. Typed `apply`, `inverse` and composition,
+  and named constructors from Euler angles and quaternions.
+- [ ] New `RigidBodyVelocity<F>` type (linear + angular), with the velocity at a point.
+- [ ] Angular velocity from two poses via the log map of the relative rotation, giving the body
+  angular velocity directly. Fixes the sign bug close to π, tested with signed axes.
+- [ ] Non-uniform second-order backward difference in `finite_difference.rs`.
+- [ ] Remove `RigidBodyMotion` and the Euler-angle-specific helpers that are no longer needed
+  (`rigid_body_motion.rs`, parts of `spatial_vector/transformations.rs`). Breaking change; add to
+  the unreleased change log entry.
+
+### stormbird
+
+- `common_utils`
+  - [ ] New frames module: the `Body` and `World` marker types and the `Pose` alias, using the
+    stormath `frame` module.
+  - [ ] `forces_and_moments.rs`: remove `CoordinateSystem`, moments always about the body origin.
+  - [ ] `flow_derivatives.rs`: replaced by the kinematics tracker, which stores the history of the
+    total felt velocity (including induced velocities) as world-axis vectors (definition A).
+  - [ ] `results/simulation.rs`: body-frame results, `to_world()`, simplified
+    `felt_velocity_minus_rotational_motion` helpers (used by the controller measurements).
+- `line_force_model`
+  - [ ] `mod.rs`, `data_update.rs`, `data_access.rs`: body geometry (reference geometry rotated by
+    the wing angles around the stored axes) replaces `*_local`/`*_global`; the world snapshot is
+    built by one function; remove the motion setters and `update_global_data_representations`.
+  - [ ] `mod.rs`, `data_access.rs`: stored rotation axis per wing; `wing_rotation_axis` and
+    `wing_rotation_data` return the stored value.
+  - [ ] `builder/single_wing.rs`: optional rotation axis (point and direction) with the default from
+    the first span line, and validation.
+  - [ ] `builder/mod.rs`: remove `output_coordinate_system`; the initial pose (translation,
+    rotation and `rotation_type`) stays in the builder, and is the pose used until motion is set.
+  - [ ] `force_calculations.rs`: one felt-velocity function; remove all `match
+    output_coordinate_system` blocks; added-mass force from the acceleration of definition A,
+    rotated to the body frame (see [Flow acceleration for added mass](#flow-acceleration-for-added-mass)).
+  - [ ] `added_mass.rs`: use the chord projected into the section plane (known bug, same code).
+- `lifting_line`
+  - [ ] `simulation.rs`: motion input, tracker, world snapshot, explicit step ordering; current
+    reference frame velocity as persistent state, with the initial value in the simulation builder.
+  - [ ] `solvers/iterative.rs`, `solvers/linearized.rs`: body frame only, remove the
+    `CoordinateSystem::Global` arguments.
+  - [ ] `wake/*`, `frozen_wake`: world snapshot as input, frozen wake rotated to the body frame;
+    align freestream samples with the points they advance (known bug).
+  - [ ] `complete_sail_model`: ship velocity through the reference frame velocity; corrections on
+    the felt velocity; steady-state calls bypass the tracker; `thrust_direction` in the body frame.
+- `wind/environment.rs`
+  - [ ] Wind field stays world frame. `zero_direction_vector`, `wind_rotation_axis`,
+    `up_direction` and the water plane height are world-frame quantities that define the wind
+    (decided).
+  - [ ] Separate the two ship-related roles of `zero_direction_vector`: the scalar ship velocity
+    along the body-frame `thrust_direction`, and a body-frame reference direction and rotation
+    axis for the inflow corrections, see [Wind and ship directions](#wind-and-ship-directions).
+- `controller`
+  - [ ] Inputs from the body-frame felt velocity; the freestream-based path uses the same felt
+    velocity function as the solver.
+- `actuator_line`
+  - [ ] Identity pose built in (no motion input on the actuator line), explicit world-to-body and
+    body-to-world conversions at the boundaries.
+
+### Interfaces, stormflow and docs
+
+- [ ] pystormbird: replace the motion setters with the motion input; results conversion helpers.
+- [ ] cstormbird (and `cstormbird.h`): same, replacing the seven motion functions.
+- [ ] FMU: map inputs to the motion input. The motion velocity inputs are in the body frame by
+  default, i.e., (u, v, w) and (p, q, r): the default of `motion_velocity_in_body_fixed_frame`
+  changes from `false` to `true` (also in stormbird_setup), and the change of default is stated
+  clearly in the change log and the FMU chapter, as setups that rely on the old default change
+  meaning without an error.
+  - Mapping of the FMU motion inputs to `MotionInput` in every time step (`update_motion` in the
+    FMU), keeping today's logic:
+
+    | FMU state / parameters | `body_velocity` |
+    |---|---|
+    | first time step (motion not initialized, also after a model switch without carried-over motion), or `steady_state` | `Static` |
+    | `use_motion_velocity = false` | `FiniteDifference` |
+    | `use_motion_velocity = true` | `Given`, with the frame from `motion_velocity_in_body_fixed_frame` |
+
+    The pose is always the translation and rotation inputs, with the `RotationType` of the model.
+    The first-step `Static` is FMU behaviour, as today (a ship far from the origin or with a heading
+    would otherwise get a large velocity), and is independent of the builder-pose rule of the
+    simulation. With `steady_state`, the complete sail model's steady-state calls are used, which
+    bypass the tracker, as today.
+  - Replace `use_motion_velocity_linear_as_freestream` with a clearly named parameter for how the
+    reference frame velocity is set, e.g., zero (default) or equal to the linear motion velocity
+    input (converted to world axes with the current pose when given in the body frame), in which
+    case the documentation must state that the translation input must not contain the same motion.
+    This reproduces today's behaviour, which is only valid with zero translation (as documented
+    today): with `use_motion_velocity = true`, the given linear velocity is the total velocity and
+    equals the reference frame velocity; with `false`, the finite difference of the (zero)
+    translation plus `U_ref` gives the same. A non-zero translation in this mode shows up in the
+    motion consistency residual.
+  - Output the motion consistency residual.
+  - Outputs always in the body frame (no output-frame option).
+  - Model switch: carry over only the previous body pose and the reference frame velocity to the
+    fresh model (same `RotationType` only, as today), see
+    [One owner of time history](#one-owner-of-time-history). The existing test
+    `switching_gives_the_same_result_as_a_fresh_start` must still pass.
+  - Moving average filter on the new inputs, with the rotations averaged as quaternions.
+  - Check the FMU tests that depend on the output coordinate system.
+- [ ] stormbird_setup: the inflow-correction tools (`InflowCorrectionsSingleDirection
+  .from_simulation_result` and the tuning from measured forces) must use the body-frame reference
+  direction of the corrections and the ship velocity along `thrust_direction`, instead of
+  `zero_direction_vector`; add the new reference direction and axis to the corrections setup.
+- [ ] stormbird_setup: remove `output_coordinate_system`, add the optional wing rotation axis to
+  the wing builder, update FMU setup, and update the result classes to the new `SimulationResult`
+  format (pose as quaternion and Euler angles, body velocities, reference frame velocity,
+  consistency residual, no coordinate system), with the `to_world()` helper.
+- [ ] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose.
+- [ ] Book: rewrite `line_model/move_line_models.md`, and update force calculations, velocity
+  input, wake, complete sail model, FMU, Python and C interface chapters.
+- [ ] Change logs (stormath, stormbird, interfaces), added to the unreleased entries.
+- [ ] `known_missing_features_and_minor_bugs.md`: remove the items that are fixed, and add the
+  limitations of the added-mass model (rotation coupling terms for foils, Froude–Krylov term for
+  fluid acceleration, rotation components not around the span), see
+  [Flow acceleration for added mass](#flow-acceleration-for-added-mass).
+
+## Where the code should become simpler
+
+- `force_calculations.rs` and `forces_and_moments.rs`: all `match CoordinateSystem` blocks go
+  away, together with the transformation of the force input to the output frame.
+- The solvers and the controller: no coordinate system arguments.
+- The body geometry only changes when the wing angles change, so the force path no longer depends
+  on a cache that must be updated after every motion change.
+- One felt-velocity function replaces the separate versions in the solver, the wakes, the
+  complete sail model, the controller and the FMU checks.
+- The motion setter variants disappear from `LineForceModel`, pystormbird, cstormbird and the FMU,
+  and the order of calls no longer matters.
+- The complete sail model: the `_with_ship_velocity_vector` variants and the special handling of
+  sail motion in `freestream_velocity_internal` collapse into the reference frame velocity.
+- Apparent wind direction and inflow corrections: measured relative to the ship directly, without
+  transforming the chord with the rigid body motion.
+- FMU model switching: carry over the previous pose with one method, instead of copying
+  `RigidBodyMotion` and calling `update_global_data_representations`.
+
+## Where challenges are expected
+
+1. **The world/body boundary in the wakes.** The world snapshot, the frozen wake rotation, the
+   shedding direction and the symmetry plane must all refer to the pose at the same instant. Errors
+   here only show up with rotation, so they must be tested with rotating cases.
+2. **Reference frame velocity and consistency of the input.** If the pose and the velocities do not
+   describe the same motion (e.g., surge given as velocity, fixed translation, and no reference frame
+   velocity), the forces are right but the wake is wrong. This is the most likely user error left,
+   and needs clear documentation. The motion consistency residual in the result makes it visible.
+   It is reported in physical units without a fixed limit, so tests and users must judge it
+   against the scale of each case (see the definition in
+   [Reference frame velocity](#reference-frame-velocity)).
+3. **Added-mass acceleration in a rotating frame.** Decided to keep the current definition (A),
+   see [Flow acceleration for added mass](#flow-acceleration-for-added-mass). The challenge is to
+   implement it without falling into the naive body-frame derivative (B), which misses `ω × u`
+   and looks natural in a body-frame code base. Covered by the steady-turn test.
+4. **Wing angle rates from the controller.** The controller changes the wing angles in steps, which
+   gives large rates in a single time step for wings that are not straight (or rotated around an
+   axis away from the span), and therefore spikes in velocity and added mass. Decided: the rate
+   limiting stays in the controller (`max_local_wing_angle_change_rate`), and no extra smoothing
+   is added in the motion code. Without a rate limit, spikes are accepted, as the effect is small
+   in practice (most wings are straight, and most controllers use a rate limit). To be documented
+   in the book (controller and motion chapters):
+   - the spikes only occur for wings that are not straight or have an offset rotation axis,
+   - the rate limit uses the time since the last controller update, so with
+     `time_steps_between_updates = N > 1`, the change allowed over N time steps is applied in one
+     time step. The finite-difference rate is then up to N times the limit in that step, and zero
+     in the next N − 1 steps. The motion is right on average, but applied in bursts. With the
+     default of one time step between updates, the rate never exceeds the limit.
+
+   The finite difference of the wing angles in the tracker must use the unwrapped difference
+   across ±π, consistent with `limit_angle` in the controller: a change from 179° to −179° is
+   +2°, not −358°. This needs a test.
+5. **Moment reference point.** Body moments are about the body origin, while the current global
+   moments are about the world origin. The world conversion must include `t × F`, and users of the
+   current global output must be told.
+6. **Euler angles and angular velocity conventions.** Body vs world angular velocity, the
+   conversion of Euler angles for all `RotationType` variants, and the FMU moving-average filter on
+   angles must all be consistent with the new rotation type.
+7. **Separating refactoring from bug fixes.** Several known bugs are in the same code. Changes in
+   results must be attributable to a specific fix, so the order of the steps matters.
+8. **Wind environment conventions.** `zero_direction_vector`, `up_direction` and the water plane are
+   world quantities, while the ship direction is a body quantity. With the identity pose they are the
+   same, which hides mistakes; tests must use rotated poses.
+9. **Breaking changes in all interfaces.** Python, C, FMU, stormbird_setup and the book must all be
+   updated together, and existing setup files with `output_coordinate_system` must give a clear
+   error.
+
+## Known bugs addressed by this update
+
+Each bug fix that changes results is done in its own commit, in the step where the affected code
+is rewritten (see [Steps](#steps)), with a test that shows the expected change. The rest of the
+step must still reproduce the reference results.
+
+| # | Bug (from `known_missing_features_and_minor_bugs.md`, unless noted) | Fixed by | Step | Test that shows the change |
+|---|---|---|---|---|
+| 1 | Angular-velocity sign close to a half turn | log map of the relative rotation | 4 | constant rotation close to π, with signed axes, gives the exact angular velocity |
+| 2 | Flow acceleration assumes a constant time step | tracker with time-step history | 4 | non-uniform time steps against an analytical acceleration |
+| 3 | Dynamic-wake freestream samples refer to the old geometry | step ordering, world snapshot | 5 | height-varying wind with heave: samples equal the wind at the current positions |
+| 4 | Added-mass decomposition for nonorthogonal chord and span | chord projected into the section plane | 5 | chord not orthogonal to the span, against an analytical force |
+| 5 | Wing angle only rotates the chords, not the span lines (found during planning) | whole wing rotated around the stored axis | 7 | kinked wing with a wing angle, against analytical geometry |
+| 6 | Inflow corrections depend on how ship motion is supplied | single felt velocity, corrections on the felt velocity | 8 | ship speed as apparent wind, as `U_ref`, and as pose change give the same forces |
+| 7 | Controller freestream-based updates omit rigid-body sail motion | single felt velocity | 8 | freestream-based and result-based controller inputs agree with motion |
+| 8 | Loading optimization mixes global velocity and body-fixed force | body frame only, `thrust_direction` in body frame | 8 | rotated pose and wind give the same optimal loading as the identity pose |
+| 9 | Steady-state simulations retain added-mass history | steady-state calls bypass the tracker | 8 | repeated steady-state calls with added mass give the same result as a fresh model, and the tracker history is unchanged by a steady-state call |
+| 10 | Actuator line body-fixed output | conversion to world as the last step | 10 | projected forces equal the world-frame forces |
+
+Not a change in results, but also addressed: awkward motion definitions (this plan, steps 4 and
+11).
+
+## Verification
+
+- **Reference results before any change (step 0).** Record results from the current code
+  (forces, moments, circulation, angles of attack, felt velocity magnitudes) for a fixed set of
+  cases, in both output coordinate systems:
+  - finite difference motion, explicit global velocities and explicit body velocities,
+  - ship velocity as freestream vs as translation,
+  - roll with heading, pitch, yaw rate, and combined rotations for several `RotationType`s,
+  - quasi-steady and dynamic wake, with and without symmetry plane,
+  - added mass and gyroscopic moments turned on,
+  - complete sail model with inflow corrections and controller, and the FMU.
+- **Refactoring steps must reproduce the reference** (body output compared directly, global output
+  through `to_world()`), to round-off. Every deviation must be traced to a listed bug fix, which is
+  done in its own commit with a test that shows the expected change.
+- **Reference harness (set up in step 0).** Designed so that the reference data does not depend on
+  the API that is replaced:
+  - *Cases as data.* Each case is a JSON file with the builder setup and a motion script per time
+    step (time, translation, Euler angles and `RotationType`, velocities and the frame they are
+    given in, reference frame velocity / ship velocity in the freestream, wing angles, wind). A small
+    test adapter turns a case into API calls: the old setters in step 0, `set_motion` from step 4.
+    Only the adapter is rewritten when the API changes; the case files and reference data are not
+    touched.
+  - *Neutral output format.* The reference outputs are stored in a small dedicated format (plain
+    arrays per time step: forces, moments, circulation, angles of attack, felt velocities, in both
+    the body and the global output), not as `SimulationResult` JSON, as that format changes in
+    this update. The files are committed to the repository (e.g.,
+    `stormbird/src/lifting_line/tests/reference_data/motion_rework/`).
+  - *Generation.* An `#[ignore]` test generates the files. The commit it is run on is tagged (e.g.,
+    `motion-rework-reference`), so the reference can always be regenerated from the old code.
+  - *Tolerances* (starting values, settled in step 0): relative `1e-9` of the magnitude of each
+    series in `f64`, with the solvers run to tight convergence in the reference cases, as the
+    quaternion-based transforms change the order of the operations and the results will not be
+    identical to the last bit. With `single_precision`, the comparison against the `f64` reference
+    is a sanity check only, with a relative tolerance of about `1e-4`.
+  - *Bug-fix commits* regenerate only the reference files that the fix affects, and record this in
+    a small manifest (file → bug number in the table in
+    [Known bugs](#known-bugs-addressed-by-this-update)), so that every change in results is visible
+    in the diff.
+  - *Size.* The cases are kept small (few sections, about 20–50 time steps), so that they run as
+    part of `cargo test --release`.
+  - *FMU and Python.* Reference outputs are made with the interfaces built from the tagged commit,
+    stored in the same neutral format, and compared in step 11.
+  - *Temporary.* The harness only checks that the rework preserves the results of the old code,
+    and is removed (case files, adapter, reference data and manifest) in the last step. Kept as
+    permanent snapshot tests, it would freeze today's numbers and have to be regenerated for every
+    later deliberate change in results. The permanent protection comes from the analytical and
+    invariance tests below. Before the harness is removed, it is checked that each kind of
+    reference case is covered by at least one permanent test, and missing tests are added. The
+    tagged commit keeps the harness available if it is needed again.
+- **New invariance tests:**
+  - the motion consistency residual, linear and angular: zero to round-off for the exact cases,
+    second-order convergence for consistent oscillating input, and recovery of injected errors
+    (missing reference frame velocity, motion counted twice, angular velocity in the wrong frame),
+    see the test list in [Reference frame velocity](#reference-frame-velocity),
+  - the same physical motion split differently between reference frame velocity and pose gives the
+    same forces, for all three `BodyVelocityInput` variants (`Static` with `U_ref` gives the same
+    felt velocity as the corresponding `Given` input),
+  - a reference frame velocity with a component normal to a symmetry plane gives an error,
+  - rotating the whole setup (pose and wind) gives the same body-frame results, also with inflow
+    corrections and the complete sail model (the ship velocity follows `thrust_direction` and the
+    corrections are looked up relative to the ship),
+  - finite-difference motion vs the corresponding explicit velocities,
+  - a ship with constant velocity given only through the initial reference frame velocity in the
+    builder (no `set_motion`, true wind as freestream) gives the same forces as the same case
+    given as apparent wind with `U_ref = 0`, and the same dynamic wake relative to the ship,
+  - a reference frame velocity set once with `Some` is kept in later steps with `None` and in steps
+    without `set_motion`,
+  - a time step without `set_motion` keeps the previous pose with zero motion velocity, and a
+    following finite-difference step uses the last pose; repeated `set_motion` calls replace each
+    other,
+  - body vs world velocity input,
+  - the default rotation axis gives identical geometry and results to today for straight wings,
+    also for raked (straight but inclined) wings and multi-wing setups,
+  - a kinked wing with a non-zero wing angle has its span lines rotated around the default axis
+    (analytical geometry), which is the deliberate change from today,
+  - an explicit rotation axis equal to the default gives identical results to leaving it out,
+  - the first time step with `FiniteDifference` input is taken against the builder pose and the
+    initial wing angles (as today), and a `Static` first step followed by `FiniteDifference` gives
+    zero velocity in the first step and a finite difference against the `Static` pose in the second,
+  - the wing angle rate from finite differences is correct across ±π (e.g., 179° to −179°
+    gives +2°), and a controller with a rate limit and one time step between updates never gives
+    a rate above the limit,
+  - the controller's apparent wind direction is measured around the stored rotation axis (checked
+    with an axis that differs from the span direction), while the gyroscopic moments follow the
+    span,
+  - an explicit axis away from the wing moves the span lines as expected (analytical geometry),
+  - straight wing with a changing wing angle gives zero motion velocity at the control points; a
+    curved wing, or a wing with an offset axis, rotating in still air matches the analytical
+    velocity,
+  - analytical added-mass and gyroscopic cases with rotation, including a rotor sail (`C_n = C_c`)
+    in a steady turn in calm air (non-lifting: `F = −C m_ref (Ω × V_B)` with `V_B` the section
+    velocity relative to the ground; lifting: `F = C m_ref (Ω × u_B)` with `u_B` the total felt
+    velocity), as specified in
+    [Flow acceleration for added mass](#flow-acceleration-for-added-mass) (this fails for the
+    naive body-frame derivative), and a wing with a changing wing angle around an offset axis,
+  - exact angular velocity for constant rotation, including close to π, with signed axes,
+  - non-uniform time steps for the flow acceleration.
+- Run the tests with `cargo test --release` in stormath and stormbird, also with
+  `--features parallel` and `--features single_precision`, plus the interface tests.
+
+## Steps
+
+0. [ ] Reference results and tests from the current code: case files, test adapter for the
+   current API, neutral output format, generated reference data, tagged commit, and the
+   tolerances (see the reference harness in [Verification](#verification)). Before the reference
+   is generated, switch the interfaces to the local crates (see [Local dependencies](#local-dependencies)).
+   Also add the steady-turn added-mass test (see
+   [Flow acceleration for added mass](#flow-acceleration-for-added-mass)) against the current
+   code: today's code uses definition A, so it should pass; if it does not, the problem is
+   reported before the rework starts.
+1. [ ] stormath: quaternion, `frame` module (`FrameVector`, `FramePoint`, `RigidTransform`,
+   `RigidBodyVelocity`), log-map angular velocity, non-uniform finite difference (the old types
+   kept until step 9).
+2. [ ] stormbird frames module: `Body`, `World` and the `Pose` alias.
+3. [ ] Line force model: stored wing rotation axes with builder support (default identical to
+   today, checked against the reference), body geometry, world snapshot.
+4. [ ] Motion input (including the reference frame velocity and the motion consistency
+   residual), kinematics tracker, single felt-velocity function. Bug fixes 1 and 2.
+5. [ ] Solvers and force calculations in the body frame; frozen wake rotated; wakes on the world
+   snapshot; body-frame results and `to_world()`, so that both the body and the global reference
+   outputs can be checked from this step on. Check against the reference. Bug fixes 3 and 4.
+6. [ ] Removal of `output_coordinate_system` (builder, `CoordinateSystem` in the force input and
+   output, and the remaining code paths), with a clear error for setup files that still contain
+   it. Check against the reference.
+7. [ ] Wing angle motion (new feature): the wing angle rotates the whole wing around the stored
+   axis (bug fix 5, for non-straight wings), and the wing angle rate in the motion
+   velocity. Until this step, the body geometry keeps today's behaviour (only chords rotated), so
+   steps 3–6 can be checked against the reference.
+8. [ ] Complete sail model (ship velocity through the reference frame velocity), wind
+   environment, inflow corrections, controller. Bug fixes 6–9.
+9. [ ] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers that are no
+   longer used).
+10. [ ] Actuator line boundaries (identity pose). Bug fix 10.
+11. [ ] Interfaces: the remaining interface work that is not forced by an earlier API change
+    (new FMU parameters and the replacement of `use_motion_velocity_linear_as_freestream`, the
+    consistency residual output, stormbird_setup, the FMU and Python reference comparison), and
+    the stormflow and OpenFOAM checks.
+12. [ ] Book, change logs, known-bugs list. Check that the permanent tests cover each kind of
+    reference case, then remove the reference harness.
+
+Rules for all steps:
+
+- **Results:** a change in results compared with the reference is only allowed as a bug fix from
+  the table in [Known bugs addressed by this update](#known-bugs-addressed-by-this-update), in its
+  own commit within the step given there, with a test that shows the expected change. The
+  restructuring in the rest of the step must reproduce the reference. A new change in results that
+  is found during the implementation is added to the table before it is fixed.
+- **Everything compiles after every step.** A step that changes or removes a public API (e.g., the
+  motion setters in step 4, `CoordinateSystem` in steps 5–6, `RigidBodyMotion` in step 9) also
+  updates the interfaces that use it (pystormbird, cstormbird and `cstormbird.h`, the FMU and its
+  utilities, `cpp_actuator_line`, stormflow), so that all crates compile and their tests pass at
+  the end of the step. There are no deprecated shims and no period where the interfaces are
+  broken. Step 11 only contains the interface work that is not forced by an earlier change.
+- **Finishing a step:** run the tests listed in [Verification](#verification) for all affected
+  crates, update the checkboxes in this plan (`[x]` for the step and the items in
+  [What changes](#what-changes) that are done) and the *Current state* line at the top, and note
+  any decision that was made or revisited during the step, with the reason.
+
+### Local dependencies
+
+Nothing is published while this work is in progress. The new versions of stormath and stormbird
+are only published when the rework is complete and verified, and the publishing is done by the
+user, not as part of the steps.
+
+All interface code and tests use the local crates. In step 0, every crate that depends on
+stormbird or stormath gets a `path` next to the existing `version`, as `stormflow/Cargo.toml`
+already does:
+
+- `interfaces/pystormbird`, `interfaces/pystormflow`, `interfaces/cstormbird`,
+- `interfaces/fmus/stormbird_lifting_line`, `interfaces/fmus/utils/tabulated_motion`,
+- `interfaces/cfd_interfaces/cpp_actuator_line`.
+
+The `version` field is kept, so that publishing later works unchanged (`cargo publish` replaces the
+path dependency with the version). This is done before the reference is generated, so that the
+interface reference outputs at the tagged commit are also built from the local code. Python tests
+(stormbird_setup) use pystormbird built from the local crates.
+
+## Open decisions
+
+None at the moment. All decisions from the planning discussion (2026-12-07) are written into the
+sections above. Decisions that are revisited during the implementation (e.g., how far the typed
+frames go into the internals) are noted where they are made, with the reason.
