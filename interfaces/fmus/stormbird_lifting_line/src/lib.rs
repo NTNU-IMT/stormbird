@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use fmu_from_struct::prelude::*;
 
 use stormath::spatial_vector::SpatialVector;
+use stormath::rotation::Quaternion;
 use stormath::frame::{FrameVector, RigidBodyVelocity};
 use stormbird::common_utils::frames::World;
 
@@ -650,10 +651,10 @@ impl StormbirdLiftingLine {
     ) -> SpatialVector {
         match &self.sail_model {
             Some(model) if parameters.motion_velocity_in_body_fixed_frame => {
-                velocity.from_rotated_to_global_system(
+                Quaternion::from_euler_angles(
                     motion_input.rotation,
                     model.lifting_line_simulation.line_force_model.rotation_type
-                )
+                ).rotate_vector(velocity)
             },
             _ => velocity,
         }

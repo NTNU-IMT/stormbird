@@ -13,7 +13,12 @@ use crate::common_utils::results::solver::SolverResult;
 use crate::common_utils::frames::{Pose, World};
 use crate::common_utils::motion::{AppliedMotion, BodyVelocityInput, VelocityInput};
 use crate::lifting_line::kinematics::KinematicsTracker;
-use crate::test_utils::tolerance;
+use crate::test_utils::{
+    tolerance,
+    rotate_around_coordinate_axis_reference,
+    rotate_with_euler_angles_reference,
+    rotate_around_axis_reference,
+};
 
 /// The pose from the translation and the Euler angles
 fn pose(translation: SpatialVector, rotation: SpatialVector, rotation_type: RotationType) -> Pose {
@@ -193,7 +198,7 @@ fn analytical_angular_velocity_global(
         let mut contribution = unit_vectors[order[i]] * angle_rates[order[i]];
 
         for &axis in &order[i + 1..] {
-            contribution = contribution.rotate_around_coordinate_axis(axis, angles[axis]);
+            contribution = rotate_around_coordinate_axis_reference(contribution, axis, angles[axis]);
         }
 
         angular_velocity += contribution;
@@ -219,7 +224,7 @@ fn analytical_angular_velocity_body_fixed(
         let mut contribution = unit_vectors[order[i]] * angle_rates[order[i]];
 
         for &axis in order[..i].iter().rev() {
-            contribution = contribution.rotate_around_coordinate_axis(axis, -angles[axis]);
+            contribution = rotate_around_coordinate_axis_reference(contribution, axis, -angles[axis]);
         }
 
         angular_velocity += contribution;
@@ -250,7 +255,7 @@ fn analytical_angular_velocity_matches_ship_kinematics() {
     assert!((body - expected_body).length() < tolerance(1e-12, 1e-6), "body: {:?}, expected {:?}", body, expected_body);
 
     // The global vector is the body fixed vector rotated by the full rotation
-    let global_from_body = expected_body.rotate(angles, RotationType::XYZ);
+    let global_from_body = rotate_with_euler_angles_reference(expected_body, angles, RotationType::XYZ);
 
     assert!((global - global_from_body).length() < tolerance(1e-12, 1e-6), "global: {:?}, from body: {:?}", global, global_from_body);
 }
@@ -504,8 +509,9 @@ fn test_wing_angles() {
 
     let rotation_angle = Float::to_radians(45.0);
 
-    let rotated_chord_vector = chord_vector.raw().rotate_around_axis(
-        rotation_angle, 
+    let rotated_chord_vector = rotate_around_axis_reference(
+        chord_vector.raw(),
+        rotation_angle,
         SpatialVector::from([0.0, 0.0, 1.0])
     );
 
@@ -552,8 +558,9 @@ fn rotation_type_from_builder_is_used() {
 
     assert_eq!(model.rotation_type, RotationType::ZYX);
 
-    let expected_top = SpatialVector::from([0.0, 0.0, 10.0])
-        .rotate(builder.rotation, RotationType::ZYX);
+    let expected_top = rotate_with_euler_angles_reference(
+        SpatialVector::from([0.0, 0.0, 10.0]), builder.rotation, RotationType::ZYX
+    );
 
     let last_index = model.nr_span_lines() - 1;
 

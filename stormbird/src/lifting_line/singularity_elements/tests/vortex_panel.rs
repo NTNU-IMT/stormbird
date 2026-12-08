@@ -5,9 +5,9 @@
 
 use stormath::spatial_vector::{
     SpatialVector,
-    transformations::RotationType,
     geometry_functions,
 };
+use stormath::rotation::{Quaternion, RotationType};
 
 use stormath::type_aliases::Float;
 
@@ -35,16 +35,11 @@ fn compare_near_and_far_field() {
         0.0,
     );
 
-    let rotation_type = RotationType::XYZ;
+    let quaternion = Quaternion::from_euler_angles(rotation, RotationType::XYZ);
 
-    let panel_points = [
-        panel_points_0[0].rotate(rotation, rotation_type),
-        panel_points_0[1].rotate(rotation, rotation_type),
-        panel_points_0[2].rotate(rotation, rotation_type),
-        panel_points_0[3].rotate(rotation, rotation_type),
-    ];
+    let panel_points = panel_points_0.map(|point| quaternion.rotate_vector(point));
 
-    let ctrl_point = ctrl_point_0.rotate(rotation, rotation_type);
+    let ctrl_point = quaternion.rotate_vector(ctrl_point_0);
 
     let panel_area = geometry_functions::area_of_quadrilateral(&panel_points);
 

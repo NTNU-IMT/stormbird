@@ -13,7 +13,6 @@ use crate::lifting_line::simulation_builder::{
 
 use super::test_setup::RectangularWing;
 
-use stormath::spatial_vector::transformations::RotationType;
 use stormath::type_aliases::Float;
 
 #[test]
@@ -34,7 +33,7 @@ fn coordinate_systems_in_stall() {
 /// Runs the same wing with no motion, and with a translation and rotation, and checks that the
 /// forces, moments and felt velocities agree, both in the body frame and after converting the
 /// result to the world frame with `to_world`. The world-frame values are transformed back with the
-/// independent Euler angle functions of `SpatialVector`.
+/// transposed rotation matrix around the x-axis, written out, as an independent reference.
 fn compare_coordinate_systems(angle_of_attack: Float, check_viscous_lift: bool) {
     let aspect_ratio = 5.0;
     let cl_zero_angle = 1.2;
@@ -107,19 +106,22 @@ fn compare_coordinate_systems(angle_of_attack: Float, check_viscous_lift: bool) 
     let moments_world = result_world.integrated_moments_sum();
     let moments_body = result_body.integrated_moments_sum();
 
-    let rotation_type = RotationType::XYZ;
+    // Rxᵀ v, i.e., the world vector in the body axes, for the rotation around the x-axis only
+    let world_to_body = |vector: SpatialVector| {
+        let (cos_angle, sin_angle) = (rotation[0].cos(), rotation[0].sin());
 
-    let forces_world_transformed = forces_world.in_rotated_coordinate_system(
-        rotation,
-        rotation_type
-    );
+        SpatialVector::new(
+            vector[0],
+            cos_angle * vector[1] + sin_angle * vector[2],
+            -sin_angle * vector[1] + cos_angle * vector[2],
+        )
+    };
 
-    let moment_world_transformed = moments_world.moment_in_new_coordinate_system(
-        rotation,
-        translation,
-        forces_world,
-        rotation_type
-    );
+    let forces_world_transformed = world_to_body(forces_world);
+
+    // The world moments are about the world origin, and the body moments about the body origin,
+    // which is at the translation
+    let moment_world_transformed = world_to_body(moments_world - translation.cross(forces_world));
 
     let force_error_body = (forces_body - forces_fixed).length() / forces_fixed.length();
     let moment_error_body = (moments_body - moments_fixed).length() / moments_fixed.length();

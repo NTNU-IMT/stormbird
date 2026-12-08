@@ -14,6 +14,7 @@ use crate::lifting_line::solvers::QuasiSteadySolverBuilder;
 use crate::lifting_line::solvers::linearized::{Linearized, InducedVelocityCorrectionMethod};
 
 use stormath::type_aliases::Float;
+use stormath::rotation::Quaternion;
 use crate::test_utils::tolerance;
 
 /// Lift coefficients for a rectangular wing with a sharp stall, for the given angles of attack,
@@ -33,9 +34,9 @@ fn lift_coefficients_with_settings(
     let freestream_velocity = SpatialVector::from([1.0, 0.0, 0.0]);
 
     angles_of_attack_deg.iter().map(|&angle_of_attack_deg| {
-        let chord_vector = SpatialVector::from([1.0, 0.0, 0.0]).rotate_around_axis(
-            -angle_of_attack_deg.to_radians(), SpatialVector::unit_z()
-        );
+        let chord_vector = Quaternion::from_axis_angle(
+            SpatialVector::unit_z(), -angle_of_attack_deg.to_radians()
+        ).rotate_vector(SpatialVector::from([1.0, 0.0, 0.0]));
 
         let mut line_force_model = LineForceModelBuilder::new(20);
 

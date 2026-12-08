@@ -18,8 +18,7 @@
 //!   i.e., the quaternion of `R2 R1`.
 //! - Euler angles follow [`RotationType`]:
 //!   the angles around the x, y and z axes, applied around the *fixed* axes in the order given by
-//!   the rotation type, which is the same as
-//!   [`SpatialVector::rotate`](crate::spatial_vector::SpatialVector::rotate).
+//!   the rotation type. For instance, `XYZ` gives `R = Rz Ry Rx`.
 
 pub mod quaternion;
 pub mod euler_angles;

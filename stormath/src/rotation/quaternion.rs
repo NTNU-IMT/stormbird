@@ -278,7 +278,14 @@ mod tests {
     use super::*;
 
     use crate::consts::PI;
-    use crate::test_utils::{tolerance, test_rotation_vectors};
+    use crate::test_utils::{
+        tolerance,
+        test_rotation_vectors,
+        ROTATION_TYPES,
+        rotate_around_axis_reference,
+        rotate_with_euler_angles_reference,
+    };
+    use crate::rotation::RotationType;
 
     #[test]
     /// Rotating a vector with the quaternion should give the same result as Rodrigues' rotation
@@ -289,7 +296,7 @@ mod tests {
         for rotation_vector in test_rotation_vectors() {
             let quaternion = Quaternion::from_rotation_vector(rotation_vector);
 
-            let expected = vector.rotate_around_axis(rotation_vector.length(), rotation_vector);
+            let expected = rotate_around_axis_reference(vector, rotation_vector.length(), rotation_vector);
 
             let from_quaternion = quaternion.rotate_vector(vector);
             let from_matrix = quaternion.to_rotation_matrix().apply(vector);
@@ -437,32 +444,94 @@ mod tests {
     }
 
     #[test]
-    /// The body angular velocity rotated to the reference axes should agree with the old function,
-    /// which gives the angular velocity in the reference axes, for moderate rotations
-    fn body_angular_velocity_agrees_with_the_old_function() {
-        use crate::rigid_body_motion::angular_velocity_from_rotation_change;
+    /// A negative axis with a negative angle is the same rotation as the positive axis with a
+    /// positive angle
+    fn negative_axis_and_angle() {
+        let vector = SpatialVector::new(-1.0, 0.0, 0.0);
+        let angle = 0.5 * PI;
 
+        let negative = Quaternion::from_axis_angle(SpatialVector::new(0.0, 0.0, -1.0), -angle);
+        let positive = Quaternion::from_axis_angle(SpatialVector::unit_z(), angle);
+
+        assert!(negative.same_rotation(&positive, tolerance(1e-14, 1e-6)));
+        assert!(
+            (negative.rotate_vector(vector) - SpatialVector::new(0.0, -1.0, 0.0)).length() <
+                tolerance(1e-14, 1e-6)
+        );
+    }
+
+    #[test]
+    /// The angular velocity from Euler angles that vary in time, with a large heading, should give
+    /// the velocity of a point that agrees with a central finite difference of its position, for
+    /// all rotation types. The positions are computed with the single-axis rotation matrices, so
+    /// that the reference is independent of the quaternion code.
+    fn angular_velocity_from_euler_angles_agrees_with_finite_difference() {
+        // A larger step is used in single precision, where round-off errors would otherwise
+        // dominate the reference
+        let time_step = tolerance(1e-4, 1e-2);
+        let point_in_body = SpatialVector::new(3.0, -2.0, 30.0);
+
+        let angles = |t: Float| SpatialVector::new(
+            Float::to_radians(10.0) * (1.3 * t).sin(),
+            Float::to_radians(5.0) * (0.7 * t).cos(),
+            Float::to_radians(135.0) + Float::to_radians(8.0) * (0.4 * t).sin(),
+        );
+
+        for rotation_type in ROTATION_TYPES {
+            for t in [0.0, 0.8, 2.1, 3.7] {
+                let previous = Quaternion::from_euler_angles(angles(t - time_step), rotation_type);
+                let current = Quaternion::from_euler_angles(angles(t + time_step), rotation_type);
+
+                let body_angular_velocity = Quaternion::body_angular_velocity(
+                    &previous, &current, 2.0 * time_step
+                );
+
+                let position = |t: Float| rotate_with_euler_angles_reference(
+                    point_in_body, angles(t), rotation_type
+                );
+
+                let finite_difference = (position(t + time_step) - position(t - time_step)) /
+                    (2.0 * time_step);
+
+                let rotation_at_t = Quaternion::from_euler_angles(angles(t), rotation_type);
+
+                let velocity = rotation_at_t.rotate_vector(body_angular_velocity).cross(position(t));
+
+                assert!(
+                    (velocity - finite_difference).length() <
+                        tolerance(1e-6, 1e-3) * (1.0 + finite_difference.length()),
+                    "{:?} at t = {}: velocity {:?}, finite difference {:?}",
+                    rotation_type, t, velocity, finite_difference
+                );
+            }
+        }
+    }
+
+    #[test]
+    /// The angular velocity should be correct when the heading passes ±π, in both directions
+    fn angular_velocity_across_a_half_turn_of_the_heading() {
         let time_step = 0.1;
-        let old_angles = SpatialVector::new(0.1, -0.2, 2.5);
-        let new_angles = SpatialVector::new(0.15, -0.18, 2.45);
+        let angle_change = 0.2;
 
-        for rotation_type in crate::test_utils::ROTATION_TYPES {
-            let old_function = angular_velocity_from_rotation_change(
-                old_angles, new_angles, time_step, rotation_type
+        let start_angles = [PI - 0.5 * angle_change, -PI + 0.5 * angle_change];
+        let end_angles = [-PI + 0.5 * angle_change, PI - 0.5 * angle_change];
+        let expected_rates = [angle_change / time_step, -angle_change / time_step];
+
+        for i in 0..2 {
+            let previous = Quaternion::from_euler_angles(
+                SpatialVector::new(0.0, 0.0, start_angles[i]), RotationType::XYZ
+            );
+            let current = Quaternion::from_euler_angles(
+                SpatialVector::new(0.0, 0.0, end_angles[i]), RotationType::XYZ
             );
 
-            let previous = Quaternion::from_euler_angles(old_angles, rotation_type);
-            let current = Quaternion::from_euler_angles(new_angles, rotation_type);
-
-            let body = Quaternion::body_angular_velocity(&previous, &current, time_step);
+            let calculated = Quaternion::body_angular_velocity(&previous, &current, time_step);
 
             assert!(
-                (current.rotate_vector(body) - old_function).length() < tolerance(1e-12, 1e-4),
-                "{:?}", rotation_type
+                (calculated - SpatialVector::new(0.0, 0.0, expected_rates[i])).length() <
+                    tolerance(1e-12, 1e-4),
+                "calculated: {:?}, expected rate: {}", calculated, expected_rates[i]
             );
-
-            // The same with the previous rotation, as the angular velocity is constant
-            assert!((previous.rotate_vector(body) - old_function).length() < tolerance(1e-12, 1e-4));
         }
     }
 

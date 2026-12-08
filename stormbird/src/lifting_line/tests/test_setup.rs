@@ -5,6 +5,7 @@
 use crate::lifting_line::prelude::*;
 
 use stormath::type_aliases::Float;
+use stormath::rotation::Quaternion;
 
 
 #[derive(Debug, Clone)]
@@ -37,9 +38,8 @@ impl RectangularWing {
             SpatialVector::unit_z()
         };
 
-        let chord_vector = SpatialVector::from([1.0, 0.0, 0.0]).rotate_around_axis(
-            -self.angle_of_attack, rotation_axis
-        );
+        let chord_vector = Quaternion::from_axis_angle(rotation_axis, -self.angle_of_attack)
+            .rotate_vector(SpatialVector::from([1.0, 0.0, 0.0]));
 
         let mut line_force_model_builder = LineForceModelBuilder::new(self.nr_strips);
         line_force_model_builder.density = 13.2; // Sets this to a large 'random' value to detect any errors due to incorrect density

@@ -11,7 +11,6 @@
 pub mod operators;
 pub mod serde_implementations;
 pub mod vector_math;
-pub mod transformations;
 pub mod geometry_functions;
 pub mod iterators;
 

@@ -20,8 +20,7 @@ impl Quaternion {
     ///
     /// The `angles` are the angles around the x, y and z axes, in radians, and the rotation type
     /// gives the order in which they are applied, as rotations around the *fixed* axes. For
-    /// instance, `XYZ` gives `R = Rz Ry Rx`. This is the same rotation as
-    /// [`SpatialVector::rotate`].
+    /// instance, `XYZ` gives `R = Rz Ry Rx`.
     pub fn from_euler_angles(angles: SpatialVector, rotation_type: RotationType) -> Self {
         let mut quaternion = Self::identity();
 
@@ -127,15 +126,21 @@ fn wrap_angle(angle: Float) -> Float {
 mod tests {
     use super::*;
 
-    use crate::test_utils::{tolerance, ROTATION_TYPES, test_rotation_vectors};
+    use crate::test_utils::{
+        tolerance,
+        ROTATION_TYPES,
+        test_rotation_vectors,
+        rotate_with_euler_angles_reference,
+        rotate_around_axis_reference,
+    };
 
     /// Angles used to build grids of Euler angles, including angles outside the standard ranges
     const GRID_ANGLES: [Float; 9] = [-3.1, -2.0, -1.4, -0.3, 0.0, 0.2, 1.1, 2.9, 4.0];
 
     #[test]
-    /// The quaternion from Euler angles should rotate vectors exactly as
-    /// `SpatialVector::rotate`, which is the definition used in the rest of the library
-    fn from_euler_angles_agrees_with_spatial_vector_rotate() {
+    /// The quaternion from Euler angles should rotate vectors exactly as the single-axis rotation
+    /// matrices, applied around the fixed axes in the order of the rotation type
+    fn from_euler_angles_agrees_with_explicit_matrices() {
         let vector = SpatialVector::new(1.3, 1.2, 1.5);
 
         for rotation_type in ROTATION_TYPES {
@@ -144,7 +149,7 @@ mod tests {
                     for az in GRID_ANGLES {
                         let angles = SpatialVector::new(ax, ay, az);
 
-                        let expected = vector.rotate(angles, rotation_type);
+                        let expected = rotate_with_euler_angles_reference(vector, angles, rotation_type);
 
                         let quaternion = Quaternion::from_euler_angles(angles, rotation_type);
 
@@ -159,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    /// Compared against the same values from Blender as the test of `SpatialVector::rotate`
+    /// Compared against values from Blender
     fn xyz_compared_against_blender() {
         let angles = SpatialVector::new(
             Float::to_radians(30.0),
@@ -173,6 +178,83 @@ mod tests {
         let expected = SpatialVector::new(1.47188, -0.043868, 0.91195);
 
         assert!((rotated - expected).length() < 1e-5);
+    }
+
+    #[test]
+    /// All rotation types should follow the axis order, compared against rotations around each
+    /// fixed axis with Rodrigues' formula. The rotation types should give different rotations for a
+    /// general set of angles.
+    fn all_rotation_types_follow_the_axis_order() {
+        let angles = SpatialVector::new(
+            Float::to_radians(30.0),
+            Float::to_radians(21.2),
+            Float::to_radians(-16.1),
+        );
+
+        let axes = [SpatialVector::unit_x(), SpatialVector::unit_y(), SpatialVector::unit_z()];
+
+        let vector = SpatialVector::new(1.3, 1.2, 1.5);
+
+        let mut results: Vec<SpatialVector> = Vec::new();
+
+        for rotation_type in ROTATION_TYPES {
+            let mut expected = vector;
+
+            for axis_index in rotation_type.axis_order() {
+                expected = rotate_around_axis_reference(expected, angles[axis_index], axes[axis_index]);
+            }
+
+            let calculated = Quaternion::from_euler_angles(angles, rotation_type).rotate_vector(vector);
+
+            assert!(
+                (calculated - expected).length() < tolerance(1e-13, 1e-5),
+                "{:?}: calculated {:?}, expected {:?}", rotation_type, calculated, expected
+            );
+
+            results.push(calculated);
+        }
+
+        for i in 0..results.len() {
+            for j in (i + 1)..results.len() {
+                assert!((results[i] - results[j]).length() > 1e-3);
+            }
+        }
+    }
+
+    #[test]
+    /// The XYZ rotation around the fixed axes should be the same as yaw, pitch and roll around the
+    /// rotated axes
+    fn xyz_rotation_equals_intrinsic_yaw_pitch_roll() {
+        let vector = SpatialVector::new(1.2, 4.0, 2.0);
+
+        let roll_angle = Float::to_radians(-16.1);
+        let pitch_angle = Float::to_radians(21.2);
+        let yaw_angle = Float::to_radians(30.0);
+
+        let yaw_axis = SpatialVector::unit_z();
+        let pitch_axis = rotate_around_axis_reference(SpatialVector::unit_y(), yaw_angle, yaw_axis);
+        let roll_axis = rotate_around_axis_reference(
+            rotate_around_axis_reference(SpatialVector::unit_x(), yaw_angle, yaw_axis),
+            pitch_angle,
+            pitch_axis
+        );
+
+        let intrinsic = rotate_around_axis_reference(
+            rotate_around_axis_reference(
+                rotate_around_axis_reference(vector, yaw_angle, yaw_axis),
+                pitch_angle,
+                pitch_axis
+            ),
+            roll_angle,
+            roll_axis
+        );
+
+        let extrinsic = Quaternion::from_euler_angles(
+            SpatialVector::new(roll_angle, pitch_angle, yaw_angle),
+            RotationType::XYZ
+        ).rotate_vector(vector);
+
+        assert!((intrinsic - extrinsic).length() < tolerance(1e-13, 1e-5));
     }
 
     #[test]

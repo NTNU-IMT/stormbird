@@ -24,7 +24,10 @@ listed in [Step 8 hand-over](#step-8-hand-over), and settled in
 velocity of the complete sail model, inflow corrections and controller in the body frame, and bug
 fixes 6, 11, 7, 8 and 9, see [Step 8 progress](#step-8-progress). Step 7 done (2026-12-08): the
 wing angle rotates the whole wing around the stored axis (bug fix 5), and the wing angle rate is
-in the felt velocity, see [Step 7 progress](#step-7-progress). **The next step is step 9.**
+in the felt velocity, see [Step 7 progress](#step-7-progress). Step 9 done (2026-12-08): the old
+stormath rotation helpers (`RigidBodyMotion`, `spatial_vector::transformations`) removed, so that
+the `rotation` and `frame` modules are the one way to rotate, see
+[Step 9 progress](#step-9-progress). **The next step is step 10.**
 New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
@@ -844,12 +847,12 @@ that moving wings later only need the motion input and an update of the affected
 - [x] Angular velocity from two poses via the log map of the relative rotation, giving the body
   angular velocity directly. Fixes the sign bug close to π, tested with signed axes.
 - [x] Non-uniform second-order backward difference in `finite_difference.rs`.
-- [ ] Remove `RigidBodyMotion` and the Euler-angle-specific helpers that are no longer needed
+- [x] Remove `RigidBodyMotion` and the Euler-angle-specific helpers that are no longer needed
   (`rigid_body_motion.rs`, `spatial_vector/transformations.rs`). Breaking change; add to the
   unreleased change log entry. The end state is listed in [Step 9 end state](#step-9-end-state).
   (Done in step 1: `translate`, `rotate_xyz`, `rotate_around_point` removed,
   `rotated_system_axes` made private, `RotationType` moved to `stormath::rotation` with a
-  temporary re-export.)
+  temporary re-export. Step 9: the rest, see [Step 9 progress](#step-9-progress).)
 
 ### stormbird
 
@@ -1187,7 +1190,7 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
    `rotate_around_axis` in `data_update.rs`.
 8. [x] Complete sail model (ship velocity through the reference frame velocity), wind
    environment, inflow corrections, controller. Bug fixes 6–9.
-9. [ ] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers), so that
+9. [x] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers), so that
    there is one way to rotate, see [Step 9 end state](#step-9-end-state).
 10. [ ] Actuator line boundaries (identity pose). Bug fix 10.
 11. [ ] Interfaces: the remaining interface work that is not forced by an earlier API change
@@ -2405,6 +2408,61 @@ End state after step 9:
   moved to `rotation/` against the quaternion.
 - The `SpatialVector` module documentation and the book no longer mention the Euler-angle
   rotation functions.
+
+### Step 9 progress
+
+Done (2026-12-08), as listed in [Step 9 end state](#step-9-end-state). No decisions were needed;
+choices made by the agent (can be revisited):
+
+- **Independent test references are test helpers, not library code.** The tests that compared
+  with `SpatialVector::rotate`, `rotate_around_axis`, `RigidBodyMotion` and
+  `angular_velocity_from_rotation_change` now compare with small helpers in the `test_utils` of
+  stormath and of stormbird (`cfg(test)`, so the code is in both crates):
+  `rotate_around_coordinate_axis_reference` (the single-axis matrices written out),
+  `rotate_with_euler_angles_reference` (the matrices in the order of the rotation type) and
+  `rotate_around_axis_reference` (Rodrigues). The Euler-angle convention is therefore still checked
+  against something other than the quaternion code.
+- **stormath tests.** Removed with the modules: the tests of `RigidBodyMotion` (the
+  finite-difference comparisons, the exactness for constant angular velocity and close to π) and of
+  `transformations.rs`. Kept by moving them, against the quaternion: all rotation types follow the
+  axis order, intrinsic yaw-pitch-roll equals extrinsic `XYZ` (both in `euler_angles.rs`); negative
+  axis and angle, the angular velocity from Euler angles with all three angles varying and a large
+  heading against a finite difference of the positions (all rotation types), and the angular
+  velocity when the heading passes ±π (in `quaternion.rs`). Blender was already tested against the
+  quaternion; constant angular velocity and close to π are covered by
+  `body_angular_velocity_is_exact_for_constant_angular_velocity`. Renamed:
+  `from_euler_angles_agrees_with_explicit_matrices`, `agrees_with_explicit_euler_matrices`
+  (`rigid_transform.rs`, point, vector and inverse). Dropped: `moment_transformation` (the
+  function is gone; `SimulationResult::to_world` is tested in stormbird).
+- **Production code.** `WindEnvironment::true_wind_direction_vector` uses
+  `Quaternion::from_axis_angle`, and the FMU (`motion_velocity_to_global`) uses
+  `Quaternion::from_euler_angles(..).rotate_vector` instead of `from_rotated_to_global_system`.
+  Both only change at round-off level; all references match.
+- **stormbird tests.** `coordinate_systems.rs` converts the world result back with `Rxᵀ` written
+  out (the rotation is around x only) and the moment as `Rᵀ(M_W − t × F_W)`, instead of
+  `in_rotated_coordinate_system` and `moment_in_new_coordinate_system`; `vortex_panel.rs`,
+  `linearized_solver.rs` and `test_setup.rs` use the quaternion (the rotation is only a setup);
+  `geometry.rs` and `motion.rs` use the reference helpers.
+- **Change log:** stormath (breaking changes, with the replacement of each removed function). No
+  user-visible change in stormbird or the interfaces.
+- **Tests run (2026-12-08), all pass:** stormath `cargo test --release` (60 unit + 4 doc tests;
+  was 68, minus the 13 removed tests, plus 5 new or moved), also with
+  `single_precision` and `padded_spatial_vectors`, no clippy warnings; stormbird (290, including
+  the reference harness), also with `parallel`, `single_precision` (288) and
+  `padded_spatial_vectors`; the FMU (38, reference harness unchanged); cstormbird;
+  tabulated_motion; cpp_actuator_line; stormflow; pystormflow builds; pystormbird built into the
+  test venv, and the Python reference (22 cases match).
+
+Notes for the later steps:
+
+- **Book (step 12):** `line_model/move_line_models.md`, `line_model/line_model_intro.md` and
+  `line_model/force_calculations.md` still show the `RigidBodyMotion` struct and the
+  `rigid_body_motion` field, which no longer exist (part of the planned rewrite of
+  `move_line_models.md`).
+- **Known bugs (step 12):** the item about `angular_velocity_from_rotation_change` in
+  `known_missing_features_and_minor_bugs.md` (bug 1) refers to the removed function.
+- stormbird_setup has its own Python `SpatialVector.rotate_around_axis`, used by
+  `wind_environment.py` and two examples; it is not part of the Rust API, and is not changed.
 
 ### Local dependencies
 

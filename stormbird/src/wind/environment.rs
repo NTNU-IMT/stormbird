@@ -8,6 +8,7 @@
 use stormath::{
     type_aliases::Float,
     spatial_vector::SpatialVector,
+    rotation::Quaternion,
 };
 use serde::{Serialize, Deserialize};
 use serde_json;
@@ -95,10 +96,8 @@ impl WindEnvironment {
     #[inline(always)]
     /// Returns the true wind direction as a vector
     pub fn true_wind_direction_vector(&self, direction_coming_from: Float) -> SpatialVector {
-        self.zero_direction_vector.rotate_around_axis(
-            direction_coming_from,
-            self.wind_rotation_axis
-        )
+        Quaternion::from_axis_angle(self.wind_rotation_axis, direction_coming_from)
+            .rotate_vector(self.zero_direction_vector)
     }
 
     /// Returns the steady part of the true wind conditions at the specified location

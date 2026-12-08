@@ -22,7 +22,6 @@ pub mod solvers;
 pub mod matrix;
 pub mod sparse_matrix;
 pub mod optimize;
-pub mod rigid_body_motion;
 pub mod rotation;
 pub mod frame;
 pub mod error;

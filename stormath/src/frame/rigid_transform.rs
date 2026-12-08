@@ -174,7 +174,7 @@ mod tests {
 
     use crate::consts::PI;
     use crate::frame::test_frames::{Body, Other, World};
-    use crate::test_utils::tolerance;
+    use crate::test_utils::{tolerance, rotate_with_euler_angles_reference};
 
     fn test_pose() -> RigidTransform<Body, World> {
         RigidTransform::from_euler_angles(
@@ -203,31 +203,38 @@ mod tests {
     }
 
     #[test]
-    /// The transform should agree with the old representation, i.e., `SpatialVector::rotate`
-    /// followed by the translation
-    fn agrees_with_the_old_rigid_body_motion() {
-        use crate::rigid_body_motion::RigidBodyMotion;
-
-        let motion = RigidBodyMotion {
-            translation: SpatialVector::new(10.0, -2.0, 0.5),
-            rotation: SpatialVector::new(0.1, -0.2, 2.5),
-            rotation_type: RotationType::ZXY,
-            ..Default::default()
-        };
+    /// The transform from Euler angles should agree with the single-axis rotation matrices followed
+    /// by the translation, and the inverse rotation with the transposed matrix, i.e., the
+    /// components along the rotated axes
+    fn agrees_with_explicit_euler_matrices() {
+        let translation = SpatialVector::new(10.0, -2.0, 0.5);
+        let angles = SpatialVector::new(0.1, -0.2, 2.5);
+        let rotation_type = RotationType::ZXY;
 
         let pose: RigidTransform<Body, World> = RigidTransform::from_euler_angles(
-            FrameVector::from_raw(motion.translation),
-            motion.rotation,
-            motion.rotation_type,
+            FrameVector::from_raw(translation),
+            angles,
+            rotation_type,
+        );
+
+        let rotate = |vector: SpatialVector| rotate_with_euler_angles_reference(
+            vector, angles, rotation_type
         );
 
         let x = SpatialVector::new(1.3, -0.4, 22.0);
 
-        assert!((pose.apply_point(FramePoint::from_raw(x)).raw() - motion.transform_point(x)).length() < tolerance(1e-13, 1e-4));
-        assert!((pose.apply_vector(FrameVector::from_raw(x)).raw() - motion.transform_vector(x)).length() < tolerance(1e-13, 1e-4));
+        let rotated_axes = [SpatialVector::unit_x(), SpatialVector::unit_y(), SpatialVector::unit_z()]
+            .map(rotate);
+
+        let x_in_rotated_axes = SpatialVector::new(
+            x.dot(rotated_axes[0]), x.dot(rotated_axes[1]), x.dot(rotated_axes[2])
+        );
+
+        assert!((pose.apply_point(FramePoint::from_raw(x)).raw() - (rotate(x) + translation)).length() < tolerance(1e-13, 1e-4));
+        assert!((pose.apply_vector(FrameVector::from_raw(x)).raw() - rotate(x)).length() < tolerance(1e-13, 1e-4));
         assert!(
-            (pose.inverse().apply_vector(FrameVector::from_raw(x)).raw() -
-                motion.vector_in_body_fixed_coordinate_system(x)).length() < tolerance(1e-13, 1e-4)
+            (pose.inverse().apply_vector(FrameVector::from_raw(x)).raw() - x_in_rotated_axes).length() <
+                tolerance(1e-13, 1e-4)
         );
     }
 

@@ -8,7 +8,7 @@ use super::*;
 
 use stormath::type_aliases::Float;
 use stormath::frame::{FramePoint, FrameVector};
-use stormath::spatial_vector::transformations::RotationType;
+use stormath::rotation::RotationType;
 
 use crate::error::Error;
 use crate::line_force_model::geometry::WingRotationAxis;
@@ -18,7 +18,7 @@ use crate::lifting_line::simulation_builder::{
     SimulationSettings,
     DynamicSettings,
 };
-use crate::test_utils::tolerance;
+use crate::test_utils::{tolerance, rotate_around_axis_reference, rotate_with_euler_angles_reference};
 
 /// A straight vertical wing, a raked wing (straight but inclined, with a chord that is not normal
 /// to the span) and a wing with a kink, in the same model
@@ -125,8 +125,9 @@ fn default_rotation_axis_does_not_move_straight_wings() {
         assert!(angle != 0.0);
 
         for index in wing_range {
-            let expected_chord = model.reference_chord_vectors[index].raw()
-                .rotate_around_axis(angle, first_line_vector);
+            let expected_chord = rotate_around_axis_reference(
+                model.reference_chord_vectors[index].raw(), angle, first_line_vector
+            );
 
             let chord = model.body_geometry.chord_vectors[index].raw();
 
@@ -299,17 +300,18 @@ fn explicit_default_axis_gives_identical_results() {
 
 #[test]
 /// The world snapshot is the body geometry transformed with the pose, compared with the
-/// independent rotation in `SpatialVector::rotate`
+/// independent rotation with the single-axis rotation matrices
 fn world_snapshot_is_the_body_geometry_transformed_with_the_pose() {
     let builder = mixed_wings_builder();
     let model = builder.build().unwrap();
 
     let transform_point = |point: SpatialVector| {
-        point.rotate(builder.rotation, builder.rotation_type) + builder.translation
+        rotate_with_euler_angles_reference(point, builder.rotation, builder.rotation_type) +
+            builder.translation
     };
 
     let transform_vector = |vector: SpatialVector| {
-        vector.rotate(builder.rotation, builder.rotation_type)
+        rotate_with_euler_angles_reference(vector, builder.rotation, builder.rotation_type)
     };
 
     let body = &model.body_geometry;
