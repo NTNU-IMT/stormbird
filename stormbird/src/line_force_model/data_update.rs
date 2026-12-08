@@ -26,26 +26,32 @@ impl LineForceModel {
     /// Updates the body geometry from the reference geometry and the local wing angles, and then
     /// the world snapshot, which depends on the body geometry.
     ///
-    /// The local wing angle of each wing rotates the chord vectors of the wing around the
-    /// direction of the [rotation axis](WingRotationAxis) of the wing. The span lines are not
-    /// rotated at the moment.
+    /// The local wing angle of each wing rotates the whole wing, i.e., the span lines and the chord
+    /// vectors, around the [rotation axis](WingRotationAxis) of the wing (see
+    /// [`WingRotationAxis::wing_angle_transform`]). For a straight wing with the default axis, the
+    /// span lines lie on the axis, so only the chord vectors change.
     pub fn update_body_geometry(&mut self) {
-        let chord_vectors = (0..self.reference_chord_vectors.len()).map(|index| {
-            let wing_index = self.wing_index_from_global(index);
+        let mut span_lines = Vec::with_capacity(self.reference_span_lines.len());
+        let mut chord_vectors = Vec::with_capacity(self.reference_chord_vectors.len());
+
+        for (wing_index, wing_range) in self.wing_indices.iter().enumerate() {
             let (angle, axis) = self.wing_rotation_data(wing_index);
 
-            FrameVector::from_raw(
-                self.reference_chord_vectors[index].raw().rotate_around_axis(
-                    angle, axis.direction.raw()
-                )
-            )
-        }).collect();
+            let transform = axis.wing_angle_transform(angle);
 
-        self.body_geometry = LineGeometry::new(
-            self.reference_span_lines.clone(),
-            chord_vectors,
-            &self.wing_indices,
-        );
+            span_lines.extend(
+                self.reference_span_lines[wing_range.clone()].iter().map(|line| SpanLine {
+                    start_point: transform.apply_point(line.start_point),
+                    end_point: transform.apply_point(line.end_point),
+                })
+            );
+
+            chord_vectors.extend(
+                transform.apply_vectors(&self.reference_chord_vectors[wing_range.clone()])
+            );
+        }
+
+        self.body_geometry = LineGeometry::new(span_lines, chord_vectors, &self.wing_indices);
 
         self.update_world_geometry();
     }

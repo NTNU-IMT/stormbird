@@ -170,6 +170,13 @@ while the old steady-state iterations got an acceleration from the history. Thes
 added mass, so the forces and all other series are unchanged. Both were regenerated with bug 9 in
 the manifest. The FMU steady-state cases do not record the acceleration, and are unchanged.
 
+`bug5_kinked_wing_with_wing_angle` changed with bug fix 5 (step 7), as expected: the local wing
+angle (0.3, constant) now rotates the whole kinked wing around the default axis, so the span lines
+above the kink move, while before only the chords were rotated. The forces changed by about 5 % of
+their scale. The wing angle is constant, so the wing angle rate of step 7 is zero in this case. All
+other cases have straight wings with the default axis, where the span lines lie on the axis, and
+are unchanged.
+
 `dyn_yaw_rate_zyx_given_body` changed with bug fix 3 (step 5), although the wind is uniform: the
 reference frame velocity `U_ref` of the case varies in time (the ship speed is given in the
 rotating body axes), and the old code moved the wake points with the freestream (wind − `U_ref`)

@@ -24,6 +24,7 @@ use serde::{Serialize, Deserialize};
 
 use stormath::{
     frame::{Frame, FramePoint, FrameVector, RigidTransform},
+    rotation::Quaternion,
     type_aliases::Float,
 };
 
@@ -255,6 +256,19 @@ impl WingRotationAxis {
             point: self.point,
             direction: self.direction.normalize(),
         }
+    }
+
+    /// The rotation of a wing by the local wing angle `angle` around this axis, as a transform
+    /// within the body frame, `x' = p + R (x − p)`, with `p` the point of the axis and `R` the
+    /// rotation by the angle around the direction (right-hand rule). Points on the axis are not
+    /// moved, and vectors are only rotated.
+    pub fn wing_angle_transform(&self, angle: Float) -> RigidTransform<Body, Body> {
+        let rotation = Quaternion::from_axis_angle(self.direction.raw(), angle);
+
+        let point = self.point.vector_from_origin();
+        let rotated_point = FrameVector::from_raw(rotation.rotate_vector(point.raw()));
+
+        RigidTransform::from_quaternion(point - rotated_point, rotation)
     }
 }
 

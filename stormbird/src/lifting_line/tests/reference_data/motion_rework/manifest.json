@@ -51,6 +51,11 @@
       "file": "csm_steady_state_identity_pose.json",
       "bug": 9,
       "step": 8
+    },
+    {
+      "file": "bug5_kinked_wing_with_wing_angle.json",
+      "bug": 5,
+      "step": 7
     }
   ]
 }

@@ -491,8 +491,11 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
 
 #[test]
 /// Tests that the applying the wing angles to the line force model rotates the chord vector in the
-/// right way *and* that the span points are not affected by the rotation.
+/// right way *and* that the span points of the straight wings, which lie on the default rotation
+/// axes, are not affected by the rotation (to round-off).
 fn test_wing_angles() {
+    let tol = crate::test_utils::tolerance(1e-12, 1e-5);
+
     let mut line_force_model = get_example_model();
 
     let chord_vector = line_force_model.reference_chord_vectors[0];
@@ -514,11 +517,15 @@ fn test_wing_angles() {
     let span_points = &line_force_model.world_geometry.span_points.clone();
 
     for &chord_vector in chord_vectors {
-        assert_eq!(chord_vector.raw(), rotated_chord_vector);
+        assert!(
+            (chord_vector.raw() - rotated_chord_vector).length() < tol * rotated_chord_vector.length()
+        );
     }
 
     for (span_point, original_span_point) in span_points.iter().zip(&original_span_points) {
-        assert_eq!(span_point, original_span_point);
+        assert!(
+            (*span_point - *original_span_point).length() < tol * original_span_point.raw().length()
+        );
     }
 }
 #[test]

@@ -116,12 +116,13 @@ pub struct LineForceModel {
     /// The division of the internal volume of each wing into sealed compartments. Only used by
     /// section models with an internal flow model.
     pub internal_compartments: Vec<InternalCompartments>,
-    /// Vector used to store local angles for each wing. This can be used to rotate the wing along
-    /// the span axis during a dynamic simulation. The typical example is changing the angle of
-    /// attack on a wing sail due to changing apparent wind conditions.
+    /// Vector used to store local angles for each wing. The angle rotates the whole wing around its
+    /// [rotation axis](LineForceModel::wing_rotation_axes), by default the span axis. The typical
+    /// example is changing the angle of attack on a wing sail due to changing apparent wind
+    /// conditions.
     pub local_wing_angles: Vec<Float>,
-    /// The geometry in the body frame, i.e., the reference geometry with the local wing angles
-    /// applied. Only the chord vectors are rotated by the wing angles at the moment.
+    /// The geometry in the body frame, i.e., the reference geometry with each wing rotated by its
+    /// local wing angle around its [rotation axis](LineForceModel::wing_rotation_axes).
     pub body_geometry: LineGeometry<Body>,
     /// Snapshot of the geometry in the world frame, i.e., the body geometry transformed with the
     /// current pose of the body. Built by

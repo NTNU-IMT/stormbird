@@ -54,4 +54,6 @@ The cases that are expected to change are the same as in the stormbird harness (
 `expected_changes` field of each case file), restricted to the cases that run in Python. As in the
 stormbird harness, bug fix 9 (step 8) also changed the recorded `acceleration` of the other
 steady-state cases, `bug8_optimal_loading_with_rotated_pose` and `csm_steady_state_identity_pose`
-(see the README of the stormbird harness).
+(see the README of the stormbird harness). Bug fix 5 (step 7) changed
+`bug5_kinked_wing_with_wing_angle`, as expected, and the regenerated file agrees with the new
+stormbird reference within `1e-9`.

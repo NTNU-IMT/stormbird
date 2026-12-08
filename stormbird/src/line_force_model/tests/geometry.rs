@@ -12,7 +12,7 @@ use stormath::spatial_vector::transformations::RotationType;
 
 use crate::error::Error;
 use crate::line_force_model::geometry::WingRotationAxis;
-use crate::common_utils::frames::Pose;
+use crate::common_utils::frames::{Body, Pose};
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
@@ -105,16 +105,24 @@ fn default_rotation_axis_is_the_first_span_line() {
 }
 
 #[test]
-/// The body geometry with the default axes is the same as before the axes were stored: the chord
-/// vectors are rotated around the direction of the first span line of each wing, and the span
-/// lines are not moved. Checked for straight, raked and kinked wings in the same model.
-fn default_rotation_axis_gives_the_same_body_geometry_as_before() {
+/// For straight wings (also raked ones) with the default axes, the body geometry is the same as
+/// before the wing angle rotated the whole wing: the span lines lie on the axis, so they are not
+/// moved (to round-off), and the chord vectors are rotated around the direction of the first span
+/// line of each wing.
+fn default_rotation_axis_does_not_move_straight_wings() {
     let model = mixed_wings_builder().build().unwrap();
 
-    for wing_index in 0..model.nr_wings() {
+    let tol = tolerance(1e-12, 1e-5);
+
+    let close = |a: SpatialVector, b: SpatialVector| (a - b).length() < tol * (1.0 + b.length());
+
+    // The first two wings are straight, the third has a kink
+    for wing_index in 0..2 {
         let wing_range = model.wing_indices[wing_index].clone();
         let first_line_vector = model.reference_span_lines[wing_range.start].relative_vector().raw();
         let angle = model.local_wing_angles[wing_index];
+
+        assert!(angle != 0.0);
 
         for index in wing_range {
             let expected_chord = model.reference_chord_vectors[index].raw()
@@ -122,12 +130,115 @@ fn default_rotation_axis_gives_the_same_body_geometry_as_before() {
 
             let chord = model.body_geometry.chord_vectors[index].raw();
 
-            assert!(
-                (chord - expected_chord).length() < tolerance(1e-12, 1e-5),
-                "chord: {:?}, expected: {:?}", chord, expected_chord
-            );
+            assert!(close(chord, expected_chord), "chord: {:?}, expected: {:?}", chord, expected_chord);
 
-            assert_eq!(model.body_geometry.span_lines[index], model.reference_span_lines[index]);
+            let line = model.body_geometry.span_lines[index];
+            let reference_line = model.reference_span_lines[index];
+
+            assert!(close(line.start_point.raw(), reference_line.start_point.raw()));
+            assert!(close(line.end_point.raw(), reference_line.end_point.raw()));
+        }
+    }
+}
+
+/// The rotation of a point or vector by `angle` around a vertical axis through `(x0, y0)`, written
+/// out, as an independent reference for the wing angle transform. Vectors are rotated with
+/// `(x0, y0) = (0, 0)`.
+fn rotated_around_vertical_axis(value: SpatialVector, angle: Float, x0: Float, y0: Float) -> SpatialVector {
+    let (sin, cos) = angle.sin_cos();
+
+    let dx = value[0] - x0;
+    let dy = value[1] - y0;
+
+    SpatialVector::new(x0 + cos * dx - sin * dy, y0 + sin * dx + cos * dy, value[2])
+}
+
+#[test]
+/// Bug fix 5: a wing with a kink is rotated as a whole by the local wing angle, around the default
+/// axis (through the start of the first span line, along its direction), so the span lines above
+/// the kink move. Before, only the chord vectors were rotated, and the span lines stayed in place.
+/// Checked against the rotation written out.
+fn kinked_wing_is_rotated_as_a_whole_around_the_default_axis() {
+    let model = mixed_wings_builder().build().unwrap();
+
+    // The kinked wing starts at (20, 0, 5), with a vertical first span line
+    let wing_index = 2;
+    let angle = model.local_wing_angles[wing_index];
+
+    assert!(angle != 0.0);
+
+    let rotate_point = |point: FramePoint<Body>| {
+        rotated_around_vertical_axis(point.raw(), angle, 20.0, 0.0)
+    };
+
+    let tol = tolerance(1e-12, 1e-5);
+
+    let close = |a: SpatialVector, b: SpatialVector| (a - b).length() < tol * (1.0 + b.length());
+
+    let mut moved_points = 0;
+
+    for index in model.wing_indices[wing_index].clone() {
+        let line = model.body_geometry.span_lines[index];
+        let reference_line = model.reference_span_lines[index];
+
+        for (point, reference_point) in line.as_array().iter().zip(reference_line.as_array()) {
+            let expected = rotate_point(reference_point);
+
+            assert!(close(point.raw(), expected), "point: {:?}, expected: {:?}", point, expected);
+
+            if (expected - reference_point.raw()).length() > 0.1 {
+                moved_points += 1;
+            }
+        }
+
+        assert!(close(
+            model.body_geometry.ctrl_points[index].raw(),
+            rotate_point(reference_line.ctrl_point())
+        ));
+
+        assert!(close(
+            model.body_geometry.chord_vectors[index].raw(),
+            rotated_around_vertical_axis(model.reference_chord_vectors[index].raw(), angle, 0.0, 0.0)
+        ));
+    }
+
+    // The points above the kink are moved by the rotation
+    assert!(moved_points > 0);
+}
+
+#[test]
+/// A straight wing with a rotation axis away from the wing is moved around the axis by the local
+/// wing angle, checked against the rotation written out
+fn wing_is_rotated_around_an_offset_axis() {
+    let angle: Float = 0.3;
+
+    let mut builder = LineForceModelBuilder::new(4);
+
+    builder.add_wing(WingBuilder {
+        section_points: vec![SpatialVector::new(0.0, 0.0, 0.0), SpatialVector::new(0.0, 0.0, 10.0)],
+        chord_vectors: vec![SpatialVector::new(2.0, 0.0, 0.0); 2],
+        section_model: SectionModel::SingleElementFoil(Foil::default()),
+        rotation_axis: Some(WingRotationAxis {
+            point: FramePoint::new(5.0, 1.0, 3.0),
+            direction: FrameVector::new(0.0, 0.0, 2.0),
+        }),
+        ..Default::default()
+    });
+
+    builder.local_wing_angles = vec![angle];
+
+    let model = builder.build().unwrap();
+
+    let tol = tolerance(1e-12, 1e-5);
+
+    for (line, reference_line) in model.body_geometry.span_lines.iter().zip(&model.reference_span_lines) {
+        for (point, reference_point) in line.as_array().iter().zip(reference_line.as_array()) {
+            let expected = rotated_around_vertical_axis(reference_point.raw(), angle, 5.0, 1.0);
+
+            assert!(
+                (point.raw() - expected).length() < tol * expected.length(),
+                "point: {:?}, expected: {:?}", point, expected
+            );
         }
     }
 }
