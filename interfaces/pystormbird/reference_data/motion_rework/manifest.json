@@ -21,6 +21,21 @@
       "file": "bug4_added_mass_chord_not_orthogonal_to_span.json",
       "bug": 4,
       "step": 5
+    },
+    {
+      "file": "bug9_repeated_steady_state_with_added_mass.json",
+      "bug": 9,
+      "step": 8
+    },
+    {
+      "file": "bug8_optimal_loading_with_rotated_pose.json",
+      "bug": 9,
+      "step": 8
+    },
+    {
+      "file": "csm_steady_state_identity_pose.json",
+      "bug": 9,
+      "step": 8
     }
   ]
 }

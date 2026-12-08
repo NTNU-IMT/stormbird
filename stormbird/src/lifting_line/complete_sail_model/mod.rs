@@ -293,6 +293,16 @@ impl CompleteSailModel {
     /// - The steady part of the wind condition is used, so any gusts are neglected.
     /// - The dynamic stall models, if any, are reset before each iteration, so that they give the
     ///   static values.
+    /// - The time history of the simulation (the
+    ///   [kinematics tracker](LiftingLineSimulation::kinematics)) is neither used nor changed, so
+    ///   the flow acceleration (added mass) is zero, and a later time-domain step continues from
+    ///   the history as if this call had not been made. A pending motion input from
+    ///   [`set_motion`](Self::set_motion) is kept for the next time step. See
+    ///   [`do_steady_state_step`](LiftingLineSimulation::do_steady_state_step).
+    ///
+    /// **Note**: the rest of the state is not restored: the wake (also a dynamic wake) and the
+    /// dynamic stall models are updated by the iterations, and the local wing angles and internal
+    /// states are left at the steady-state controller output.
     ///
     /// # Arguments
     /// - `wind_condition`: structure containing variables defining the wind condition.
@@ -319,12 +329,19 @@ impl CompleteSailModel {
     /// Same as [`simulate_steady_state_condition`](Self::simulate_steady_state_condition), but with
     /// a general velocity of the ship, given as the reference frame velocity in world axes, e.g.,
     /// from an external motion simulation.
+    ///
+    /// # Panics
+    /// If the reference frame velocity has a component normal to the symmetry plane of the wake.
     pub fn simulate_steady_state_condition_with_reference_frame_velocity(
         &mut self,
         wind_condition: &WindCondition,
         reference_frame_velocity: FrameVector<World>,
         controller_loading: Float
     ) -> SimulationResult {
+        self.lifting_line_simulation
+            .check_reference_frame_velocity(reference_frame_velocity)
+            .expect("The reference frame velocity is not valid for the symmetry plane");
+
         let loading_used = controller_loading.clamp(0.0, 1.0);
 
         let freestream_velocity = self.freestream_velocity_internal(wind_condition, None);
@@ -371,16 +388,14 @@ impl CompleteSailModel {
             // give static values
             self.lifting_line_simulation.line_force_model.reset_dynamic_stall();
 
-            // NOTE: the steady-state iterations still use the time history of the simulation,
-            // until they bypass it (bug 9, step 8 of plans/motion_rework.md)
-            self.lifting_line_simulation
-                .set_reference_frame_velocity_of_next_step(reference_frame_velocity)
-                .expect("The reference frame velocity is not valid for the symmetry plane");
-
-            let result = self.lifting_line_simulation.do_step(
+            // The iterations are not a time history either, so the kinematics tracker is bypassed:
+            // no flow acceleration and no velocities from the history, and a pending motion input
+            // is left for the next time step
+            let result = self.lifting_line_simulation.do_steady_state_step(
                 iteration as Float,
                 Self::STEADY_STATE_TIME_STEP,
-                &freestream_velocity
+                &freestream_velocity,
+                reference_frame_velocity,
             );
 
             iteration += 1;

@@ -25,6 +25,7 @@ This file contains an overview of the changes made to pystormbird, the Python in
 
 ### Bug fixes
 - The inflow corrections of the `CompleteSailModel` give the same results for every way of giving the velocity of the ship, and are looked up relative to the heading of the ship. See the Stormbird change log.
+- The steady-state calls of the `CompleteSailModel` no longer use or change the time history, so they give no false added-mass forces, and a motion set before them is kept for the next time step. See the Stormbird change log.
 - The thrust in the loading optimization of the `CompleteSailModel` is computed in the body frame, so it follows the heading of the ship. See the Stormbird change log.
 - The controller input from the freestream (`CompleteSailModel.apply_controller_based_on_freestream` and `apply_controller_based_on_wind_condition`) includes the motion of the sails set with `set_motion`. See the Stormbird change log.
 

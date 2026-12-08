@@ -36,6 +36,21 @@
       "file": "bug7_controller_from_freestream_with_motion.json",
       "bug": 7,
       "step": 8
+    },
+    {
+      "file": "bug9_repeated_steady_state_with_added_mass.json",
+      "bug": 9,
+      "step": 8
+    },
+    {
+      "file": "bug8_optimal_loading_with_rotated_pose.json",
+      "bug": 9,
+      "step": 8
+    },
+    {
+      "file": "csm_steady_state_identity_pose.json",
+      "bug": 9,
+      "step": 8
     }
   ]
 }

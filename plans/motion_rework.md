@@ -18,11 +18,12 @@ and all interfaces, and bug fixes 1 and 2, see [Step 4 progress](#step-4-progres
 `output_coordinate_system`, results always in the body frame, see
 [Step 6 decisions](#step-6-decisions) and [Step 6 progress](#step-6-progress). **The remaining
 steps are done in the order 8 → 7 → 9** (decided 2026-12-08, see
-[Order of steps 7–9](#order-of-steps-79)), so the next step is **step 8**. Its open decisions are
-listed in [Step 8 hand-over](#step-8-hand-over), and all are settled in
-[Step 8 decisions](#step-8-decisions). Step 8 in progress (2026-12-08): the restructuring and
-bugs 6, 11, 7 and 8 are done; bug 9 remains, see
-[Step 8 progress](#step-8-progress). New open decisions found during the implementation are listed at the end,
+[Order of steps 7–9](#order-of-steps-79)). The open decisions of step 8 were
+listed in [Step 8 hand-over](#step-8-hand-over), and settled in
+[Step 8 decisions](#step-8-decisions). Step 8 done (2026-12-08): ship velocity as the reference frame
+velocity of the complete sail model, inflow corrections and controller in the body frame, and bug
+fixes 6, 11, 7, 8 and 9, see [Step 8 progress](#step-8-progress). **The next step is step 7.**
+New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
 ## Before starting a step
@@ -1182,7 +1183,7 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
    felt-velocity function, which the controller and the inflow corrections already use, and the
    wing rotation around the stored point and axis replaces the last production use of
    `rotate_around_axis` in `data_update.rs`.
-8. [~] Complete sail model (ship velocity through the reference frame velocity), wind
+8. [x] Complete sail model (ship velocity through the reference frame velocity), wind
    environment, inflow corrections, controller. Bug fixes 6–9.
 9. [ ] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers), so that
    there is one way to rotate, see [Step 9 end state](#step-9-end-state).
@@ -2229,10 +2230,41 @@ Settled with the user at the start of step 8 (2026-12-08):
     chooses the neutral loading).
   - Tests run: stormbird (281, also with `single_precision`), the FMU (38, reference harness
     unchanged), the Python reference (22 cases match).
-- [ ] Bug 9 (steady-state loop with `do_steady_state_step`).
+- [x] Bug 9 (2026-12-08): the steady-state loop of the complete sail model uses
+  `Simulation::do_steady_state_step(iteration, STEADY_STATE_TIME_STEP, freestream, U_ref)`: the
+  body at rest at the current pose, no flow acceleration, the tracker neither read nor changed,
+  and a pending motion input kept. The check of `U_ref` against the symmetry plane (a panic, as
+  before) is kept with the new `Simulation::check_reference_frame_velocity`. The documentation of
+  `simulate_steady_state_condition` states what is still not restored (the wake, the dynamic stall
+  models and the wing angles, see decision 5).
+  - Predicted before the run: `bug9_repeated_steady_state_with_added_mass` changes (false
+    added-mass force), and the other steady-state cases do not, as they have no added mass.
+    Result: bug 9 changed as expected (the false added-mass force was up to about 6 % of the scale
+    of the forces), but **the prediction missed** that the recorded `acceleration` of the other
+    steady-state cases, `bug8_optimal_loading_with_rotated_pose` and
+    `csm_steady_state_identity_pose`, also changes: it is now zero (only this series changed,
+    checked against the old files). All three were regenerated, in stormbird and in the Python
+    reference, with bug 9 in both manifests, and explained in both harness READMEs. The FMU
+    steady-state cases do not record the acceleration and are unchanged.
+  - Test: `steady_state_calls_do_not_use_or_change_the_time_history` (added mass, a time history
+    of heave and pitch with finite differences, then a pending motion and steady-state calls at
+    three wind speeds: the same results as fresh models at the same pose, zero added-mass force,
+    the tracker unchanged, and the next time step the same as for a model without the steady-state
+    calls). It fails with the old loop (the tracker changes).
+- [x] Finishing (2026-12-08): stormbird `cargo test --release` (282 passed, including the
+  reference harness), also with `--features parallel`, `--features single_precision` and
+  `--features padded_spatial_vectors`; the FMU (38, reference harness unchanged); cstormbird;
+  cpp_actuator_line, tabulated_motion, stormflow and pystormflow build; the Python reference
+  (22 cases match). No clippy warnings in the files changed in step 8.
 
 Notes for the later steps:
 
+- **Step 7:** a steady-state call of the complete sail model changes the local wing angles (the
+  steady-state controller output) without the tracker, so the previous wing angles in the tracker
+  are those of the last time step. A time step after a steady-state call therefore sees a wing
+  angle rate from the change. This is part of the separation between steady and dynamic
+  simulations that is left for later (decision 5), but the wing angle rate of step 7 should be
+  checked with this sequence in mind.
 - **Book (step 12):** `lifting_line/complete_sail_model.md` (the `_with_ship_velocity_vector`
   methods, the freestream with the apparent wind and corrections, the FMU description with
   `freestream_velocity_with_ship_velocity_vector`), `utils/wind_environment.md` (the corrections

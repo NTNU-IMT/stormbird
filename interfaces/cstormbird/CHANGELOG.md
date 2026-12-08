@@ -24,6 +24,7 @@ This file contains an overview of the changes made to cstormbird, the C interfac
 
 ### Bug fixes
 - The inflow corrections of the complete sail model give the same results for every way of giving the velocity of the ship, and are looked up relative to the heading of the ship. See the Stormbird change log.
+- The steady-state calls of the complete sail model no longer use or change the time history, so they give no false added-mass forces, and a motion set before them is kept for the next time step. See the Stormbird change log.
 - The thrust in the loading optimization of the complete sail model is computed in the body frame, so it follows the heading of the ship. See the Stormbird change log.
 - The controller input from the freestream (`complete_sail_model_apply_controller_based_on_freestream` and `_based_on_wind_condition`) includes the motion of the sails set with `complete_sail_model_set_motion`. See the Stormbird change log.
 

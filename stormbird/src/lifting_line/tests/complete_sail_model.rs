@@ -19,6 +19,7 @@ use crate::lifting_line::complete_sail_model::builder::CompleteSailModelBuilder;
 use crate::lifting_line::simulation_builder::{SimulationBuilder, SimulationSettings};
 use crate::line_force_model::builder::LineForceModelBuilder;
 use crate::line_force_model::builder::single_wing::WingBuilder;
+use crate::line_force_model::added_mass::AddedMass;
 use crate::section_models::SectionModel;
 use crate::section_models::foil::Foil;
 use crate::section_models::rotating_cylinder::RotatingCylinder;
@@ -461,4 +462,139 @@ fn optimal_steady_state_is_independent_of_the_heading() {
             );
         }
     }
+}
+
+/// The default model without a controller, with added mass on both wings
+fn model_with_added_mass() -> CompleteSailModel {
+    let mut lifting_line_simulation = simulation_builder();
+
+    for wing_builder in lifting_line_simulation.line_force_model.wing_builders.iter_mut() {
+        wing_builder.added_mass = AddedMass {
+            normal_coefficient: 1.0,
+            chordwise_coefficient: 1.0,
+        };
+    }
+
+    CompleteSailModelBuilder {
+        lifting_line_simulation,
+        wind_environment: WindEnvironment::default(),
+        controller: None,
+        settings: Default::default(),
+    }.build().unwrap()
+}
+
+#[test]
+/// Bug 9: steady-state calls neither use nor change the time history of the simulation. Repeated
+/// steady-state calls with added mass, after a time history with motion, give the same results as
+/// a fresh model (no added mass forces, as there is no acceleration), the kinematics tracker is
+/// unchanged, and a pending motion input is kept, so that the following time step is the same as
+/// without the steady-state calls. Before, the steady-state iterations were normal time steps,
+/// which used and changed the history, and consumed the pending motion.
+fn steady_state_calls_do_not_use_or_change_the_time_history() {
+    let wind = |velocity: Float| WindCondition::new_constant(-Float::to_radians(60.0), velocity);
+
+    let wind_velocities = [6.0, 8.0, 10.0];
+
+    // Two models with the same time history of heave and pitch motion, where only one of them
+    // gets the steady-state calls
+    let mut model = model_with_added_mass();
+    let mut reference_model = model_with_added_mass();
+
+    let time_step = 0.5;
+
+    let rotation_type = model.lifting_line_simulation.line_force_model.rotation_type;
+
+    let motion = |step: usize| {
+        let time = step as Float * time_step;
+
+        MotionInput {
+            pose: PoseInput::from_euler_angles(
+                SpatialVector::new(0.0, 0.0, 0.5 * (0.8 * time).sin()),
+                SpatialVector::new(0.0, 0.05 * (0.6 * time).sin(), 0.0),
+                rotation_type,
+            ),
+            body_velocity: BodyVelocityInput::FiniteDifference,
+            reference_frame_velocity: None,
+        }
+    };
+
+    let nr_time_steps = 4;
+
+    for step in 0..nr_time_steps {
+        let time = step as Float * time_step;
+
+        for simulation in [&mut model, &mut reference_model] {
+            simulation.set_motion(motion(step)).unwrap();
+            simulation.do_step(time, time_step, &wind(8.0), SHIP_VELOCITY);
+        }
+    }
+
+    // The motion of the next time step is set before the steady-state calls
+    model.set_motion(motion(nr_time_steps)).unwrap();
+    reference_model.set_motion(motion(nr_time_steps)).unwrap();
+
+    let tracker_before = format!("{:?}", model.lifting_line_simulation.kinematics);
+
+    // Fresh models at the same pose, without any history
+    let pose = model.lifting_line_simulation.line_force_model.pose;
+
+    let fresh_results: Vec<_> = wind_velocities.iter().map(|velocity| {
+        let mut fresh_model = model_with_added_mass();
+
+        fresh_model.set_motion(MotionInput::static_pose(PoseInput::Pose(pose))).unwrap();
+
+        fresh_model.simulate_steady_state_condition(&wind(*velocity), SHIP_VELOCITY, 1.0)
+    }).collect();
+
+    for (velocity, fresh_result) in wind_velocities.iter().zip(fresh_results.iter()) {
+        let result = model.simulate_steady_state_condition(&wind(*velocity), SHIP_VELOCITY, 1.0);
+
+        assert_eq!(format!("{:?}", model.lifting_line_simulation.kinematics), tracker_before);
+
+        for wing_index in 0..2 {
+            assert_eq!(result.integrated_forces[wing_index].added_mass, SpatialVector::default());
+
+            let force = result.integrated_forces[wing_index].total;
+
+            let fresh_force = fresh_result.integrated_forces[wing_index].total;
+
+            assert!(
+                relative_difference(force, fresh_force) < tolerance(1e-9, 1e-4),
+                "wind velocity: {}, wing: {}, after history: {:?}, fresh: {:?}",
+                velocity, wing_index, force, fresh_force
+            );
+        }
+    }
+
+    // The next time step uses the pending motion and the history, as without the steady-state
+    // calls
+    let time = nr_time_steps as Float * time_step;
+
+    let result = model.do_step(time, time_step, &wind(8.0), SHIP_VELOCITY);
+    let reference_result = reference_model.do_step(time, time_step, &wind(8.0), SHIP_VELOCITY);
+
+    assert_ne!(reference_result.integrated_forces_sum(), SpatialVector::default());
+
+    for wing_index in 0..2 {
+        for (name, value, reference) in [
+            (
+                "total",
+                result.integrated_forces[wing_index].total,
+                reference_result.integrated_forces[wing_index].total
+            ),
+            (
+                "added mass",
+                result.integrated_forces[wing_index].added_mass,
+                reference_result.integrated_forces[wing_index].added_mass
+            ),
+        ] {
+            assert!(
+                relative_difference(value, reference) < tolerance(1e-9, 1e-4),
+                "wing: {}, {}: {:?}, without steady-state calls: {:?}",
+                wing_index, name, value, reference
+            );
+        }
+    }
+
+    assert!(reference_result.integrated_forces[0].added_mass.length() > 0.0);
 }

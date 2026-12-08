@@ -21,9 +21,9 @@ rework. The reference is generated from the commit tagged `motion-rework-referen
   as in the stormbird harness.
 - `manifest.json`: reference files regenerated in bug-fix commits, as in the stormbird harness.
 
-All `Simulation` cases are run. The complete sail model in pystormbird has no motion setters, so
-only the complete sail model cases without motion and without wing-angle inputs are run (22 of the
-26 cases in total).
+All `Simulation` cases are run. Only the complete sail model cases without motion and without
+wing-angle inputs are run (22 of the 26 cases in total), as the mapping of the motion of the
+complete sail model cases is only implemented in the stormbird adapter.
 
 At generation, the Python outputs were checked against the stormbird (Rust) reference: all 22
 cases agree within the tolerance below on every series that both record.
@@ -51,4 +51,7 @@ same physical case is run and the outputs are converted to the same meaning (as 
 adapter). The full comparison is done in step 11.
 
 The cases that are expected to change are the same as in the stormbird harness (the
-`expected_changes` field of each case file), restricted to the cases that run in Python.
+`expected_changes` field of each case file), restricted to the cases that run in Python. As in the
+stormbird harness, bug fix 9 (step 8) also changed the recorded `acceleration` of the other
+steady-state cases, `bug8_optimal_loading_with_rotated_pose` and `csm_steady_state_identity_pose`
+(see the README of the stormbird harness).

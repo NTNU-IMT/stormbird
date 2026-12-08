@@ -143,6 +143,8 @@ Checks of the cases and the adapter that were done when the reference was made:
 | `bug7_controller_from_freestream_with_motion` | 7 | 8 |
 | `bug8_optimal_loading_with_rotated_pose` | 8 | 8 |
 | `bug9_repeated_steady_state_with_added_mass` | 9 | 8 |
+| `bug8_optimal_loading_with_rotated_pose` (only `acceleration`) | 9 | 8 |
+| `csm_steady_state_identity_pose` (only `acceleration`) | 9 | 8 |
 | `bug11_corrections_with_heading_and_roll` | 11 | 8 |
 
 `bug1_rotation_close_to_half_turn` did not change with bug fix 1 (step 4): the rotation in each
@@ -157,6 +159,16 @@ is the same. Bug fix 8 is tested in `optimal_steady_state_is_independent_of_the_
 `lifting_line::tests::complete_sail_model`), where the old thrust chooses another loading for a
 heading of −150 degrees. The same holds for the FMU case
 `fmu_steady_state_optimize_loading_rotated_pose`.
+
+Bug fix 9 (step 8) changed `bug9_repeated_steady_state_with_added_mass` as expected: the
+steady-state calls no longer use the time history, so the false added-mass force from the change
+of the flow between the calls and between the controller iterations (up to about 6 % of the scale
+of the forces) is gone. It also changed the recorded `acceleration` of the other steady-state
+cases, `bug8_optimal_loading_with_rotated_pose` and `csm_steady_state_identity_pose`, which was
+not predicted when the cases were made: the flow acceleration of a steady-state call is now zero,
+while the old steady-state iterations got an acceleration from the history. These cases have no
+added mass, so the forces and all other series are unchanged. Both were regenerated with bug 9 in
+the manifest. The FMU steady-state cases do not record the acceleration, and are unchanged.
 
 `dyn_yaw_rate_zyx_given_body` changed with bug fix 3 (step 5), although the wind is uniform: the
 reference frame velocity `U_ref` of the case varies in time (the ship speed is given in the

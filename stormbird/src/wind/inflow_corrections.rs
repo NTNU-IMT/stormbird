@@ -249,6 +249,8 @@ impl InflowCorrections {
 }
 
 #[cfg(test)]
+// The ranges are the control points of a single wing
+#[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use super::*;
 

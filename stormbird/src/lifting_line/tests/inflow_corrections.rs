@@ -60,9 +60,10 @@ fn model() -> CompleteSailModel {
         });
     }
 
-    let mut wind_environment = WindEnvironment::default();
-
-    wind_environment.inflow_corrections = Some(inflow_corrections());
+    let wind_environment = WindEnvironment {
+        inflow_corrections: Some(inflow_corrections()),
+        ..Default::default()
+    };
 
     let mut model = CompleteSailModelBuilder {
         lifting_line_simulation: SimulationBuilder::new(line_force_model, SimulationSettings::default()),

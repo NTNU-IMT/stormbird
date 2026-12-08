@@ -150,6 +150,17 @@ impl Simulation {
         )
     }
 
+    /// Checks that a reference frame velocity is valid for the symmetry plane of the wake, if any
+    ///
+    /// # Errors
+    /// If the velocity has a component normal to the symmetry plane.
+    pub(crate) fn check_reference_frame_velocity(
+        &self,
+        reference_frame_velocity: FrameVector<World>,
+    ) -> Result<(), Error> {
+        self.wake_data.symmetry_condition().check_reference_frame_velocity(reference_frame_velocity)
+    }
+
     /// Sets the reference frame velocity of the next time step, in the pending motion input. If no
     /// motion input is pending, a `Static` input with the current pose is used, which is the same
     /// as no motion input. Used by the complete sail model, which owns the reference frame velocity.
@@ -160,7 +171,7 @@ impl Simulation {
         &mut self,
         reference_frame_velocity: FrameVector<World>,
     ) -> Result<(), Error> {
-        self.wake_data.symmetry_condition().check_reference_frame_velocity(reference_frame_velocity)?;
+        self.check_reference_frame_velocity(reference_frame_velocity)?;
 
         let mut motion = self.pending_motion.unwrap_or(
             MotionInput::static_pose(PoseInput::Pose(self.line_force_model.pose))
