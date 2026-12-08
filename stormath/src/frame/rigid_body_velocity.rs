@@ -64,7 +64,7 @@ mod tests {
     use crate::consts::PI;
     use crate::frame::test_frames::{Body, World};
     use crate::spatial_vector::SpatialVector;
-    use crate::spatial_vector::transformations::RotationType;
+    use crate::rotation::RotationType;
     use crate::test_utils::tolerance;
 
     #[test]

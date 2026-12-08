@@ -16,7 +16,7 @@
 //!   nalgebra, glam, Eigen and scipy.
 //! - Composition follows the rotation matrices: `q2 * q1` is the rotation `q1` followed by `q2`,
 //!   i.e., the quaternion of `R2 R1`.
-//! - Euler angles follow [`RotationType`](crate::spatial_vector::transformations::RotationType):
+//! - Euler angles follow [`RotationType`]:
 //!   the angles around the x, y and z axes, applied around the *fixed* axes in the order given by
 //!   the rotation type, which is the same as
 //!   [`SpatialVector::rotate`](crate::spatial_vector::SpatialVector::rotate).
@@ -24,6 +24,8 @@
 pub mod quaternion;
 pub mod euler_angles;
 pub mod rotation_matrix;
+pub mod rotation_type;
 
 pub use quaternion::Quaternion;
 pub use rotation_matrix::RotationMatrix;
+pub use rotation_type::RotationType;

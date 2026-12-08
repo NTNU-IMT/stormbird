@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::rotation::{Quaternion, RotationMatrix};
 use crate::spatial_vector::SpatialVector;
-use crate::spatial_vector::transformations::RotationType;
+use crate::rotation::RotationType;
 use crate::type_aliases::Float;
 
 use super::{Frame, FramePoint, FrameVector};

@@ -5,10 +5,8 @@
 //! General functionality to represent rigid body motion. That is, a data structure and methods for
 //! storing and relating translation and rotation.
 
-use crate::spatial_vector::{
-    SpatialVector,
-    transformations::RotationType
-};
+use crate::spatial_vector::SpatialVector;
+use crate::rotation::RotationType;
 
 use crate::type_aliases::{Float};
 

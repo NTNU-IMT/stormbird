@@ -6,10 +6,9 @@
 
 use crate::consts::{PI, TAU};
 use crate::spatial_vector::SpatialVector;
-use crate::spatial_vector::transformations::RotationType;
 use crate::type_aliases::Float;
 
-use super::Quaternion;
+use super::{Quaternion, RotationType};
 
 /// Limit used to detect gimbal lock in [`Quaternion::to_euler_angles`]. When the quantity that is
 /// proportional to the cosine of the middle angle is below this value, the third angle is set to
@@ -160,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    /// Compared against the same values from Blender as the test of `SpatialVector::rotate_xyz`
+    /// Compared against the same values from Blender as the test of `SpatialVector::rotate`
     fn xyz_compared_against_blender() {
         let angles = SpatialVector::new(
             Float::to_radians(30.0),

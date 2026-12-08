@@ -3,6 +3,10 @@
 This file contains an overview of the changes made to Stormath, the mathematical utilities used by Stormbird.
 
 ## 0.6.0 - unreleased
+### Breaking changes
+- Removed the unused `SpatialVector` functions `translate` (use `+`), `rotate_xyz` (use `rotate` with `RotationType::XYZ`, or `Quaternion::from_euler_angles`), `rotate_around_point` and `rotated_system_axes` (now private). The rotation of vectors is moving to the new `rotation` and `frame` modules, see the features below.
+- `RotationType` moved to the new `rotation` module (`stormath::rotation::RotationType`). It is still re-exported from `spatial_vector::transformations` for now, but that path will be removed in this version.
+
 ### Features
 - New `rotation` module, with `Quaternion` as the canonical representation of rotations. A `Quaternion` is always a unit quaternion, uses the standard (Hamilton, active rotation) convention, and composes with `*` in the same order as rotation matrices (`q2 * q1` is `q1` followed by `q2`). It can be converted to and from:
   - Euler angles, for all `RotationType` variants. `from_euler_angles` gives the same rotation as `SpatialVector::rotate`. `to_euler_angles` returns the middle angle in [−π/2, π/2] and the other angles in (−π, π], and sets the third angle to zero at gimbal lock. It uses the direct method of Bernardes and Viollet (2022), as in scipy, which reproduces the rotation accurately also close to gimbal lock.

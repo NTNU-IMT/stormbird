@@ -6,7 +6,7 @@
 
 use crate::consts::PI;
 use crate::spatial_vector::SpatialVector;
-use crate::spatial_vector::transformations::RotationType;
+use crate::rotation::RotationType;
 use crate::type_aliases::Float;
 
 /// Returns the tolerance to use in a test, depending on whether the library is compiled with

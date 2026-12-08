@@ -824,8 +824,11 @@ that moving wings later only need the motion input and an update of the affected
   angular velocity directly. Fixes the sign bug close to π, tested with signed axes.
 - [x] Non-uniform second-order backward difference in `finite_difference.rs`.
 - [ ] Remove `RigidBodyMotion` and the Euler-angle-specific helpers that are no longer needed
-  (`rigid_body_motion.rs`, parts of `spatial_vector/transformations.rs`). Breaking change; add to
-  the unreleased change log entry.
+  (`rigid_body_motion.rs`, `spatial_vector/transformations.rs`). Breaking change; add to the
+  unreleased change log entry. The end state is listed in [Step 9 end state](#step-9-end-state).
+  (Done in step 1: `translate`, `rotate_xyz`, `rotate_around_point` removed,
+  `rotated_system_axes` made private, `RotationType` moved to `stormath::rotation` with a
+  temporary re-export.)
 
 ### stormbird
 
@@ -1151,8 +1154,8 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
    steps 3–6 can be checked against the reference.
 8. [ ] Complete sail model (ship velocity through the reference frame velocity), wind
    environment, inflow corrections, controller. Bug fixes 6–9.
-9. [ ] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers that are no
-   longer used).
+9. [ ] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers), so that
+   there is one way to rotate, see [Step 9 end state](#step-9-end-state).
 10. [ ] Actuator line boundaries (identity pose). Bug fix 10.
 11. [ ] Interfaces: the remaining interface work that is not forced by an earlier API change
     (new FMU parameters and the replacement of `use_motion_velocity_linear_as_freestream`, the
@@ -1336,6 +1339,45 @@ Notes for step 2 and later:
   velocity of the plan. The world-axes angular velocity is `pose.apply_vector(ω_B)`.
 - `RigidBodyVelocity::rotated` only rotates the components; the `ω × r` terms of a velocity
   relative to a moving frame are the caller's responsibility, as documented.
+
+### Step 9 end state
+
+Decided with the user after step 1 (2026-12-08). Goal: one way to define and apply a rotation,
+the `rotation` and `frame` modules. The removal is done in step 9, and not earlier, because the
+old helpers are still used by the code that steps 4–8 replace (`RigidBodyMotion`, the FMU, the
+old coordinate-system tests), and `SpatialVector::rotate` is the independent reference that the
+quaternion is tested against while the rework is checked against the old results.
+
+Already done in step 1 (safe, nothing used them): `SpatialVector::translate`, `rotate_xyz` and
+`rotate_around_point` removed, `rotated_system_axes` made private, and `RotationType` moved to
+`stormath::rotation` (`rotation/rotation_type.rs`), with a temporary re-export from
+`spatial_vector::transformations`.
+
+End state after step 9:
+
+- `rigid_body_motion.rs` is removed (`RigidBodyMotion`, `angular_velocity_from_rotation_change`).
+- `spatial_vector/transformations.rs` is removed, with all its remaining `SpatialVector`
+  functions: `rotate`, `rotate_around_coordinate_axis`, `from_rotated_to_global_system`,
+  `in_rotated_coordinate_system`, `moment_in_new_coordinate_system`, and the private
+  `rotated_system_axes`.
+- `rotate_around_axis` (Rodrigues) is also removed. Its remaining uses (today in
+  `line_force_model/data_update.rs`, `wind/environment.rs`, `wind/inflow_corrections.rs` and some
+  tests) become `Quaternion::from_axis_angle(axis, angle).rotate_vector(v)` (or a
+  `RigidTransform`), which only changes the results at round-off level. Note: an axis of zero
+  length gives no rotation in both.
+- The `RotationType` re-export in `spatial_vector::transformations` is removed; all imports use
+  `stormath::rotation::RotationType` (stormbird, the FMU and the tests still use the old path
+  until then).
+- The quaternion tests that use `SpatialVector::rotate` as the reference
+  (`from_euler_angles_agrees_with_spatial_vector_rotate`, and the comparisons with the old
+  `RigidBodyMotion` and `angular_velocity_from_rotation_change`) are changed to an independent
+  reference that stays: explicit `Rz Ry Rx` matrices or chained single-axis rotations, so that the
+  Euler-angle convention is still checked against something other than the quaternion code. The
+  tests in `transformations.rs` that are still meaningful (Blender values, intrinsic yaw-pitch-roll
+  equals extrinsic `XYZ`, all rotation types follow the axis order, negative axis and angle) are
+  moved to `rotation/` against the quaternion.
+- The `SpatialVector` module documentation and the book no longer mention the Euler-angle
+  rotation functions.
 
 ### Local dependencies
 

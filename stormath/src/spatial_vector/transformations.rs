@@ -6,61 +6,11 @@
 
 use super::*;
 
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-/// Defines how the rotation angles in a rotation vector, [x, y, z], are applied.
-///
-/// The rotation vector always contains the angle around the x-axis, the angle around the y-axis
-/// and the angle around the z-axis, in that order. The rotation type defines the order in which
-/// the three rotations are applied. All rotations are around the *fixed* axes of the original
-/// coordinate system (extrinsic rotations). For instance, `XYZ` first rotates around the x-axis,
-/// then around the fixed y-axis, and finally around the fixed z-axis, which gives the rotation
-/// matrix R = Rz Ry Rx.
-///
-/// A sequence of rotations around fixed axes is the same as the reversed sequence of rotations
-/// around the rotated axes (intrinsic rotations). `XYZ` is therefore the same as a rotation around
-/// the z-axis, then around the new y-axis, and then around the new x-axis, which is the yaw, pitch
-/// and roll convention that is common for ships, when x points forward and z up or down.
-pub enum RotationType {
-    #[default]
-    /// Rotation around the fixed x-axis, then the fixed y-axis, and then the fixed z-axis
-    XYZ,
-    /// Rotation around the fixed x-axis, then the fixed z-axis, and then the fixed y-axis
-    XZY,
-    /// Rotation around the fixed y-axis, then the fixed x-axis, and then the fixed z-axis
-    YXZ,
-    /// Rotation around the fixed y-axis, then the fixed z-axis, and then the fixed x-axis
-    YZX,
-    /// Rotation around the fixed z-axis, then the fixed x-axis, and then the fixed y-axis
-    ZXY,
-    /// Rotation around the fixed z-axis, then the fixed y-axis, and then the fixed x-axis
-    ZYX,
-}
-
-impl RotationType {
-    /// Returns the indices of the axes, where 0 is x, 1 is y and 2 is z, in the order the
-    /// rotations are applied
-    pub fn axis_order(self) -> [usize; 3] {
-        match self {
-            RotationType::XYZ => [0, 1, 2],
-            RotationType::XZY => [0, 2, 1],
-            RotationType::YXZ => [1, 0, 2],
-            RotationType::YZX => [1, 2, 0],
-            RotationType::ZXY => [2, 0, 1],
-            RotationType::ZYX => [2, 1, 0],
-        }
-    }
-}
+/// The rotation type has moved to the [`rotation`](crate::rotation) module, and is re-exported here
+/// until the Euler angle helpers below are removed.
+pub use crate::rotation::RotationType;
 
 impl SpatialVector {
-    #[inline(always)]
-    /// Translates the vector by the given translation vector
-    pub fn translate(self, translation: Self) -> Self {
-        self + translation
-    }
-
     #[inline(always)]
     /// Uses the Rodrigues' rotation formula to rotate the vector around the given axis.
     /// 
@@ -117,41 +67,8 @@ impl SpatialVector {
     }
 
     #[inline(always)]
-    /// Performs rotation of the vector based on Euler angles specified in the rotation vector
-    /// 
-    /// # Operation
-    /// mut New vector = old vector * Rx
-    /// new vector     = new vector * Ry
-    /// new vector     = new vector * Rz
-    /// 
-    /// # Rotation matrices
-    /// ## Rx
-    /// | 1 0    0   |
-    /// | 0 cos -sin |
-    /// | 0 sin  cos |
-    /// 
-    /// ## Ry
-    /// |  cos 0 sin |
-    /// |  0   1 0   |
-    /// | -sin 0 cos |
-    /// 
-    /// ## Rz
-    /// | cos -sin 0 |
-    /// | sin  cos 0 |
-    /// | 0    0   1 |
-    pub fn rotate_xyz(self, rotation: Self) -> Self {
-        self.rotate(rotation, RotationType::XYZ)
-    }
-
-    #[inline(always)]
-    /// Rotates the vector around a point in space
-    pub fn rotate_around_point(self, rotation: Self, point: Self, rotation_type: RotationType) -> Self {
-        (self - point).rotate(rotation, rotation_type) + point
-    }
-
-    #[inline(always)]
     /// Returns the x, y and z axes of a coordinate system rotated by the given rotation
-    pub fn rotated_system_axes(&self, rotation: Self, rotation_type: RotationType) -> [Self; 3] {
+    fn rotated_system_axes(rotation: Self, rotation_type: RotationType) -> [Self; 3] {
         let x_axis = SpatialVector::unit_x().rotate(rotation, rotation_type);
         let y_axis = SpatialVector::unit_y().rotate(rotation, rotation_type);
         let z_axis = SpatialVector::unit_z().rotate(rotation, rotation_type);
@@ -163,7 +80,7 @@ impl SpatialVector {
     /// Assumes self is expressed in a rotated coordinate system, specified by the system rotation
     /// input, and transforms it back to the global coordinate system.
     pub fn from_rotated_to_global_system(self, system_rotation: Self, rotation_type: RotationType) -> Self {
-        let rotated_system_axes = self.rotated_system_axes(system_rotation, rotation_type);
+        let rotated_system_axes = Self::rotated_system_axes(system_rotation, rotation_type);
 
         Self::from([
             self[0] * rotated_system_axes[0][0] + self[1] * rotated_system_axes[1][0] + self[2] * rotated_system_axes[2][0],
@@ -176,7 +93,7 @@ impl SpatialVector {
     /// Expresses the vector in a coordinate system that is rotated by the input rotation, relative
     /// to the original coordinate system for the vector.
     pub fn in_rotated_coordinate_system(self, system_rotation: Self, rotation_type: RotationType  ) -> Self {
-        let rotated_system_axes = self.rotated_system_axes(system_rotation, rotation_type);
+        let rotated_system_axes = Self::rotated_system_axes(system_rotation, rotation_type);
 
         Self::from([
             self.dot(rotated_system_axes[0]),
@@ -298,7 +215,7 @@ mod tests {
 
         let expected_result = SpatialVector::from([1.47188, -0.043868, 0.91195]); // From blender
 
-        let calculated_result = vector.rotate_xyz(rotation);
+        let calculated_result = vector.rotate(rotation, RotationType::XYZ);
 
         assert!((calculated_result[0] - expected_result[0]).abs() < 0.00001);
         assert!((calculated_result[1] - expected_result[1]).abs() < 0.00001);
@@ -381,13 +298,5 @@ mod tests {
         );
 
         assert!((intrinsic - extrinsic).length() < 1e-6);
-    }
-
-    #[test]
-    fn rotation_types_from_json() {
-        let rotation_type: RotationType = serde_json::from_str("\"ZYX\"").unwrap();
-
-        assert_eq!(rotation_type, RotationType::ZYX);
-        assert!(serde_json::from_str::<RotationType>("\"YawPitchRoll\"").is_err());
     }
 }
