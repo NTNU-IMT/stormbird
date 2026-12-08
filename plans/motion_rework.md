@@ -10,9 +10,8 @@ done (2026-12-08): rotations and typed frames in stormath, see
 wing rotation axes, body geometry and world snapshot, see
 [Step 2 and 3 progress](#step-2-and-3-progress). The details of step 4 were settled with the user
 (2026-12-08), see [Step 4 decisions](#step-4-decisions), with refinements (items 13–17) settled
-at the start of step 4. Step 4 in progress: commit 1 (motion input, tracker, felt velocity,
-results and all interfaces, behaviour-preserving) and commit 2 (bug fix 1) done, see
-[Step 4 progress](#step-4-progress); next is bug fix 2. New
+at the start of step 4. Step 4 done (2026-12-08): motion input, tracker, felt velocity, results
+and all interfaces, and bug fixes 1 and 2, see [Step 4 progress](#step-4-progress). Next is step 5. New
 open
 decisions found during the implementation are listed at the end, and should be settled before the
 affected steps are started.
@@ -1153,7 +1152,7 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
 2. [x] stormbird frames module: `Body`, `World` and the `Pose` alias.
 3. [x] Line force model: stored wing rotation axes with builder support (default identical to
    today, checked against the reference), body geometry, world snapshot.
-4. [ ] Motion input (including the reference frame velocity and the motion consistency
+4. [x] Motion input (including the reference frame velocity and the motion consistency
    residual), kinematics tracker, single felt-velocity function. Bug fixes 1 and 2.
 5. [ ] Solvers and force calculations in the body frame; frozen wake rotated; wakes on the world
    snapshot; body-frame results and `to_world()`, so that both the body and the global reference
@@ -1633,8 +1632,19 @@ which now go through the real `MotionInput` semantics instead of the old-API map
   - Tests run, all pass: stormbird (264, also `parallel`, `single_precision`,
     `padded_spatial_vectors`), the FMU (38, all reference cases match), and the Python reference
     (22 cases match).
-- [ ] Commit 3: bug fix 2 (non-uniform backward difference for the flow acceleration),
-  regenerating `bug2_added_mass_non_uniform_time_steps` and the manifest.
+- [x] Commit 3: bug fix 2 (2026-12-08). `KinematicsTracker::flow_acceleration` uses
+  `first_derivative_second_order_backward_non_uniform` with `[newer.time_step, time_step]`. New
+  test in `lifting_line::kinematics`: a velocity that is quadratic in time with non-uniform time
+  steps gives the analytical acceleration.
+  - Regenerated, and recorded in the manifests (bug 2, step 4): the stormbird reference
+    `bug2_added_mass_non_uniform_time_steps` (only the acceleration, added mass, total force,
+    total moment and sectional force series changed; the added mass force changed by about its
+    own size), the FMU reference `fmu_added_mass_variable_time_steps`, and the Python reference
+    `bug2_added_mass_non_uniform_time_steps` (checked against the new stormbird reference within
+    `1e-9`). All other cases match.
+  - Tests run, all pass: stormbird (265, also `parallel`, `single_precision`,
+    `padded_spatial_vectors`), the FMU (38), the Python reference (22).
+  - Change logs: stormbird and the FMU.
 
 Notes for the later steps:
 

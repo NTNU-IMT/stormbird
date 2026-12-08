@@ -33,6 +33,7 @@ This file contains an overview of the changes made to the Stormbird Rust library
 
 ### Bug fixes
 - The angular velocity from finite differences (`FiniteDifference` motion input) is the log map of the rotation from the previous to the current pose, computed with quaternions, in body axes. Before, the rotation axis was reconstructed from the change in the rotation matrix, and for a rotation within about 1e-6 of π in one time step, the sign of the axis was not checked, so the angular velocity could get the wrong sign. This could reverse the motion velocity of the sails and the gyroscopic moments. The results only change for rotations this close to a half turn in one time step.
+- The acceleration of the flow at the control points, used for the added mass forces, is computed with the second order backward difference for non-uniform time steps, with the stored length of each time step. Before, all three points were assumed to be spaced by the current time step, so the acceleration, and the added mass forces, were wrong when the time step changed. In the reference case with time steps that vary between 0.05 and 0.3 seconds, the added mass force changed by about its own size. The results are unchanged, apart from round-off, with a constant time step, and when the added mass is not included (the default).
 
 ### Other changes
 - New test of the added-mass force in a steady turn, compared with the analytical result.

@@ -27,7 +27,6 @@ struct FlowHistoryEntry {
     /// Total felt velocity at the control points, in world axes
     velocity: Vec<SpatialVector>,
     /// The time step that ended with this velocity
-    #[allow(dead_code)]
     time_step: Float,
 }
 
@@ -230,13 +229,14 @@ impl KinematicsTracker {
         let older = &self.flow_history[0];
         let newer = &self.flow_history[1];
 
+        // The time from the older to the newer stored velocity is the time step that ended with the
+        // newer one, and the time from the newer to the current velocity is the current time step
+        let step_sizes = [newer.time_step, time_step];
+
         velocity.iter().enumerate().map(|(i, &current)| {
-            // NOTE: temporary, to reproduce the results from before the motion rework, which assumed
-            // equal time steps. Replaced by the difference for non-uniform time steps, with the
-            // stored time steps, in a separate commit (bug fix 2).
-            finite_difference::first_derivative_second_order_backward(
+            finite_difference::first_derivative_second_order_backward_non_uniform(
                 &[older.velocity[i], newer.velocity[i], current],
-                time_step,
+                step_sizes,
             )
         }).collect()
     }
@@ -394,6 +394,50 @@ mod tests {
                 SpatialVector::new(angle_per_step / time_step, 0.0, 0.0),
                 &format!("step {}", step),
             );
+        }
+    }
+
+    #[test]
+    /// Bug fix 2: the flow acceleration with non-uniform time steps equals the analytical
+    /// acceleration of a velocity that is quadratic in time, for which the second order backward
+    /// difference is exact. Before, the difference assumed that all the time steps were equal to
+    /// the current one.
+    fn flow_acceleration_with_non_uniform_time_steps() {
+        let a = SpatialVector::new(10.0, -2.0, 0.5);
+        let b = SpatialVector::new(1.5, 3.0, -0.4);
+        let c = SpatialVector::new(-0.8, 0.25, 2.0);
+
+        let velocity = |t: Float| a + b * t + c * (t * t);
+        let acceleration = |t: Float| b + c * (2.0 * t);
+
+        let mut tracker = KinematicsTracker::new(Pose::identity(), &[], false);
+
+        let time_steps = [0.1, 0.4, 0.05, 0.3, 0.3, 0.02];
+        let mut time = 1.0;
+
+        for (step, time_step) in time_steps.iter().enumerate() {
+            time += time_step;
+
+            let current = [velocity(time), velocity(-time)];
+            let result = tracker.flow_acceleration(&current, *time_step);
+
+            if step >= 2 {
+                let expected = [acceleration(time), -acceleration(-time)];
+
+                for (actual, expected) in result.iter().zip(expected) {
+                    let tolerance = if cfg!(feature = "single_precision") { 1e-2 } else { 1e-9 };
+
+                    assert!(
+                        (*actual - expected).length() < tolerance * expected.length(),
+                        "step {}: acceleration {:?}, expected {:?}", step, actual, expected
+                    );
+                }
+            } else {
+                // Not enough history yet
+                assert!(result.iter().all(|value| value.length() == 0.0));
+            }
+
+            tracker.store_flow_velocity(&current, *time_step);
         }
     }
 

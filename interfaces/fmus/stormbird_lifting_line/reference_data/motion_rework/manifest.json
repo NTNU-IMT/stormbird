@@ -1,5 +1,11 @@
 {
   "description": "FMU reference data for the motion rework (plans/motion_rework.md). All files in reference/ are generated from the commit tagged motion-rework-reference, unless listed in regenerated, which records every reference file that is regenerated in a bug-fix commit, with the number of the bug in the table of known bugs in the plan.",
   "reference_tag": "motion-rework-reference",
-  "regenerated": []
+  "regenerated": [
+    {
+      "file": "fmu_added_mass_variable_time_steps.json",
+      "bug": 2,
+      "step": 4
+    }
+  ]
 }

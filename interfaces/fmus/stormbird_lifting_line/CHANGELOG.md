@@ -3,6 +3,9 @@
 This file contains an overview of the changes made to the Stormbird lifting line FMU. See the [Stormbird change log](../../../stormbird/CHANGELOG.md) for changes to the underlying models. The version of the FMU follows the version of Stormbird, except for patch versions with changes to the FMU only, such as 0.14.1, which still depends on Stormbird 0.14.0.
 
 ## 0.15.0 - unreleased
+### Bug fixes
+- The added mass forces, if turned on, are correct with variable communication step sizes. The flow acceleration in Stormbird now uses the length of each time step, see the [Stormbird change log](../../../stormbird/CHANGELOG.md). This completes the fix of the time step in 0.14.1, where the added mass forces were the one remaining exception.
+
 ### Other changes
 - The motion input is given to the lifting line simulation with the new motion input of Stormbird 0.15.0. The parameters, inputs and outputs, and the results, are unchanged. The motion is now also stored in time steps where the simulation is not run (the waiting iterations and time steps with zero felt velocity), so that the next finite differences are taken from the last input.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
