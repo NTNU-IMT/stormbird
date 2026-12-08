@@ -21,7 +21,7 @@ steps are done in the order 8 → 7 → 9** (decided 2026-12-08, see
 [Order of steps 7–9](#order-of-steps-79)), so the next step is **step 8**. Its open decisions are
 listed in [Step 8 hand-over](#step-8-hand-over), and all are settled in
 [Step 8 decisions](#step-8-decisions). Step 8 in progress (2026-12-08): the restructuring and
-bugs 6, 11 and 7 are done; bugs 8 and 9 remain, see
+bugs 6, 11, 7 and 8 are done; bug 9 remains, see
 [Step 8 progress](#step-8-progress). New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
@@ -2216,7 +2216,19 @@ Settled with the user at the start of step 8 (2026-12-08):
     input measured on `solver_input_ctrl_points_velocity` of the result). It fails with the old
     at-rest motion (an angle of attack error of about 15 degrees).
   - Tests run: stormbird (280, also with `single_precision`), cstormbird, the Python reference.
-- [ ] Bug 8 (thrust from the body force along the body `thrust_direction`).
+- [x] Bug 8 (2026-12-08): the thrust in the loading optimization is the body force along the
+  body `thrust_direction` (the result is in the body frame).
+  - Predicted before the run: `bug8_optimal_loading_with_rotated_pose` and the FMU
+    `fmu_steady_state_optimize_loading_rotated_pose` change only if the chosen loading changes;
+    the identity-pose cases (`csm_steady_state_identity_pose`, the Python cases) can not change.
+    Result: **no reference case changed**. With headings of 40 and 20 degrees, both thrust
+    definitions choose the same loading among the tested ones. Noted in both harness READMEs.
+  - Test: `optimal_steady_state_is_independent_of_the_heading` (headings 40, 120 and −150
+    degrees, with the wind rotated by the same angle and a translation; same body forces as the
+    identity pose). It fails with the old world-frame thrust (at −150 degrees, the old code
+    chooses the neutral loading).
+  - Tests run: stormbird (281, also with `single_precision`), the FMU (38, reference harness
+    unchanged), the Python reference (22 cases match).
 - [ ] Bug 9 (steady-state loop with `do_steady_state_step`).
 
 Notes for the later steps:

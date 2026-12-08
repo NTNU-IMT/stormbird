@@ -68,3 +68,10 @@ step 11.
 is in the freestream and varies in time, and the wake points are now moved with the freestream of
 the current time step instead of the previous one. The largest change is a few `1e-6` of the scale
 of the forces.
+
+`fmu_steady_state_optimize_loading_rotated_pose` did not change with bug fix 8 (step 8): with a
+heading of 20 degrees, the thrust along the body thrust direction and the old thrust along the
+world thrust direction choose the same loading among the tested loadings in all three wind
+conditions, so the result is the same. Bug fix 8 is tested in the stormbird test
+`optimal_steady_state_is_independent_of_the_heading`, where the old thrust chooses another
+loading for a heading of −150 degrees.

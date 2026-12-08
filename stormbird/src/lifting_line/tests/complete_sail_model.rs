@@ -415,3 +415,50 @@ fn controller_inputs_from_freestream_and_from_the_result_agree_with_motion() {
     // The motion relative to the ship must be large enough to matter
     assert!(largest_body_velocity > 1.0, "{}", largest_body_velocity);
 }
+
+#[test]
+/// Bug 8: the thrust in the loading optimization is the body force along the body thrust
+/// direction, so a ship with a heading, in a wind that is rotated with the same angle, gets the
+/// same optimal result, in the body frame, as the identity pose. Before, the thrust was the world
+/// force along the thrust direction, which does not follow the heading.
+fn optimal_steady_state_is_independent_of_the_heading() {
+    let wind_direction = -Float::to_radians(60.0);
+
+    let mut identity_model = model(Some(controller_builder()));
+
+    let identity_result = identity_model.simulate_optimal_steady_state_condition(
+        &WindCondition::new_constant(wind_direction, 8.0), SHIP_VELOCITY, 1.0
+    );
+
+    // The sails must give thrust, so that the optimal loading is not the neutral position
+    let identity_thrust = -identity_result.integrated_forces_sum()[0];
+
+    assert!(identity_thrust > 0.0, "thrust: {}", identity_thrust);
+
+    for heading in [Float::to_radians(40.0), Float::to_radians(120.0), Float::to_radians(-150.0)] {
+        let mut rotated_model = model(Some(controller_builder()));
+
+        rotated_model.set_motion(MotionInput::static_pose(PoseInput::from_euler_angles(
+            SpatialVector::new(3.0, -2.0, 0.0),
+            SpatialVector::new(0.0, 0.0, heading),
+            rotated_model.lifting_line_simulation.line_force_model.rotation_type,
+        ))).unwrap();
+
+        // The wind direction is measured clockwise seen from above, while a positive heading is
+        // anti-clockwise, so the wind relative to the ship is unchanged with this direction
+        let rotated_result = rotated_model.simulate_optimal_steady_state_condition(
+            &WindCondition::new_constant(wind_direction - heading, 8.0), SHIP_VELOCITY, 1.0
+        );
+
+        for wing_index in 0..2 {
+            let identity_force = identity_result.integrated_forces[wing_index].total;
+            let rotated_force = rotated_result.integrated_forces[wing_index].total;
+
+            assert!(
+                relative_difference(identity_force, rotated_force) < tolerance(1e-9, 1e-4),
+                "heading: {}, wing: {}, identity: {:?}, rotated: {:?}",
+                heading.to_degrees(), wing_index, identity_force, rotated_force
+            );
+        }
+    }
+}

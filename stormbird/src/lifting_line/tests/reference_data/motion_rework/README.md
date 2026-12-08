@@ -150,6 +150,14 @@ time step is π − 1e-3, while the old function only got the sign wrong within 
 case still checks a rotation of almost a half turn in each step, with angles that are not wrapped.
 Bug fix 1 is tested with rotations of π − 5e-7 in the unit tests of `lifting_line::kinematics`.
 
+`bug8_optimal_loading_with_rotated_pose` did not change with bug fix 8 (step 8): with a heading of
+40 degrees, the thrust along the body thrust direction and the old thrust along the world thrust
+direction choose the same loading among the tested loadings in both wind conditions, so the result
+is the same. Bug fix 8 is tested in `optimal_steady_state_is_independent_of_the_heading` (in
+`lifting_line::tests::complete_sail_model`), where the old thrust chooses another loading for a
+heading of −150 degrees. The same holds for the FMU case
+`fmu_steady_state_optimize_loading_rotated_pose`.
+
 `dyn_yaw_rate_zyx_given_body` changed with bug fix 3 (step 5), although the wind is uniform: the
 reference frame velocity `U_ref` of the case varies in time (the ship speed is given in the
 rotating body axes), and the old code moved the wake points with the freestream (wind − `U_ref`)

@@ -162,7 +162,9 @@ impl CompleteSailModel {
 
     /// Runs multiple `simulate_steady_state_condition` calls with different loadings, and chooses
     /// the best one based on the maximum effective power, i.e., the delivered power (the thrust
-    /// along the `thrust_direction` times the ship speed) minus the input power.
+    /// times the ship speed) minus the input power. The thrust is the total force on the sails
+    /// along the `thrust_direction`, both in the body frame, so it follows the ship when the ship
+    /// is rotated.
     ///
     /// Without a controller, the loading has no effect, so only a single simulation is run.
     pub fn simulate_optimal_steady_state_condition(
@@ -240,14 +242,11 @@ impl CompleteSailModel {
                 loadings_to_test[i]
             );
 
-            // NOTE: the thrust is computed from the forces in world axes, as with the old default
-            // output coordinate system, until the thrust direction is moved to the body frame
-            // (bug 8, step 8 of plans/motion_rework.md)
-            let world_force = result.motion.pose.apply_vector(
-                FrameVector::<Body>::from_raw(result.integrated_forces_sum())
+            // The result and the thrust direction are both in the body frame, so the thrust follows
+            // the ship when it is rotated
+            let thrust = result.integrated_forces_sum().dot(
+                self.settings.thrust_direction.normalize()
             );
-
-            let thrust = world_force.raw().dot(self.settings.thrust_direction.normalize());
             let delivered_power = thrust * ship_speed;
             let input_power = result.input_power_sum();
 
