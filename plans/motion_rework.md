@@ -569,6 +569,9 @@ pub type Pose = RigidTransform<Body, World>;
 
 - The domain alias `Pose` keeps the stormbird code readable in ship terms, while stormath stays
   general.
+- **`Pose` is the only alias (decided 2026-12-08, before step 2).** No shorthand aliases such as
+  `BodyVector = FrameVector<Body>` or `WorldPoint = FramePoint<World>` are added: writing the
+  generic type in full keeps the frame visible at every use, which is the purpose of the typing.
 - The wing angle is **not** a separate frame type: the reference geometry of the wings is already
   given in body axes, so the wing rotation is a transform within `Body` around the stored axis.
   A frame type per wing would also not work well, as the number of wings is only known at runtime.
