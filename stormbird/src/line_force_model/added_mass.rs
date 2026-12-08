@@ -20,9 +20,12 @@ use stormath::spatial_vector::SpatialVector;
 ///
 /// m_ref = density * pi * chord_length^2 / 4 * span_length
 ///
-/// The acceleration normal to the span line is divided in a part along the chord and a part normal
-/// to the chord, and each part has its own coefficient. For a rotating cylinder, the chord length
-/// is the diameter. Both coefficients are zero by default, and the model is therefore not used.
+/// The acceleration in the section plane, i.e., normal to the span line, is divided in a part along
+/// the chord and a part normal to the chord, and each part has its own coefficient. The split uses
+/// the chord vector projected into the section plane, so that a chord that is not orthogonal to the
+/// span line does not bring back a spanwise part. The chord length in the reference mass is the
+/// length of the full chord vector. For a rotating cylinder, the chord length is the diameter. Both
+/// coefficients are zero by default, and the model is therefore not used.
 pub struct AddedMass {
     #[serde(default)]
     /// Added mass coefficient for acceleration normal to the chord. The theoretical value for
@@ -46,13 +49,15 @@ impl AddedMass {
     /// # Arguments
     /// * `density` - the density of the fluid
     /// * `chord_vector` - the chord vector of the line element
+    /// * `span_direction` - the direction of the line element, as a unit vector
     /// * `span_length` - the length of the line element
-    /// * `acceleration` - the felt acceleration of the flow at the control point, with the
-    ///   component along the span line removed
+    /// * `acceleration` - the felt acceleration of the flow at the control point. The component
+    ///   along the span line gives no force.
     pub fn force(
         &self,
         density: Float,
         chord_vector: SpatialVector,
+        span_direction: SpatialVector,
         span_length: Float,
         acceleration: SpatialVector,
     ) -> SpatialVector {
@@ -64,8 +69,18 @@ impl AddedMass {
 
         let reference_mass = density * PI * chord_length.powi(2) / 4.0 * span_length;
 
-        let chordwise_acceleration = acceleration.project(chord_vector);
-        let normal_acceleration = acceleration - chordwise_acceleration;
+        let acceleration_in_section_plane = acceleration.project_on_plane(span_direction);
+        let chord_in_section_plane = chord_vector.project_on_plane(span_direction);
+
+        // A chord along the span line has no direction in the section plane. All the acceleration
+        // is then taken as normal to the chord.
+        let chordwise_acceleration = if chord_in_section_plane.length() > 0.0 {
+            acceleration_in_section_plane.project(chord_in_section_plane)
+        } else {
+            SpatialVector::default()
+        };
+
+        let normal_acceleration = acceleration_in_section_plane - chordwise_acceleration;
 
         reference_mass * (
             self.normal_coefficient * normal_acceleration +

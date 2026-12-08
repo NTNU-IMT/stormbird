@@ -153,6 +153,46 @@ fn added_mass_force() {
 }
 
 #[test]
+/// For a chord that is not orthogonal to the span, the acceleration should be split along the chord
+/// projected into the section plane, and the reference mass should use the full chord length. With
+/// a thin-foil model (C_c = 0), acceleration along the in-plane chord and along the span gives no
+/// force, and acceleration normal to the chord gives the full force. Before bug fix 4, the
+/// acceleration along the in-plane chord gave a force with a spanwise component.
+fn added_mass_force_with_chord_not_orthogonal_to_span() {
+    let chord_vector = SpatialVector::from([CHORD_LENGTH, 0.0, 0.6]);
+    let chord_in_section_plane = SpatialVector::from([CHORD_LENGTH, 0.0, 0.0]);
+    let normal_to_chord = SpatialVector::from([0.0, 1.0, 0.0]);
+    let span = SpatialVector::from([0.0, 0.0, 1.0]);
+
+    let acceleration = 2.0 * chord_in_section_plane.normalize() + 3.0 * normal_to_chord + 5.0 * span;
+
+    let cases = [
+        (AddedMass { normal_coefficient: 1.0, chordwise_coefficient: 0.0 }, 3.0 * normal_to_chord),
+        (AddedMass { normal_coefficient: 0.0, chordwise_coefficient: 1.0 }, 2.0 * chord_in_section_plane.normalize()),
+        (AddedMass { normal_coefficient: 0.5, chordwise_coefficient: 0.1 }, 1.5 * normal_to_chord + 0.2 * chord_in_section_plane.normalize()),
+    ];
+
+    for (added_mass, effective_acceleration) in cases {
+        let line_force_model = build(WingBuilder {
+            added_mass,
+            chord_vectors: vec![chord_vector; 3],
+            ..wing_builder(SectionModel::default())
+        });
+
+        let input = force_input(&line_force_model, SpatialVector::default(), acceleration, SpatialVector::default());
+
+        let forces = line_force_model.sectional_forces(&input);
+
+        for i in 0..line_force_model.nr_span_lines() {
+            let span_length = line_force_model.reference_span_lines[i].length();
+            let reference_mass = DENSITY * PI * chord_vector.length().powi(2) / 4.0 * span_length;
+
+            assert_vectors_equal(forces.added_mass[i], reference_mass * effective_acceleration);
+        }
+    }
+}
+
+#[test]
 /// The integrated gyroscopic moment should equal L x omega, where L is the angular momentum of the
 /// whole rotor, regardless of the virtual line elements. It should not be part of the forces.
 fn gyroscopic_moment() {

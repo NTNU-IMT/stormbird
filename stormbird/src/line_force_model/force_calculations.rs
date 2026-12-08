@@ -750,15 +750,12 @@ impl LineForceModel {
             for index in wing_indices.clone() {
                 let span_line = &geometry.span_lines[index];
 
-                let acceleration_in_section_plane = acceleration[index].project_on_plane(
-                    span_line.direction().raw()
-                );
-
                 forces[index] = added_mass.force(
                     self.density,
                     geometry.chord_vectors[index].raw(),
+                    span_line.direction().raw(),
                     span_line.length(),
-                    acceleration_in_section_plane
+                    acceleration[index]
                 );
             }
         }

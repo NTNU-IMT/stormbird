@@ -16,6 +16,11 @@
       "file": "dyn_yaw_rate_zyx_given_body.json",
       "bug": 3,
       "step": 5
+    },
+    {
+      "file": "bug4_added_mass_chord_not_orthogonal_to_span.json",
+      "bug": 4,
+      "step": 5
     }
   ]
 }

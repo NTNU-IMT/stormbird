@@ -11,7 +11,10 @@ wing rotation axes, body geometry and world snapshot, see
 [Step 2 and 3 progress](#step-2-and-3-progress). The details of step 4 were settled with the user
 (2026-12-08), see [Step 4 decisions](#step-4-decisions), with refinements (items 13–17) settled
 at the start of step 4. Step 4 done (2026-12-08): motion input, tracker, felt velocity, results
-and all interfaces, and bug fixes 1 and 2, see [Step 4 progress](#step-4-progress). Next is step 5. New
+and all interfaces, and bug fixes 1 and 2, see [Step 4 progress](#step-4-progress). Step 5 done
+(2026-12-08): solvers and force calculations in the body frame, frozen wake rotated to body axes,
+`SimulationResult::to_world`, and bug fixes 3 and 4, see [Step 5 decisions](#step-5-decisions) and
+[Step 5 progress](#step-5-progress). Next is step 6. New
 open
 decisions found during the implementation are listed at the end, and should be settled before the
 affected steps are started.
@@ -845,10 +848,12 @@ that moving wings later only need the motion input and an update of the affected
   - [x] New frames module: the `Body` and `World` marker types and the `Pose` alias, using the
     stormath `frame` module.
   - [ ] `forces_and_moments.rs`: remove `CoordinateSystem`, moments always about the body origin.
-  - [ ] `flow_derivatives.rs`: replaced by the kinematics tracker, which stores the history of the
+  - [x] `flow_derivatives.rs`: replaced by the kinematics tracker, which stores the history of the
     total felt velocity (including induced velocities) as world-axis vectors (definition A).
-  - [ ] `results/simulation.rs`: body-frame results, `to_world()`, simplified
+  - [~] `results/simulation.rs`: body-frame results, `to_world()`, simplified
     `felt_velocity_minus_rotational_motion` helpers (used by the controller measurements).
+    (Step 5: body-frame results and `to_world()`; the helpers work for both frames until the
+    `Global` output goes in step 6.)
 - `line_force_model`
   - [~] `mod.rs`, `data_update.rs`, `data_access.rs`: body geometry (reference geometry rotated by
     the wing angles around the stored axes) replaces `*_local`/`*_global`; the world snapshot is
@@ -862,16 +867,17 @@ that moving wings later only need the motion input and an update of the affected
     the first span line, and validation.
   - [ ] `builder/mod.rs`: remove `output_coordinate_system`; the initial pose (translation,
     rotation and `rotation_type`) stays in the builder, and is the pose used until motion is set.
-  - [ ] `force_calculations.rs`: one felt-velocity function; remove all `match
+  - [x] `force_calculations.rs`: one felt-velocity function; remove all `match
     output_coordinate_system` blocks; added-mass force from the acceleration of definition A,
     rotated to the body frame (see [Flow acceleration for added mass](#flow-acceleration-for-added-mass)).
-  - [ ] `added_mass.rs`: use the chord projected into the section plane (known bug, same code).
+  - [x] `added_mass.rs`: use the chord projected into the section plane (known bug, same code).
 - `lifting_line`
-  - [ ] `simulation.rs`: motion input, tracker, world snapshot, explicit step ordering; current
+  - [x] `simulation.rs`: motion input, tracker, world snapshot, explicit step ordering; current
     reference frame velocity as persistent state, with the initial value in the simulation builder.
-  - [ ] `solvers/iterative.rs`, `solvers/linearized.rs`: body frame only, remove the
-    `CoordinateSystem::Global` arguments.
-  - [ ] `wake/*`, `frozen_wake`: world snapshot as input, frozen wake rotated to the body frame;
+  - [~] `solvers/iterative.rs`, `solvers/linearized.rs`: body frame only, remove the
+    `CoordinateSystem::Global` arguments. (Step 5: body frame only, the arguments are
+    `CoordinateSystem::Body`; they go with `CoordinateSystem` in step 6.)
+  - [x] `wake/*`, `frozen_wake`: world snapshot as input, frozen wake rotated to the body frame;
     align freestream samples with the points they advance (known bug).
   - [ ] `complete_sail_model`: ship velocity through the reference frame velocity; corrections on
     the felt velocity; steady-state calls bypass the tracker; `thrust_direction` in the body frame.
@@ -1154,7 +1160,7 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
    today, checked against the reference), body geometry, world snapshot.
 4. [x] Motion input (including the reference frame velocity and the motion consistency
    residual), kinematics tracker, single felt-velocity function. Bug fixes 1 and 2.
-5. [ ] Solvers and force calculations in the body frame; frozen wake rotated; wakes on the world
+5. [x] Solvers and force calculations in the body frame; frozen wake rotated; wakes on the world
    snapshot; body-frame results and `to_world()`, so that both the body and the global reference
    outputs can be checked from this step on. Check against the reference. Bug fixes 3 and 4.
 6. [ ] Removal of `output_coordinate_system` (builder, `CoordinateSystem` in the force input and
@@ -1656,7 +1662,9 @@ Notes for the later steps:
   mapping in the stormbird adapter.
 - **Reference cases:** the user decided (2026-12-08) to leave `bug1_rotation_close_to_half_turn`
   as it is (not moved closer to π), even though it does not exercise bug 1.
-- **Step 5, temporary conversions to remove** (the felt velocity is computed in body axes, but the
+- **Step 5, temporary conversions to remove** (done in step 5: `body_vectors_in_world_axes` is
+  removed, the wakes get the felt velocity rotated with `pose.apply_vectors`, and the force input
+  is always in the body frame; the `CoordinateSystem` tag itself goes in step 6) (the felt velocity is computed in body axes, but the
   solvers and wakes still work in world axes):
   - `Simulation::do_step` (`simulation.rs`, the `NOTE` before the solver) and `initialize` rotate
     the felt control-point velocity to world axes with
@@ -1671,7 +1679,8 @@ Notes for the later steps:
   in mind when the force input moves to the body frame.
 - **Working practices from step 4:**
   - Running the ignored FMU test `generate_fmu_motion_rework_reference` rewrites *all* FMU
-    reference files (with round-off changes). Never run `cargo test -- --ignored` in the FMU
+    reference files (with round-off changes), unless `MOTION_REWORK_CASES` is set (used for bug 3
+    in step 5, where only the named file changed). Never run `cargo test -- --ignored` in the FMU
     crate for checking; for a bug-fix regeneration, restore every file except the affected case
     with `git checkout`. The stormbird generator respects `MOTION_REWORK_CASES`; the Python
     `generate` mode writes all cases, so regenerate single cases with a small script that calls
@@ -1764,6 +1773,27 @@ Settled with the user at the start of step 5 (2026-12-08):
     force scale) and `dyn_yaw_rate_zyx_given_body` (up to 7e-4, U_ref rotates with the heading); FMU
     `fmu_given_body_velocity_as_freestream_degrees` (a few 1e-6). All others match.
   - New tests in `lifting_line/tests/wake_convection.rs` (both fail on the old code).
+- [x] Commit 3, bug fix 4 (2026-12-08):
+  - `AddedMass::force` takes the span direction, removes the spanwise part of the acceleration and
+    of the chord, and splits the acceleration along the chord projected into the section plane.
+    The reference mass uses the length of the full chord vector (decision 4), equal to
+    `chord_lengths`. A chord along the span line gives only a normal part.
+  - Regenerated: stormbird and Python `bug4_added_mass_chord_not_orthogonal_to_span`. The added
+    mass force lost a false spanwise component of up to about 100 N (about the size of the force),
+    the in-plane part changed slightly. The FMU cases are unchanged.
+  - New test `added_mass_force_with_chord_not_orthogonal_to_span` in
+    `line_force_model/tests/force_models.rs` (fails on the old code).
+- Book differences found in step 5, for step 12:
+  - `lifting_line/wake.md`, the update of the wake points: the formula is now what the code does.
+    State that the freestream part of `u_{i-1}^n` is sampled at `p_{i-1}^n` with the freestream and
+    `U_ref` of the new time step, and the induced part is from the end of the previous time step.
+    The `ActualVelocity` option uses the same mix.
+  - `line_model/force_calculations.md`, added mass: the split uses the chord projected into the
+    section plane, and the chord length is the length of the full chord vector.
+  - `lifting_line/solver.md`, `line_model/force_calculations.md`: the solvers and the forces work in
+    the body frame; the `Global` output is the body result converted with `to_world` (moments
+    about the world origin). With `Body` output, the control points and the solver input velocity
+    are in the body frame.
 
 ### Step 9 end state
 
