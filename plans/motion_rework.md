@@ -8,7 +8,9 @@ current code, tagged `motion-rework-reference`, see [Step 0 progress](#step-0-pr
 done (2026-12-08): rotations and typed frames in stormath, see
 [Step 1 progress](#step-1-progress). Steps 2 and 3 done (2026-12-08): frames in stormbird, stored
 wing rotation axes, body geometry and world snapshot, see
-[Step 2 and 3 progress](#step-2-and-3-progress). Next is step 4. New open
+[Step 2 and 3 progress](#step-2-and-3-progress). The details of step 4 were settled with the user
+(2026-12-08), see [Step 4 decisions](#step-4-decisions). Next is step 4, in a fresh session. New
+open
 decisions found during the implementation are listed at the end, and should be settled before the
 affected steps are started.
 
@@ -1420,6 +1422,116 @@ Notes for the later steps:
 - **Book (step 12):** `move_line_models.md` still describes `chord_vectors_local`/`_global` and
   the axis of the first span line, and `building_line_model.md` needs the `rotation_axis` field of
   the wing builder.
+
+### Step 4 decisions
+
+Settled with the user after step 3 (2026-12-08), from a review of the code that step 4 replaces
+(`Simulation::do_step`, `FlowDerivatives`, `LineForceModel` motion setters, the complete sail
+model, the FMU `update_motion`, `SimulationResult`). These refine the design above for step 4;
+where they move work between steps, they take precedence over the step list.
+
+**Scope against later steps**
+
+1. **Reference frame velocity in the wakes already in step 4.** The adapter is rewritten in step 4
+   to pass the case semantics through unchanged (true wind as freestream, `U_ref` in the motion
+   input), and the reference must still match. Step 4 therefore already: convects the dynamic
+   wake with `u_air − U_ref` (the freestream at the wake points minus `U_ref`), initializes the
+   dynamic wake from the same felt velocity as the old API did (see the *Dynamic wake
+   initialization* note in [Step 0 progress](#step-0-progress)), uses the felt velocity for the
+   quasi-steady wake direction, and checks that `U_ref` has no component normal to a symmetry
+   plane (error). The world snapshot as the wake input, the frozen wake rotated to the body frame
+   and the shedding direction stay in step 5.
+2. **The single felt-velocity function returns body axes** (`FrameVector<Body>`, `u_felt_B` from
+   [Felt velocity](#felt-velocity-one-definition)). As the solver and the wakes still work in world
+   axes until step 5, `do_step` rotates the result to world axes (`R u_B`) before the solver, as a
+   temporary conversion that step 5 removes. It replaces `felt_ctrl_points_velocity` and
+   `felt_span_points_velocity`. The wing angle term `ω_k a_k × (x_B − p_k)` is added in step 7.
+3. **Where the motion state lives.** `LineForceModel` keeps the current `pose: Pose` (the world
+   snapshot is built from it, see `update_world_geometry`) and the `rotation_type` (for the Euler
+   angle input and output). `RigidBodyMotion` and all motion setters are removed from it.
+   `Simulation` owns the pending `MotionInput` (consumed by `do_step`), the current reference
+   frame velocity, and the kinematics tracker (history and the current body velocity). The
+   `LineForceModel` functions that need velocities (the felt velocity, the gyroscopic
+   `rotation_velocity` in `sectional_force_input`, `calculate_simulation_result`) take them as
+   arguments. The actuator line passes zero motion (identity pose) until step 10.
+4. **Complete sail model until step 8.** It keeps the ship velocity in the freestream (the old way,
+   i.e., `U_ref = 0`, which is still valid). Its inflow-correction direction uses the linear motion
+   velocity of the sails *before* `do_step` (today `rigid_body_motion.velocity_linear` in
+   `freestream_velocity_internal`). As the motion is only resolved in `do_step`, `Simulation` gets a
+   read-only method that computes the velocity that the pending motion will give in the next
+   step, without consuming it or changing the tracker, so that the complete sail model results are
+   unchanged until the fixes in step 8. The complete sail model gets no `set_motion` of its own;
+   users call `lifting_line_simulation.set_motion`. The steady-state calls keep using the history
+   until step 8 (bug 9).
+5. **Wing angle rates.** The tracker stores the wing angle history and computes the
+   finite-difference rate, unwrapped across ±π, in step 4, with the test from
+   [Verification](#verification) (179° to −179° gives +2°). The rate is only used in the felt
+   velocity and the added mass from step 7.
+
+**Definitions**
+
+6. **Time step.** `do_step(time, time_step)`: the `time_step` argument is `h_n` in the finite
+   differences of the pose and the wing angles and in the non-uniform second-order flow
+   acceleration, as today. The tracker stores the time steps in its history; it does not derive
+   them from `time`. (For consistent input this is the same as "current time minus the time of
+   the previous step".) In the first step, `h_1` is the given `time_step`.
+7. **Settings in the `SimulationBuilder`.** `steady_mode: bool`, default `false` (today's
+   behaviour, history is used), see [One owner of time history](#one-owner-of-time-history), and
+   the initial `reference_frame_velocity` (world axes), default zero. The steady-state calls of
+   the complete sail model bypassing the tracker are done in step 8 (bug 9).
+8. **`SimulationResult` in step 4.** The `rigid_body_motion` field is replaced by a `motion` field
+   with the motion that was used in the step: the pose as a quaternion with the Euler angles
+   (with the `rotation_type`) next to it, the total linear and angular body velocity in body axes,
+   the reference frame velocity, and the motion consistency residual (linear and angular, see
+   [Reference frame velocity](#reference-frame-velocity)). The helpers that use
+   `rigid_body_motion` today (`felt_velocity_minus_rotational_motion` and
+   `felt_input_velocity_minus_rotational_motion`, used by the controller measurements) use the
+   new field, with the same results. The body-frame forces and `to_world()` stay in step 5.
+
+**Interfaces (forced by the removal of the setters)**
+
+9. **pystormbird:** one method replaces the seven motion setters:
+   `Simulation.set_motion(translation, rotation, body_velocity="static" | "finite_difference" |
+   "given", velocity_linear=None, velocity_angular=None, velocity_in_body_frame=True,
+   reference_frame_velocity=None)`. `velocity_linear`/`velocity_angular` are required for
+   `"given"` and not allowed otherwise; `reference_frame_velocity=None` keeps the current value.
+   The Python reference (`interfaces/pystormbird/reference_data/motion_rework/run_reference.py`)
+   gets the same adapter change as the stormbird harness.
+10. **cstormbird:** one function, `simulation_set_motion`, with the translation, the rotation, an
+    integer for the `BodyVelocityInput` variant, the linear and angular velocity, a frame flag,
+    and an optional reference frame velocity (a flag plus three values), replaces the seven
+    motion functions; `cstormbird.h` is updated.
+11. **FMU:** `update_motion` maps the inputs to `MotionInput` as in the table in
+    [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs); model switching carries over
+    the previous pose and the reference frame velocity with one method (e.g.,
+    `continue_motion_from`) instead of copying `RigidBodyMotion`. The existing
+    `use_motion_velocity_linear_as_freestream` parameter is kept in step 4 (renamed in step 11),
+    and mapped to `U_ref` equal to the given linear velocity (in world axes) together with the
+    `Given` body velocity, as described for step 11. Today the finite difference of the
+    translation is *added* on top in this mode, so the mapping only reproduces the old results for
+    a fixed translation. The only FMU reference case with this mode,
+    `fmu_given_body_velocity_as_freestream_degrees`, has zero translation (according to its
+    description), so it should still match; check this when the FMU reference is run. If a case
+    changes, add it to the bug table before changing it. The default of
+    `motion_velocity_in_body_fixed_frame` is not changed until step 11, and the
+    `calculated_motion_velocity_*` outputs keep their meaning (world axes).
+12. **Bug fixes 1 and 2** in their own commits, each regenerating only its reference case
+    (`bug1_rotation_close_to_half_turn`, `bug2_added_mass_non_uniform_time_steps`), with the tests
+    from the bug table. `added_mass_steady_turn.rs` moves to `MotionInput` with a `Given` body
+    velocity; the expected values and the tolerance do not change.
+
+**Suggested commit order** (each commit compiles and passes the tests, including the reference
+harness and the interfaces): (1) motion input, tracker, felt-velocity function, results and all
+interfaces, behaviour-preserving (bug 1 and bug 2 cases kept at their old values, e.g., by keeping
+the old angular-velocity function and the uniform difference in this commit); (2) bug fix 1; (3)
+bug fix 2. If (1) becomes too large, it may be split further, as long as every commit compiles
+and the interfaces are never broken.
+
+**Reference cases affected.** `bug1_rotation_close_to_half_turn` (fix 1) and
+`bug2_added_mass_non_uniform_time_steps` (fix 2) change in step 4. All other cases, the FMU
+reference and the Python reference must still match, also with
+`dyn_static_first_step_and_steps_without_motion` and `dyn_ship_velocity_as_reference_frame`,
+which now go through the real `MotionInput` semantics instead of the old-API mapping.
 
 ### Step 9 end state
 
