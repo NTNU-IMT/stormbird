@@ -5,12 +5,14 @@
 //! Collection of structs used for multiple simulation methods, i.e., useful for both lifting line
 //! and actuator line methods.
 
+pub mod frames;
 pub mod results;
 pub mod forces_and_moments;
 pub mod flow_derivatives;
 
 /// Re-exports of commonly used structures, to simplify imports
 pub mod prelude {
+    pub use super::frames::{Body, World, Pose};
     pub use super::results::solver::SolverResult;
     pub use super::results::simulation::SimulationResult;
     pub use super::forces_and_moments::*;

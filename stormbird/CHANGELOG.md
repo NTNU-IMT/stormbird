@@ -3,6 +3,9 @@
 This file contains an overview of the changes made to the Stormbird Rust library. The other crates and packages in the repository have their own change logs.
 
 ## 0.15.0 - unreleased
+### Features
+- New `common_utils::frames` module with the coordinate frames of the library: `Body` (fixed to the ship), `World` (never rotates), and the `Pose` alias for the transform from the body to the world frame, using the typed frames in stormath. Exported in the `common_utils` prelude.
+
 ### Other changes
 - New test of the added-mass force in a steady turn, compared with the analytical result.
 
