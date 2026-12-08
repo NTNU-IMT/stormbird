@@ -142,5 +142,10 @@ Checks of the cases and the adapter that were done when the reference was made:
 | `bug9_repeated_steady_state_with_added_mass` | 9 | 8 |
 | `bug11_corrections_with_heading_and_roll` | 11 | 8 |
 
+`bug1_rotation_close_to_half_turn` did not change with bug fix 1 (step 4): the rotation in each
+time step is π − 1e-3, while the old function only got the sign wrong within about 1e-6 of π. The
+case still checks a rotation of almost a half turn in each step, with angles that are not wrapped.
+Bug fix 1 is tested with rotations of π − 5e-7 in the unit tests of `lifting_line::kinematics`.
+
 All other cases must reproduce the reference in all steps. Each bug-fix commit may only regenerate
 the cases of its bug, unless the plan is updated with the reason.

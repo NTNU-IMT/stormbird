@@ -13,7 +13,6 @@ use stormath::{
     consts::PI,
     finite_difference,
     frame::{FrameVector, RigidBodyVelocity, RigidTransform},
-    rigid_body_motion::angular_velocity_from_rotation_change,
     rotation::RotationType,
     spatial_vector::SpatialVector,
     type_aliases::Float,
@@ -136,7 +135,7 @@ impl KinematicsTracker {
 
                 AppliedMotion {
                     body_velocity: self.finite_difference_velocity(
-                        pose, rotation_type, reference_frame_velocity, time_step
+                        pose, reference_frame_velocity, time_step
                     ),
                     ..at_rest
                 }
@@ -160,7 +159,6 @@ impl KinematicsTracker {
     fn finite_difference_velocity(
         &self,
         pose: Pose,
-        rotation_type: RotationType,
         reference_frame_velocity: FrameVector<World>,
         time_step: Float,
     ) -> RigidBodyVelocity<Body> {
@@ -169,18 +167,15 @@ impl KinematicsTracker {
         let linear_world = (pose.translation() - self.previous_pose.translation()) / time_step +
             reference_frame_velocity;
 
-        // NOTE: temporary, to reproduce the results from before the motion rework. Replaced by the
-        // log map of the relative rotation in a separate commit (bug fix 1).
-        let angular_world = FrameVector::<World>::from_raw(angular_velocity_from_rotation_change(
-            self.previous_pose.euler_angles(rotation_type),
-            pose.euler_angles(rotation_type),
-            time_step,
-            rotation_type,
-        ));
+        // The log map of the rotation from the previous to the current pose, i.e., the constant
+        // angular velocity that takes the body from the previous to the current orientation over
+        // the time step, along the shortest way. It is in body axes, and independent of the
+        // rotation type and of how the Euler angles are wrapped.
+        let angular = Pose::angular_velocity(&self.previous_pose, &pose, time_step);
 
         RigidBodyVelocity {
             linear: to_body.apply_vector(linear_world),
-            angular: to_body.apply_vector(angular_world),
+            angular,
         }
     }
 
@@ -274,6 +269,8 @@ fn wrapped_angle_difference(angle: Float, previous: Float) -> Float {
 mod tests {
     use super::*;
 
+    use stormath::rotation::Quaternion;
+
     #[test]
     /// A change in wing angle across ±π gives the short way around
     fn wing_angle_rate_across_half_turn() {
@@ -302,6 +299,102 @@ mod tests {
         );
 
         assert!((tracker.wing_angle_rates()[0] + expected).abs() < tolerance);
+    }
+
+    /// The distance from π of the rotation in one time step in the half-turn tests. The old
+    /// function, which reconstructed the axis from the rotation matrix, only got the sign wrong
+    /// when the rotation was within about 1e-6 of π. The tests are not run in single precision,
+    /// where a rotation this close to π cannot be represented.
+    const CLOSE_TO_HALF_TURN: Float = 5e-7;
+
+    /// Relative tolerance for the angular velocity close to a half turn
+    const HALF_TURN_TOLERANCE: Float = 1e-9;
+
+    /// The finite difference velocity of a tracker at the previous pose, for the current pose
+    fn finite_difference_angular_velocity(
+        previous: Pose, current: Pose, time_step: Float
+    ) -> SpatialVector {
+        let tracker = KinematicsTracker::new(previous, &[], false);
+
+        tracker.resolve(
+            Some(&BodyVelocityInput::FiniteDifference),
+            current,
+            RotationType::XYZ,
+            FrameVector::zero(),
+            time_step,
+        ).body_velocity.angular.raw()
+    }
+
+    fn assert_close(actual: SpatialVector, expected: SpatialVector, description: &str) {
+        assert!(
+            (actual - expected).length() < HALF_TURN_TOLERANCE * expected.length(),
+            "{}: angular velocity {:?}, expected {:?}", description, actual, expected
+        );
+    }
+
+    #[test]
+    #[cfg(not(feature = "single_precision"))]
+    /// Bug fix 1: a constant rotation close to a half turn in one time step gives the exact angular
+    /// velocity, with the right sign, for positive and negative axes and from a rotated pose.
+    /// Before, the angular velocity was computed from the Euler angles, and could get the wrong
+    /// sign when the rotation in a time step was close to π.
+    fn constant_rotation_close_to_half_turn() {
+        let time_step = 0.5;
+        let angle = PI - CLOSE_TO_HALF_TURN;
+
+        let axes = [
+            SpatialVector::new(1.0, 0.0, 0.0),
+            SpatialVector::new(-1.0, 0.0, 0.0),
+            SpatialVector::new(0.0, 1.0, 0.0),
+            SpatialVector::new(0.0, 0.0, -1.0),
+            SpatialVector::new(1.0, 1.0, 1.0).normalize(),
+            SpatialVector::new(-1.0, 2.0, -0.5).normalize(),
+        ];
+
+        let start_rotations = [
+            Quaternion::identity(),
+            Quaternion::from_euler_angles(SpatialVector::new(0.3, -0.2, 2.9), RotationType::XYZ),
+        ];
+
+        for start in start_rotations {
+            for axis in axes {
+                // Rotation around the body axis, applied after the start rotation
+                let previous = Pose::from_quaternion(FrameVector::zero(), start);
+                let current = Pose::from_quaternion(
+                    FrameVector::zero(), start * Quaternion::from_axis_angle(axis, angle)
+                );
+
+                assert_close(
+                    finite_difference_angular_velocity(previous, current, time_step),
+                    axis * (angle / time_step),
+                    &format!("axis {:?}", axis),
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(not(feature = "single_precision"))]
+    /// Bug fix 1, with the pose given as Euler angles, as in the motion input: a rotation around
+    /// the x-axis of almost -π in each time step, with the angles not wrapped, gives the same
+    /// angular velocity in every step.
+    fn constant_rotation_close_to_half_turn_from_euler_angles() {
+        let time_step = 1.0;
+        let angle_per_step = -(PI - CLOSE_TO_HALF_TURN);
+
+        let pose = |step: usize| Pose::from_euler_angles(
+            FrameVector::zero(),
+            SpatialVector::new(step as Float * angle_per_step, 0.0, 0.0),
+            RotationType::XYZ,
+        );
+
+        for step in 1..5 {
+            assert_close(
+                finite_difference_angular_velocity(pose(step - 1), pose(step), time_step),
+                SpatialVector::new(angle_per_step / time_step, 0.0, 0.0),
+                &format!("step {}", step),
+            );
+        }
     }
 
     #[test]

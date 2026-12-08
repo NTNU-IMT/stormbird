@@ -11,8 +11,8 @@ wing rotation axes, body geometry and world snapshot, see
 [Step 2 and 3 progress](#step-2-and-3-progress). The details of step 4 were settled with the user
 (2026-12-08), see [Step 4 decisions](#step-4-decisions), with refinements (items 13–17) settled
 at the start of step 4. Step 4 in progress: commit 1 (motion input, tracker, felt velocity,
-results and all interfaces, behaviour-preserving) done, see [Step 4 progress](#step-4-progress);
-next are the two bug-fix commits. New
+results and all interfaces, behaviour-preserving) and commit 2 (bug fix 1) done, see
+[Step 4 progress](#step-4-progress); next is bug fix 2. New
 open
 decisions found during the implementation are listed at the end, and should be settled before the
 affected steps are started.
@@ -1620,8 +1620,19 @@ which now go through the real `MotionInput` semantics instead of the old-API map
     a separate virtual environment) matches in all 22 cases, and the errors of
     `Simulation.set_motion` were checked by hand.
   - Change logs: stormbird, cstormbird, pystormbird and the FMU.
-- [ ] Commit 2: bug fix 1 (log map in the finite-difference angular velocity), regenerating
-  `bug1_rotation_close_to_half_turn` and the manifest.
+- [x] Commit 2: bug fix 1 (2026-12-08). `KinematicsTracker::finite_difference_velocity` uses
+  `Pose::angular_velocity` (log map of the relative rotation, in body axes); the old
+  `angular_velocity_from_rotation_change` is no longer used in stormbird (removed in step 9). New
+  tests in `lifting_line::kinematics`: constant rotation of π − 5e-7 around signed axes (also
+  from a rotated start pose) and from unwrapped Euler angles, giving the exact angular velocity
+  (not run in single precision). The old function gives the wrong sign in this test.
+  - **Finding:** `bug1_rotation_close_to_half_turn` did **not** change, and was not regenerated
+    (manifest unchanged). Its rotation per step is π − 1e-3, but the old function only goes wrong
+    within about 1e-6 of π (its `sin_angle > 1e-6` branch). The case is kept as it is; the fix is
+    covered by the unit tests. Noted in the harness README.
+  - Tests run, all pass: stormbird (264, also `parallel`, `single_precision`,
+    `padded_spatial_vectors`), the FMU (38, all reference cases match), and the Python reference
+    (22 cases match).
 - [ ] Commit 3: bug fix 2 (non-uniform backward difference for the flow acceleration),
   regenerating `bug2_added_mass_non_uniform_time_steps` and the manifest.
 
