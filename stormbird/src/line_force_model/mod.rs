@@ -11,11 +11,10 @@ use std::ops::Range;
 use stormath::{
     type_aliases::Float,
     spatial_vector::SpatialVector,
-    spatial_vector::transformations::RotationType,
+    rotation::RotationType,
     statistics::mean, 
     interpolation::linear_interpolation,
-    rigid_body_motion::RigidBodyMotion,
-    frame::{Frame, FramePoint, FrameVector},
+    frame::{Frame, FramePoint, FrameVector, RigidBodyVelocity},
 };
 
 pub mod builder;
@@ -107,8 +106,11 @@ pub struct LineForceModel {
     pub angle_of_attack_correction: AngleOfAttackCorrection,
     /// The coordinate system to generate the output in. Variants consists of Global and Body.
     pub output_coordinate_system: CoordinateSystem,
-    /// Rigid body motion of the line force model
-    pub rigid_body_motion: RigidBodyMotion,
+    /// The current pose of the body, i.e., the transform from the body frame to the world frame.
+    /// Changed with [`set_pose`](LineForceModel::set_pose), which also updates the world snapshot.
+    pub pose: Pose,
+    /// The order of the rotations for the Euler angles of the pose, in the input and the output
+    pub rotation_type: RotationType,
     /// Vector that stores the internal state of each wing, which can be constant or vary along the
     /// span
     pub internal_state: Vec<WingInternalState>,
@@ -170,7 +172,8 @@ impl LineForceModel {
             line_segment_is_virtual: Vec::new(),
             section_models: Vec::new(),
             wing_indices: Vec::new(),
-            rigid_body_motion: RigidBodyMotion::default(),
+            pose: Pose::identity(),
+            rotation_type: RotationType::default(),
             internal_state: Vec::new(),
             internal_compartments: Vec::new(),
             local_wing_angles: Vec::new(),
@@ -235,7 +238,7 @@ impl LineForceModel {
         self.gyroscopic_moments.push(wing.gyroscopic_moment.clone());
         self.dynamic_stall.push(wing.dynamic_stall.clone());
 
-        self.update_global_data_representations();
+        self.update_body_geometry();
     }
 
     /// Returns the global index of the line element that corresponds to the input span point index. 

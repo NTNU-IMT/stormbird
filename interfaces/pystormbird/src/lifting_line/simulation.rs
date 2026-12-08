@@ -10,6 +10,9 @@ use pyo3::types::PyBytes;
 
 use stormbird::lifting_line::simulation::Simulation as SimulationRust;
 use stormath::spatial_vector::SpatialVector;
+use stormath::frame::{FrameVector, RigidBodyVelocity};
+use stormbird::common_utils::motion::{BodyVelocityInput, MotionInput, PoseInput, VelocityInput};
+use pyo3::exceptions::PyValueError;
 
 use crate::result_structs::SimulationResult;
 
@@ -37,96 +40,123 @@ impl Simulation {
         LineForceModel { data: self.data.line_force_model.clone() }
     }
 
-    pub fn set_translation_and_rotation_with_finite_difference_for_the_velocity(
+    #[pyo3(signature=(
+        translation,
+        rotation,
+        *,
+        body_velocity = "static",
+        velocity_linear = None,
+        velocity_angular = None,
+        velocity_in_body_frame = true,
+        reference_frame_velocity = None,
+    ))]
+    /// Sets the motion of the sails for the next time step.
+    ///
+    /// The pose, i.e., the translation and the rotation angles, is applied at once, so that
+    /// `get_freestream_velocity_points` returns the points at the new position. The velocities are
+    /// applied in the next call to `do_step`, which also gives the time step for finite
+    /// differences. A time step without a call to this method keeps the previous pose, with no
+    /// velocity relative to the reference frame. Calling the method more than once before a time
+    /// step replaces the earlier values.
+    ///
+    /// Args:
+    ///     translation: the position of the sails, in the global coordinate system.
+    ///     rotation: the rotation angles of the sails, in radians. The order of the rotations is
+    ///         given by the rotation type of the line force model.
+    ///     body_velocity: how the velocity of the sails is found: "static" (no velocity relative
+    ///         to the reference frame), "finite_difference" (from the change in the pose since the
+    ///         previous time step) or "given" (from `velocity_linear` and `velocity_angular`).
+    ///     velocity_linear: the total linear velocity of the sails, including the velocity of the
+    ///         reference frame. Required for "given", and not allowed otherwise.
+    ///     velocity_angular: the angular velocity vector of the sails. Required for "given", and
+    ///         not allowed otherwise.
+    ///     velocity_in_body_frame: whether the given velocities are in the body fixed coordinate
+    ///         system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the global
+    ///         coordinate system. Body fixed velocities are converted with the rotation of the
+    ///         same call.
+    ///     reference_frame_velocity: the velocity of the reference frame, e.g., a constant ship
+    ///         velocity. The value persists until it is changed. None keeps the current value.
+    pub fn set_motion(
         &mut self,
-        time_step: f64,
         translation: [f64; 3],
-        rotation: [f64; 3]
-    ) {
-        self.data.line_force_model.set_translation_and_rotation_with_finite_difference_for_the_velocity(
-            time_step,
+        rotation: [f64; 3],
+        body_velocity: &str,
+        velocity_linear: Option<[f64; 3]>,
+        velocity_angular: Option<[f64; 3]>,
+        velocity_in_body_frame: bool,
+        reference_frame_velocity: Option<[f64; 3]>,
+    ) -> PyResult<()> {
+        let velocities_given = velocity_linear.is_some() || velocity_angular.is_some();
+
+        let body_velocity = match body_velocity {
+            "static" | "finite_difference" => {
+                if velocities_given {
+                    return Err(PyValueError::new_err(
+                        "velocity_linear and velocity_angular are only used with \
+                        body_velocity=\"given\""
+                    ));
+                }
+
+                if body_velocity == "static" {
+                    BodyVelocityInput::Static
+                } else {
+                    BodyVelocityInput::FiniteDifference
+                }
+            },
+            "given" => {
+                let (Some(linear), Some(angular)) = (velocity_linear, velocity_angular) else {
+                    return Err(PyValueError::new_err(
+                        "body_velocity=\"given\" requires both velocity_linear and velocity_angular"
+                    ));
+                };
+
+                let linear = SpatialVector::from(linear);
+                let angular = SpatialVector::from(angular);
+
+                BodyVelocityInput::Given(if velocity_in_body_frame {
+                    VelocityInput::Body(RigidBodyVelocity {
+                        linear: FrameVector::from_raw(linear),
+                        angular: FrameVector::from_raw(angular),
+                    })
+                } else {
+                    VelocityInput::World(RigidBodyVelocity {
+                        linear: FrameVector::from_raw(linear),
+                        angular: FrameVector::from_raw(angular),
+                    })
+                })
+            },
+            other => return Err(PyValueError::new_err(format!(
+                "unknown body_velocity: \"{}\". Use \"static\", \"finite_difference\" or \"given\"",
+                other
+            )))
+        };
+
+        let pose = PoseInput::from_euler_angles(
             SpatialVector::from(translation),
-            SpatialVector::from(rotation)
+            SpatialVector::from(rotation),
+            self.data.line_force_model.rotation_type,
+        );
+
+        let motion = MotionInput {
+            pose,
+            body_velocity,
+            reference_frame_velocity: reference_frame_velocity.map(
+                |velocity| FrameVector::from_raw(SpatialVector::from(velocity))
+            ),
+        };
+
+        self.data.set_motion(motion).map_err(
+            |e| to_py_err("Failed to set the motion", e)
         )
     }
 
-    pub fn set_translation_with_velocity_using_finite_difference(
-        &mut self, translation: [f64; 3], time_step: f64
-    ) {
-        let translation_vector = SpatialVector::new(
-            translation[0], translation[1], translation[2]
-        );
-
-        self.data.line_force_model.rigid_body_motion.update_translation_with_velocity_using_finite_difference(
-            translation_vector,
-            time_step
-        );
-
-        self.data.line_force_model.update_global_data_representations();
+    #[getter]
+    /// The current velocity of the reference frame, in the global coordinate system. A new value
+    /// given to `set_motion` is only used, and returned, from the next time step.
+    pub fn reference_frame_velocity(&self) -> [f64; 3] {
+        self.data.reference_frame_velocity().raw().0
     }
 
-    pub fn set_rotation_with_velocity_using_finite_difference(
-        &mut self, rotation: [f64; 3], time_step: f64
-    ) {
-        let rotation_vector = SpatialVector::from(rotation);
-
-        self.data.line_force_model.rigid_body_motion.update_rotation_with_velocity_using_finite_difference(
-            rotation_vector,
-            time_step
-        );
-
-        self.data.line_force_model.update_global_data_representations();
-    }
-
-    pub fn set_translation_only(&mut self, translation: [f64; 3]) {
-        self.data.line_force_model.set_translation_only(SpatialVector::from(translation))
-    }
-
-    pub fn set_rotation_only( &mut self, rotation: [f64; 3]) {
-        self.data.line_force_model.set_rotation_only(SpatialVector::from(rotation))
-    }
-
-    #[pyo3(signature=(linear_velocity, *, in_body_fixed_frame))]
-    /// Sets the linear velocity of the sails directly, without changing the position.
-    ///
-    /// The velocity is given in the global coordinate system if `in_body_fixed_frame` is false, and
-    /// in the body fixed coordinate system, i.e., the coordinate system that follows the rotation
-    /// of the sails, if it is true, e.g., (u, v, w) from a ship simulator. A body fixed velocity is
-    /// converted to the global coordinate system, which is how the motion is stored, using the
-    /// *current* rotation. The rotation must therefore be set before the velocity.
-    pub fn set_velocity_linear(&mut self, linear_velocity: [f64; 3], in_body_fixed_frame: bool) {
-        let motion = &mut self.data.line_force_model.rigid_body_motion;
-
-        let velocity = SpatialVector::from(linear_velocity);
-
-        motion.velocity_linear = if in_body_fixed_frame {
-            motion.vector_from_body_fixed_to_global_coordinate_system(velocity)
-        } else {
-            velocity
-        };
-    }
-
-    #[pyo3(signature=(angular_velocity, *, in_body_fixed_frame))]
-    /// Sets the angular velocity of the sails directly, without changing the orientation.
-    ///
-    /// The input is the angular velocity *vector*, not the time derivative of the rotation angles.
-    /// It is given in the global coordinate system if `in_body_fixed_frame` is false, and in the
-    /// body fixed coordinate system if it is true, e.g., (p, q, r) from a ship simulator. A body
-    /// fixed velocity is converted to the global coordinate system, which is how the motion is
-    /// stored, using the *current* rotation. The rotation must therefore be set before the
-    /// velocity.
-    pub fn set_velocity_angular(&mut self, angular_velocity: [f64; 3], in_body_fixed_frame: bool) {
-        let motion = &mut self.data.line_force_model.rigid_body_motion;
-
-        let velocity = SpatialVector::from(angular_velocity);
-
-        motion.velocity_angular = if in_body_fixed_frame {
-            motion.vector_from_body_fixed_to_global_coordinate_system(velocity)
-        } else {
-            velocity
-        };
-    }
-    
     pub fn reset_previous_circulation_strength(&mut self) {
         let nr_sections = self.data.line_force_model.nr_span_lines();
         
@@ -139,9 +169,7 @@ impl Simulation {
             "The number of wing angles must match the number of wings in the simulation."
         );
 
-        self.data.line_force_model.local_wing_angles = local_wing_angles;
-
-        self.data.line_force_model.update_global_data_representations();
+        self.data.line_force_model.set_local_wing_angles(&local_wing_angles);
     }
 
     pub fn internal_state(&self) -> Vec<f64> {

@@ -26,6 +26,8 @@ fn quasi_steady_simulation(symmetry_condition: SymmetryCondition) -> Simulation 
     }.build();
 
     SimulationBuilder {
+        steady_mode: false,
+        reference_frame_velocity: Default::default(),
         line_force_model: line_force_model_builder,
         simulation_settings: SimulationSettings::QuasiSteady(QuasiSteadySettings {
             wake: QuasiSteadyWakeSettings {

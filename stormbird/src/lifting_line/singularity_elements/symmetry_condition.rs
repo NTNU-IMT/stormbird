@@ -4,6 +4,10 @@
 
 use serde::{Serialize, Deserialize};
 use stormath::spatial_vector::SpatialVector;
+use stormath::frame::FrameVector;
+
+use crate::common_utils::frames::World;
+use crate::error::Error;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,5 +48,30 @@ impl SymmetryCondition {
             SymmetryCondition::Y => SpatialVector::new(u_i[0] + u_i_m[0], u_i[1] - u_i_m[1], u_i[2] + u_i_m[2]),
             SymmetryCondition::Z => SpatialVector::new(u_i[0] + u_i_m[0], u_i[1] + u_i_m[1], u_i[2] - u_i_m[2]),
         }
+    }
+
+    /// Checks that a reference frame velocity has no component normal to the symmetry plane, as
+    /// the plane would otherwise move relative to the reference frame.
+    pub fn check_reference_frame_velocity(
+        &self,
+        velocity: FrameVector<World>,
+    ) -> Result<(), Error> {
+        let normal_index = match self {
+            SymmetryCondition::NoSymmetry => return Ok(()),
+            SymmetryCondition::X => 0,
+            SymmetryCondition::Y => 1,
+            SymmetryCondition::Z => 2,
+        };
+
+        let velocity = velocity.raw();
+
+        if velocity[normal_index] != 0.0 {
+            return Err(Error::InvalidInput(format!(
+                "The reference frame velocity, {:?}, has a component normal to the symmetry plane                 ({:?}). The symmetry plane would then move relative to the reference frame",
+                velocity, self
+            )));
+        }
+
+        Ok(())
     }
 }

@@ -6,25 +6,33 @@ use stormath::frame::FrameVector;
 use super::*;
 
 use crate::line_force_model::LineForceModel;
+use crate::common_utils::motion::AppliedMotion;
 
 impl DynamicWake {
     /// Function to initialize shape and strength of the wake, where the length is determined based
     /// on the input velocity and time step. This can be used at the beginning of a simulation.
+    ///
+    /// # Arguments
+    /// * `line_force_model` - The line force model that the wake is based on
+    /// * `wake_building_velocity` - The velocity that the wake points are moved with, relative to
+    ///   the reference frame
+    /// * `felt_ctrl_points_velocity` - The felt velocity at the ctrl points, in world axes, used for
+    ///   the direction of the first wake panels
+    /// * `time_step` - The time step that the wake points are moved with
+    /// * `motion` - The motion of the body
     pub fn initialize_with_velocity_and_time_step(
         &mut self, 
         line_force_model: &LineForceModel, 
         wake_building_velocity: SpatialVector, 
-        time_step: Float
+        felt_ctrl_points_velocity: &[SpatialVector],
+        time_step: Float,
+        motion: &AppliedMotion,
     ) {
         let nr_panels = self.indices.nr_panels();
         
         self.strengths = vec![0.0; nr_panels];
 
         self.velocity_at_points = vec![wake_building_velocity; self.points.len()];
-
-        let wake_points_freestream = vec![
-            wake_building_velocity; self.points.len()
-        ];
 
         self.synchronize_first_points_to_wing_geometry(line_force_model);
 
@@ -34,7 +42,8 @@ impl DynamicWake {
             self.update_wake_points_before_solving(
                 time_step,
                 line_force_model,
-                &wake_points_freestream
+                felt_ctrl_points_velocity,
+                motion,
             );
         }
 
@@ -65,10 +74,18 @@ impl DynamicWake {
         let wake_building_velocity = (wake_length / nr_panels_per_line_element as Float) *
             average_chord_vector.normalize();
 
+        let felt_ctrl_points_velocity = vec![wake_building_velocity; line_force_model.nr_span_lines()];
+
+        let motion = AppliedMotion::at_rest(
+            line_force_model.pose, line_force_model.rotation_type, Default::default()
+        );
+
         self.initialize_with_velocity_and_time_step(
             line_force_model, 
             wake_building_velocity, 
-            time_step
+            &felt_ctrl_points_velocity,
+            time_step,
+            &motion,
         );
 
     }

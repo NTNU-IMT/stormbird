@@ -136,7 +136,7 @@ impl CppActuatorLine {
     fn set_local_wing_angle(&mut self, index: usize, angle: f64) {
         self.model.line_force_model.local_wing_angles[index] = angle;
 
-        self.model.line_force_model.update_global_data_representations();
+        self.model.line_force_model.update_body_geometry();
     }
 
     /// The internal state of a wing, e.g., the rotational speed of a rotor sail. Only constant

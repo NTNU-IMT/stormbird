@@ -23,17 +23,16 @@
 //!   is purely analytical.
 //! - Lifting (with spin): `u_B` includes the induced velocities, and is taken from the result.
 //!
-//! The ship velocity is given as the velocity of a frame that follows the ship (in the freestream),
-//! with the heading in the rotation, and the yaw rate as the angular velocity. The second-order
-//! backward difference of a vector that rotates uniformly has a relative error of about
-//! `(Ω h)² / 3`, so `Ω h = 1e-3` is used.
-//!
-//! The test uses the motion API from before the motion rework, and must be moved to the new motion
-//! input when the old API is removed. The physics must not change.
+//! The motion is given with a `Given` body velocity (the ship velocity and the yaw rate, in body
+//! axes), with the heading in the pose, and the ship velocity as the reference frame velocity, so
+//! that the translation stays fixed. The second-order backward difference of a vector that rotates
+//! uniformly has a relative error of about `(Ω h)² / 3`, so `Ω h = 1e-3` is used.
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
 use stormath::consts::PI;
+use stormath::frame::{FramePoint, FrameVector, RigidBodyVelocity};
+use stormath::rotation::RotationType;
 
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
@@ -46,6 +45,8 @@ use crate::line_force_model::added_mass::AddedMass;
 use crate::section_models::SectionModel;
 use crate::section_models::rotating_cylinder::RotatingCylinder;
 use crate::common_utils::forces_and_moments::CoordinateSystem;
+use crate::common_utils::frames::World;
+use crate::common_utils::motion::{MotionInput, PoseInput, VelocityInput};
 use crate::test_utils::tolerance;
 
 /// The yaw rate gives `Ω h = 1e-3` with double precision. With single precision, the round-off in
@@ -118,36 +119,42 @@ fn run_steady_turn(
 
         let rotation = SpatialVector::from([0.0, 0.0, heading]);
 
-        simulation.line_force_model.set_translation_and_rotation(SpatialVector::default(), rotation);
+        let pose = PoseInput::from_euler_angles(SpatialVector::default(), rotation, RotationType::XYZ);
 
-        // The frame that follows the ship moves with the velocity of the body origin, which is
-        // therefore given in the freestream. The motion of the sails relative to this frame is the
-        // yaw rate alone.
-        let reference_frame_velocity = simulation.line_force_model.rigid_body_motion
-            .vector_from_body_fixed_to_global_coordinate_system(body_velocity());
+        // The ship velocity is the reference frame velocity, so that the translation of the pose
+        // stays fixed
+        let reference_frame_velocity = pose.pose().apply_vector(FrameVector::from_raw(body_velocity()));
 
-        simulation.line_force_model.rigid_body_motion.velocity_linear = SpatialVector::default();
-        simulation.line_force_model.rigid_body_motion.velocity_angular = yaw_rate_vector();
+        simulation.set_motion(
+            MotionInput::given(
+                pose,
+                VelocityInput::Body(RigidBodyVelocity {
+                    linear: FrameVector::from_raw(body_velocity()),
+                    angular: FrameVector::from_raw(yaw_rate_vector()),
+                })
+            ).with_reference_frame_velocity(reference_frame_velocity)
+        ).unwrap();
 
         // Calm air
         let freestream_velocity = vec![
-            -reference_frame_velocity;
+            SpatialVector::default();
             simulation.get_freestream_velocity_points().len()
         ];
 
         let result = simulation.do_step(time, TIME_STEP, &freestream_velocity);
 
-        let motion = &result.rigid_body_motion;
+        let to_body_frame = result.motion.pose.inverse();
 
         let to_body = |vectors: &[SpatialVector]| -> Vec<SpatialVector> {
             vectors.iter().map(|v| match output_coordinate_system {
                 CoordinateSystem::Body => *v,
-                CoordinateSystem::Global => motion.vector_in_body_fixed_coordinate_system(*v),
+                CoordinateSystem::Global => to_body_frame
+                    .apply_vector(FrameVector::<World>::from_raw(*v)).raw(),
             }).collect()
         };
 
         let ctrl_points: Vec<SpatialVector> = result.ctrl_points.iter()
-            .map(|point| motion.vector_in_body_fixed_coordinate_system(*point - motion.translation))
+            .map(|point| to_body_frame.apply_point(FramePoint::from_raw(*point)).raw())
             .collect();
 
         results.push(StepResult {

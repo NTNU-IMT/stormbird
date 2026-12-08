@@ -231,9 +231,14 @@ fn panics_during_simulation_are_caught() {
     assert!(fmu.sail_model.is_none());
 }
 
+/// The motion of the last time step of the sail model
+fn applied_motion(fmu: &StormbirdLiftingLine) -> stormbird::common_utils::motion::AppliedMotion {
+    *fmu.sail_model.as_ref().unwrap()
+        .lifting_line_simulation.kinematics.previous_motion().unwrap()
+}
+
 fn angular_velocity(fmu: &StormbirdLiftingLine) -> SpatialVector {
-    fmu.sail_model.as_ref().unwrap()
-        .lifting_line_simulation.line_force_model.rigid_body_motion.velocity_angular
+    applied_motion(fmu).angular_velocity_world().raw()
 }
 
 #[test]
@@ -354,7 +359,10 @@ fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
     for (point, previous) in line_force_model.world_geometry.ctrl_points.iter().zip(&previous_ctrl_points) {
         let point = point.raw();
         let fd_velocity = (point - *previous) / TIME_STEP;
-        let velocity = line_force_model.rigid_body_motion.velocity_at_point(0.5 * (point + *previous));
+        let motion = applied_motion(&fmu);
+        let velocity = motion.linear_velocity_world().raw() + motion.rotational_velocity_at_world_point(
+            stormath::frame::FramePoint::from_raw(0.5 * (point + *previous))
+        ).raw();
 
         assert!(
             (velocity - fd_velocity).length() < 1e-6 * (1.0 + fd_velocity.length()),
@@ -883,8 +891,9 @@ fn sail_models_serialize_in_the_same_format() {
 // Motion input filters and time between samples
 // ------------------------------------------------------------------------------------------------
 
-fn rigid_body_motion(fmu: &StormbirdLiftingLine) -> &stormath::rigid_body_motion::RigidBodyMotion {
-    &fmu.sail_model.as_ref().unwrap().lifting_line_simulation.line_force_model.rigid_body_motion
+/// The translation of the sails, from the pose of the sail model
+fn translation(fmu: &StormbirdLiftingLine) -> SpatialVector {
+    fmu.sail_model.as_ref().unwrap().lifting_line_simulation.line_force_model.pose.translation().raw()
 }
 
 #[test]
@@ -905,7 +914,7 @@ fn filters_do_not_change_the_raw_input() {
     fmu.do_step(TIME_STEP, TIME_STEP);
 
     assert_eq!(fmu.translation_x, 2.0);
-    assert!((rigid_body_motion(&fmu).translation[0] - 1.0).abs() < 1e-12);
+    assert!((translation(&fmu)[0] - 1.0).abs() < 1e-12);
 
     // The input is not set again by the importer
     fmu.do_step(2.0 * TIME_STEP, TIME_STEP);
@@ -913,8 +922,8 @@ fn filters_do_not_change_the_raw_input() {
     assert_eq!(fmu.error_code, error_codes::OK);
     assert_eq!(fmu.translation_x, 2.0);
     assert!(
-        (rigid_body_motion(&fmu).translation[0] - 2.0).abs() < 1e-12,
-        "filtered translation: {}", rigid_body_motion(&fmu).translation[0]
+        (translation(&fmu)[0] - 2.0).abs() < 1e-12,
+        "filtered translation: {}", translation(&fmu)[0]
     );
 }
 
@@ -937,10 +946,13 @@ fn filtered_heading_across_pi() {
     assert_eq!(fmu.error_code, error_codes::OK);
     assert_eq!(fmu.rotation_z, -179.0);
 
-    let heading = rigid_body_motion(&fmu).rotation[2];
+    let heading = applied_motion(&fmu).euler_angles[2];
+
+    // The angle can be given as either +180 or -180 degrees
+    let heading_error = (heading - PI + PI).rem_euclid(2.0 * PI) - PI;
 
     assert!(
-        (heading - PI).abs() < 1e-12,
+        heading_error.abs() < 1e-12,
         "filtered heading: {} degrees", heading.to_degrees()
     );
 

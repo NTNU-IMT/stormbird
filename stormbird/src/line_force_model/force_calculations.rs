@@ -9,8 +9,9 @@
 //! 
 //! # Available methods
 //! The methods available in this implementation block are:
-//! - [`felt_ctrl_points_velocity`](LineForceModel::felt_ctrl_points_velocity)
-//! - [`felt_span_points_velocity`](LineForceModel::felt_span_points_velocity)
+//! - [`felt_freestream_velocity`](LineForceModel::felt_freestream_velocity)
+//! - [`felt_ctrl_points_freestream_velocity`](LineForceModel::felt_ctrl_points_freestream_velocity)
+//! - [`felt_span_points_freestream_velocity`](LineForceModel::felt_span_points_freestream_velocity)
 //! - [`angles_of_attack`](LineForceModel::angles_of_attack)
 //! - [`section_models_internal_state`](LineForceModel::section_models_internal_state)
 //! - [`wing_segment_flow_conditions`](LineForceModel::wing_segment_flow_conditions)
@@ -61,50 +62,59 @@ pub struct ForceCalculationSettings {
 }
 
 impl LineForceModel {
-    /// Function used to calculate the *felt* velocity at each control point. That is, 
-    /// the input velocity minus the motion velocity at each control point.
-    pub fn felt_ctrl_points_velocity(
-        &self, 
-        ctrl_points_velocity_no_motion: &[SpatialVector]
-    ) -> Vec<SpatialVector> {
-        let ctrl_points = FramePoint::slice_as_raw(&self.world_geometry.ctrl_points);
+    /// The *felt freestream velocity* at points on the wings, i.e., the air velocity felt by the
+    /// points from the freestream and the motion of the body, *without* the induced velocities.
+    /// This is the only definition of the felt freestream velocity, see the
+    /// [motion module](crate::common_utils::motion):
+    ///
+    /// ```text
+    /// u_felt_B = Rᵀ u_air_W(x_W) − v_B − ω_B × x_B
+    /// ```
+    ///
+    /// # Arguments
+    /// * `points` - the points, in the body frame
+    /// * `air_velocity` - the air velocity relative to the ground (the true wind) at each point, in
+    ///   world axes
+    /// * `body_velocity` - the total velocity of the body (body origin relative to the ground, and
+    ///   the angular velocity), in body axes
+    pub fn felt_freestream_velocity(
+        &self,
+        points: &[FramePoint<Body>],
+        air_velocity: &[FrameVector<World>],
+        body_velocity: &RigidBodyVelocity<Body>,
+    ) -> Vec<FrameVector<Body>> {
+        let to_body = self.pose.inverse().rotation_matrix();
 
-        let mut ctrl_point_velocity = Vec::with_capacity(ctrl_points.len());
-
-        for i in 0..ctrl_points.len() {
-            let motion_velocity = self.rigid_body_motion.velocity_at_point(
-                ctrl_points[i]
-            );
-
-            ctrl_point_velocity.push(
-                ctrl_points_velocity_no_motion[i] - motion_velocity
-            );
-        }
-
-        ctrl_point_velocity
+        points.iter().zip(air_velocity.iter()).map(|(point, air)| {
+            FrameVector::from_raw(to_body.apply(air.raw())) -
+                body_velocity.velocity_at_point(point.vector_from_origin())
+        }).collect()
     }
 
-    /// Function used to calculate the *felt* velocity at each span point. That is, the input
-    /// velocity minus the motion velocity at each span point.
-    pub fn felt_span_points_velocity(
+    /// The [felt freestream velocity](LineForceModel::felt_freestream_velocity) at the control
+    /// points, from the air velocity at the control points
+    pub fn felt_ctrl_points_freestream_velocity(
         &self,
-        span_points_velocity_no_motion: &[SpatialVector]
-    ) -> Vec<SpatialVector> {
-        let span_points = FramePoint::slice_as_raw(&self.world_geometry.span_points);
+        air_velocity: &[FrameVector<World>],
+        body_velocity: &RigidBodyVelocity<Body>,
+    ) -> Vec<FrameVector<Body>> {
+        self.felt_freestream_velocity(&self.body_geometry.ctrl_points, air_velocity, body_velocity)
+    }
 
-        let mut span_point_velocity = Vec::with_capacity(span_points.len());
+    /// The [felt freestream velocity](LineForceModel::felt_freestream_velocity) at the span
+    /// points, from the air velocity at the span points
+    pub fn felt_span_points_freestream_velocity(
+        &self,
+        air_velocity: &[FrameVector<World>],
+        body_velocity: &RigidBodyVelocity<Body>,
+    ) -> Vec<FrameVector<Body>> {
+        self.felt_freestream_velocity(&self.body_geometry.span_points, air_velocity, body_velocity)
+    }
 
-        for i in 0..span_points.len() {
-            let motion_velocity = self.rigid_body_motion.velocity_at_point(
-                span_points[i]
-            );
-
-            span_point_velocity.push(
-                span_points_velocity_no_motion[i] - motion_velocity
-            );
-        }
-
-        span_point_velocity
+    /// Rotates body-frame vectors to world axes with the current pose, as raw vectors. Used while
+    /// the solvers and the wakes still work in world axes.
+    pub fn body_vectors_in_world_axes(&self, vectors: &[FrameVector<Body>]) -> Vec<SpatialVector> {
+        FrameVector::slice_as_raw(&self.pose.apply_vectors(vectors)).to_vec()
     }
 
     /// Return the angle of attack at each control point.
@@ -537,10 +547,14 @@ impl LineForceModel {
     }
 
     /// Computes the input to the sectional force calculations from the result of a solver
+    ///
+    /// The velocity and acceleration are in world axes, and the angular velocity of the body is
+    /// taken from the motion of the time step.
     pub fn sectional_force_input(
         &self, 
         solver_result: &SolverResult,
-        ctrl_point_acceleration: &[SpatialVector]
+        ctrl_point_acceleration: &[SpatialVector],
+        motion: &AppliedMotion,
     ) -> SectionalForcesInput {
         let angles_of_attack = self.angles_of_attack(
             &solver_result.output_ctrl_points_velocity, 
@@ -561,18 +575,20 @@ impl LineForceModel {
 
         let mut acceleration = ctrl_point_acceleration.to_vec();
         
-        let mut rotation_velocity = self.rigid_body_motion.velocity_angular; 
+        let mut rotation_velocity = motion.angular_velocity_world().raw();
 
         let mut velocity = solver_result.output_ctrl_points_velocity.clone();
 
         match self.output_coordinate_system {
             CoordinateSystem::Body => {
+                let to_body = self.pose.inverse().rotation_matrix();
+
                 for i in 0..nr_span_lines {
-                    velocity[i] = self.rigid_body_motion.vector_in_body_fixed_coordinate_system(velocity[i]);
-                    acceleration[i] = self.rigid_body_motion.vector_in_body_fixed_coordinate_system(acceleration[i]);
+                    velocity[i] = to_body.apply(velocity[i]);
+                    acceleration[i] = to_body.apply(acceleration[i]);
                 }
 
-                rotation_velocity = self.rigid_body_motion.vector_in_body_fixed_coordinate_system(rotation_velocity);
+                rotation_velocity = motion.body_velocity.angular.raw();
             },
             CoordinateSystem::Global => {}
         }
@@ -965,13 +981,21 @@ impl LineForceModel {
 
     /// Computes the full simulation result, including sectional and integrated forces and moments,
     /// from the result of a solver
+    ///
+    /// # Arguments
+    /// * `solver_result` - the result of the solver
+    /// * `ctrl_point_acceleration` - the acceleration of the flow at the control points, in world
+    ///   axes
+    /// * `time` - the time of the result
+    /// * `motion` - the motion of the body in the time step
     pub fn calculate_simulation_result(
         &self, 
         solver_result: &SolverResult,
         ctrl_point_acceleration: &[SpatialVector],
         time: Float,
+        motion: &AppliedMotion,
     ) -> SimulationResult {
-        let force_input = self.sectional_force_input(solver_result, ctrl_point_acceleration);
+        let force_input = self.sectional_force_input(solver_result, ctrl_point_acceleration, motion);
 
         let ctrl_points = FramePoint::slice_as_raw(&self.world_geometry.ctrl_points).to_vec();
         let sectional_forces   = self.sectional_forces(&force_input);
@@ -992,7 +1016,7 @@ impl LineForceModel {
             iterations: solver_result.iterations,
             residual: solver_result.residual,
             wing_indices: self.wing_indices.clone(),
-            rigid_body_motion: self.rigid_body_motion.clone()
+            motion: *motion,
         }
     }
 }

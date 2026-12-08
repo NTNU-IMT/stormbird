@@ -12,6 +12,8 @@ pub mod wake;
 pub mod solvers;
 pub mod singularity_elements;
 pub mod simulation_builder;
+/// The owner of the time history of a simulation
+pub mod kinematics;
 pub mod simulation;
 pub mod complete_sail_model;
 

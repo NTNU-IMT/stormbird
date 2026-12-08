@@ -156,7 +156,7 @@ class SimulationCase:
         wing_angles = np.ones(nr_wings) * self.wing_angle()
 
         simulation.set_local_wing_angles(wing_angles.tolist())
-        simulation.set_rotation_only([0.0, 0.0, -self.wind_angle])
+        simulation.set_motion([0.0, 0.0, 0.0], [0.0, 0.0, -self.wind_angle])
 
         # The wake is shown in a window that is updated after each time step
         wake_visualization = LiveWakeVisualization(

@@ -12,6 +12,7 @@ use stormath::spatial_vector::transformations::RotationType;
 
 use crate::error::Error;
 use crate::line_force_model::geometry::WingRotationAxis;
+use crate::common_utils::frames::Pose;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
@@ -247,10 +248,11 @@ fn pose_changes_only_the_world_snapshot() {
     let body_before = model.body_geometry.clone();
     let world_before = model.world_geometry.clone();
 
-    model.set_translation_and_rotation(
-        SpatialVector::new(1.0, 2.0, 3.0),
-        SpatialVector::new(0.0, 0.2, -0.4)
-    );
+    model.set_pose(Pose::from_euler_angles(
+        FrameVector::new(1.0, 2.0, 3.0),
+        SpatialVector::new(0.0, 0.2, -0.4),
+        model.rotation_type,
+    ));
 
     assert_eq!(model.body_geometry, body_before);
     assert_ne!(model.world_geometry, world_before);

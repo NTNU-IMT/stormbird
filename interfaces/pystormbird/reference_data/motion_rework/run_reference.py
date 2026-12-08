@@ -33,41 +33,7 @@ RELATIVE_TOLERANCE = 1e-9
 ZERO_TOLERANCE = 1e-12
 
 # ------------------------------------------------------------------------------------------------
-# Rotation helpers (the same convention as RotationType in stormath)
-# ------------------------------------------------------------------------------------------------
-
-AXIS_INDEX = {"X": 0, "Y": 1, "Z": 2}
-
-
-def axis_rotation(axis, angle):
-    c, s = math.cos(angle), math.sin(angle)
-    if axis == "X":
-        return [[1, 0, 0], [0, c, -s], [0, s, c]]
-    if axis == "Y":
-        return [[c, 0, s], [0, 1, 0], [-s, 0, c]]
-    return [[c, -s, 0], [s, c, 0], [0, 0, 1]]
-
-
-def mat_mul(a, b):
-    return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
-
-
-def rotation_matrix(angles, rotation_type):
-    r = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-    for axis in rotation_type:
-        r = mat_mul(axis_rotation(axis, angles[AXIS_INDEX[axis]]), r)
-    return r
-
-
-def mat_t_vec(m, v):
-    return [sum(m[j][i] * v[j] for j in range(3)) for i in range(3)]
-
-
-def sub(a, b):
-    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-
-# ------------------------------------------------------------------------------------------------
-# Adapter (API from before the motion rework, same mapping as adapter.rs in the stormbird harness)
+# Adapter (`Simulation.set_motion`, same mapping as adapter.rs in the stormbird harness)
 # ------------------------------------------------------------------------------------------------
 
 
@@ -84,6 +50,9 @@ def prepare_setup(case, output_system):
     lfm = setup["line_force_model"] if case["kind"] == "Simulation" else setup["lifting_line_simulation"]["line_force_model"]
     lfm["rotation_type"] = case["rotation_type"]
     lfm["output_coordinate_system"] = output_system
+    if case["kind"] == "Simulation":
+        # The initial velocity of the reference frame is given to the simulation builder
+        setup["reference_frame_velocity"] = case["initial_reference_frame_velocity"]
     return json.dumps(setup)
 
 
@@ -95,49 +64,41 @@ def freestream_at(freestream, point):
     return [v * factor for v in p["velocity"]]
 
 
-def apply_motion(simulation, step, state, rotation_type):
+def apply_motion(simulation, step):
     if "local_wing_angles" in step:
         simulation.set_local_wing_angles(step["local_wing_angles"])
     if "internal_states" in step:
         simulation.set_internal_state(step["internal_states"])
 
-    zero = [0.0, 0.0, 0.0]
     motion = step["motion"]
 
+    # A time step without motion keeps the previous pose, with no velocity relative to the
+    # reference frame
     if motion is None:
-        simulation.set_velocity_linear(zero, in_body_fixed_frame=False)
-        simulation.set_velocity_angular(zero, in_body_fixed_frame=False)
         return
-
-    if motion["reference_frame_velocity"] is not None:
-        state["u_ref"] = motion["reference_frame_velocity"]
 
     body_velocity = motion["body_velocity"]
-
-    if body_velocity == "FiniteDifference":
-        simulation.set_translation_and_rotation_with_finite_difference_for_the_velocity(
-            step["time_step"], motion["translation"], motion["rotation"]
-        )
-        return
-
-    simulation.set_translation_only(motion["translation"])
-    simulation.set_rotation_only(motion["rotation"])
+    velocity = {}
 
     if body_velocity == "Static":
-        simulation.set_velocity_linear(zero, in_body_fixed_frame=False)
-        simulation.set_velocity_angular(zero, in_body_fixed_frame=False)
-        return
-
-    given = body_velocity["Given"]
-
-    if given["frame"] == "World":
-        simulation.set_velocity_linear(sub(given["linear"], state["u_ref"]), in_body_fixed_frame=False)
-        simulation.set_velocity_angular(given["angular"], in_body_fixed_frame=False)
+        velocity["body_velocity"] = "static"
+    elif body_velocity == "FiniteDifference":
+        velocity["body_velocity"] = "finite_difference"
     else:
-        r = rotation_matrix(motion["rotation"], rotation_type)
-        u_ref_body = mat_t_vec(r, state["u_ref"])
-        simulation.set_velocity_linear(sub(given["linear"], u_ref_body), in_body_fixed_frame=True)
-        simulation.set_velocity_angular(given["angular"], in_body_fixed_frame=True)
+        given = body_velocity["Given"]
+        velocity = {
+            "body_velocity": "given",
+            "velocity_linear": given["linear"],
+            "velocity_angular": given["angular"],
+            "velocity_in_body_frame": given["frame"] == "Body",
+        }
+
+    simulation.set_motion(
+        motion["translation"],
+        motion["rotation"],
+        reference_frame_velocity=motion["reference_frame_velocity"],
+        **velocity,
+    )
 
 
 def record(result, time, model=None):
@@ -163,14 +124,15 @@ def record(result, time, model=None):
 
 def run_simulation_case(case, output_system):
     simulation = Simulation(prepare_setup(case, output_system))
-    state = {"u_ref": case["initial_reference_frame_velocity"]}
     outputs = []
 
     for step in case["steps"]:
-        apply_motion(simulation, step, state, case["rotation_type"])
+        apply_motion(simulation, step)
 
+        # The freestream is the true wind, as the velocity of the reference frame is part of the
+        # motion
         freestream = [
-            sub(freestream_at(case["freestream"], point), state["u_ref"])
+            freestream_at(case["freestream"], point)
             for point in simulation.get_freestream_velocity_points()
         ]
 
@@ -202,7 +164,8 @@ def run_complete_sail_model_case(case, output_system):
 
             if controller is not None and controller["source"] == "Freestream":
                 freestream = model.freestream_velocity_with_ship_velocity_vector(
-                    wind_condition=wind_condition, ship_velocity_vector=u_ref, time=time
+                    wind_condition=wind_condition, ship_velocity_vector=u_ref, time=time,
+                    time_step=time_step
                 )
                 model.apply_controller_based_on_freestream(
                     time=time, time_step=time_step, loading=controller["loading"],

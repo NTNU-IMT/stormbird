@@ -6,6 +6,10 @@
 use super::*;
 
 use crate::{common_utils::forces_and_moments::CoordinateSystem, line_force_model::LineForceModel};
+use crate::common_utils::frames::World;
+use crate::common_utils::motion::AppliedMotion;
+
+use stormath::frame::FrameVector;
 
 /// This code block contains the logic to update the wake structure
 impl DynamicWake {
@@ -23,18 +27,21 @@ impl DynamicWake {
     /// # Arguments
     /// * `time_step` - The current value of the time step
     /// * `line_force_model` - The line force model that the wake is based on
-    /// * `ctrl_points_freestream` - The freestream velocity at the ctrl points at the line force 
-    ///   model current time step
+    /// * `felt_ctrl_points_velocity` - The felt freestream velocity at the ctrl points of the line
+    ///   force model in the current time step, in world axes
+    /// * `motion` - The motion of the body in the current time step
     pub fn update_before_solving(
         &mut self,
         time_step: Float,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
+        felt_ctrl_points_velocity: &[SpatialVector],
+        motion: &AppliedMotion,
     ) {
         self.update_wake_points_before_solving(
             time_step,
             line_force_model,
-            ctrl_points_freestream
+            felt_ctrl_points_velocity,
+            motion,
         );
 
         self.update_panel_data();
@@ -70,20 +77,24 @@ impl DynamicWake {
     ///
     /// The first and second "rows" - meaning the wing geometries and the first row of wake points -
     /// are treated as special cases. The rest are moved based on the euler method
+    ///
+    /// The felt velocity at the ctrl points is in world axes. The motion is used to find the felt
+    /// velocity from the stored velocities at the wake points.
     pub fn update_wake_points_before_solving(
         &mut self,
         time_step: Float,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
+        felt_ctrl_points_velocity: &[SpatialVector],
+        motion: &AppliedMotion,
     ) {
         self.synchronize_first_points_to_wing_geometry(line_force_model);
 
         self.stream_free_wake_points_based_on_stored_velocity(time_step);
 
         if self.settings.shape_damping_factor > 0.0 {
-            self.move_first_free_wake_points_with_damping(line_force_model, ctrl_points_freestream);
+            self.move_first_free_wake_points_with_damping(line_force_model, felt_ctrl_points_velocity, motion);
         } else {
-            self.move_first_free_wake_points_no_damping(line_force_model, ctrl_points_freestream);
+            self.move_first_free_wake_points_no_damping(line_force_model, felt_ctrl_points_velocity, motion);
         }
 
         self.move_last_wake_points();
@@ -186,36 +197,38 @@ impl DynamicWake {
     fn first_free_wake_points_direction_freestream(
         &self,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
-    ) -> Vec<SpatialVector> {        
-        let felt_ctrl_points_freestream = line_force_model.felt_ctrl_points_velocity(
-            ctrl_points_freestream
-        );
-
+        felt_ctrl_points_velocity: &[SpatialVector]
+    ) -> Vec<SpatialVector> {
         self.span_point_directions_from_ctrl_point_velocities(
             line_force_model, 
-            &felt_ctrl_points_freestream
+            felt_ctrl_points_velocity
         )
     }
 
     /// Calculates the direction of the first wake points from the average velocity along the first
-    /// wake panels, as stored from the previous time step. The stored velocities are in a
-    /// ground-fixed frame, so the motion velocity of the wing is removed to get the velocity felt
-    /// by the wing.
+    /// wake panels, as stored from the previous time step. The stored velocities are relative to
+    /// the reference frame, so the reference frame velocity is added to get the air velocity
+    /// relative to the ground, and the felt velocity is found from it.
     fn first_free_wake_points_direction_actual_velocity(
         &self,
         line_force_model: &LineForceModel,
+        motion: &AppliedMotion,
     ) -> Vec<SpatialVector> {
         let nr_span_points = self.indices.nr_points_along_span;
 
         // Uses the average velocity of the value at the line force model itself, and the next in 
         // the wake. This is thought to be the most representative value
-        let span_points_velocity: Vec<SpatialVector> = (0..nr_span_points).map(|i| {
-            0.5 * (self.velocity_at_points[i] + self.velocity_at_points[nr_span_points + i])
+        let span_points_air_velocity: Vec<FrameVector<World>> = (0..nr_span_points).map(|i| {
+            FrameVector::from_raw(
+                0.5 * (self.velocity_at_points[i] + self.velocity_at_points[nr_span_points + i])
+            ) + motion.reference_frame_velocity
         }).collect();
 
-        let felt_span_points_velocity = line_force_model.felt_span_points_velocity(
-            &span_points_velocity
+        let felt_span_points_velocity = line_force_model.body_vectors_in_world_axes(
+            &line_force_model.felt_span_points_freestream_velocity(
+                &span_points_air_velocity,
+                &motion.body_velocity
+            )
         );
 
         line_force_model.remove_span_velocity_at_span_points(&felt_span_points_velocity)
@@ -229,7 +242,8 @@ impl DynamicWake {
     fn first_free_wake_points_direction(
         &self,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
+        felt_ctrl_points_velocity: &[SpatialVector],
+        motion: &AppliedMotion,
     ) -> Vec<SpatialVector> {
         // Calculate the directions depending on what settings is used
         match self.settings.first_wake_points_direction {
@@ -241,17 +255,17 @@ impl DynamicWake {
             FirstWakePointsDirection::Freestream => {
                 self.first_free_wake_points_direction_freestream(
                     line_force_model,
-                    ctrl_points_freestream
+                    felt_ctrl_points_velocity
                 )
             },
             // Follow the freestream + induced velocity
             FirstWakePointsDirection::ActualVelocity => {
                 if self.number_of_time_steps_completed > 2 {
-                    self.first_free_wake_points_direction_actual_velocity(line_force_model)
+                    self.first_free_wake_points_direction_actual_velocity(line_force_model, motion)
                 } else {
                     self.first_free_wake_points_direction_freestream(
                         line_force_model, 
-                        ctrl_points_freestream
+                        felt_ctrl_points_velocity
                     )
                 }
             }
@@ -265,11 +279,13 @@ impl DynamicWake {
     fn move_first_free_wake_points_no_damping(
         &mut self,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
+        felt_ctrl_points_velocity: &[SpatialVector],
+        motion: &AppliedMotion,
     ) {
         let direction_vectors = self.first_free_wake_points_direction(
             line_force_model, 
-            ctrl_points_freestream
+            felt_ctrl_points_velocity,
+            motion,
         );
 
         let first_panel_length = self.representative_chord_length * self.settings.first_panel_relative_length;
@@ -290,7 +306,8 @@ impl DynamicWake {
     fn move_first_free_wake_points_with_damping(
         &mut self,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
+        felt_ctrl_points_velocity: &[SpatialVector],
+        motion: &AppliedMotion,
     ) {
         let old_start_index = self.indices.nr_points_along_span;
         let old_end_index   = 2 * self.indices.nr_points_along_span;
@@ -299,7 +316,8 @@ impl DynamicWake {
 
         let direction_vectors = self.first_free_wake_points_direction(
             line_force_model, 
-            ctrl_points_freestream
+            felt_ctrl_points_velocity,
+            motion,
         );
 
         let first_panel_length = self.representative_chord_length * self.settings.first_panel_relative_length;

@@ -4,6 +4,7 @@ This file contains an overview of the changes made to the Stormbird lifting line
 
 ## 0.15.0 - unreleased
 ### Other changes
+- The motion input is given to the lifting line simulation with the new motion input of Stormbird 0.15.0. The parameters, inputs and outputs, and the results, are unchanged. The motion is now also stored in time steps where the simulation is not run (the waiting iterations and time steps with zero felt velocity), so that the next finite differences are taken from the last input.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
 
 ## 0.14.1 - 2026-12-07

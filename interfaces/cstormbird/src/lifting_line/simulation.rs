@@ -23,6 +23,9 @@ use stormbird::lifting_line::simulation::Simulation as SimulationImpl;
 use stormbird::lifting_line::wake::WakeData;
 
 use stormath::spatial_vector::SpatialVector;
+use stormath::frame::{FrameVector, RigidBodyVelocity};
+
+use stormbird::common_utils::motion::{BodyVelocityInput, MotionInput, PoseInput, VelocityInput};
 
 use crate::ffi_utils::write_floats;
 use crate::span_varying_internal_state;
@@ -198,76 +201,66 @@ pub extern "C" fn lifting_line_simulation_get_freestream_velocity_points(
     write_vectors(&points, points_out, nr_points)
 }
 
-/// Sets the position of the sails, without changing the velocity.
+/// The motion of the sails is fixed at the given pose, with no velocity relative to the reference
+/// frame. Value for the `body_velocity_type` argument of `lifting_line_simulation_set_motion`.
+pub const STORMBIRD_BODY_VELOCITY_STATIC: i32 = 0;
+/// The velocity of the sails is computed with finite differences from the pose of the previous time
+/// step. Value for the `body_velocity_type` argument of `lifting_line_simulation_set_motion`.
+pub const STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE: i32 = 1;
+/// The velocity of the sails is given by the `velocity_linear` and `velocity_angular` arguments.
+/// Value for the `body_velocity_type` argument of `lifting_line_simulation_set_motion`.
+pub const STORMBIRD_BODY_VELOCITY_GIVEN: i32 = 2;
+
+/// Sets the motion of the sails for the next time step.
 ///
-/// Returns 0 on success, or -20 if a pointer is null.
+/// The pose is set immediately, so that `lifting_line_simulation_get_freestream_velocity_points`
+/// returns the points at the new position. The velocities are applied in the next call to
+/// `lifting_line_simulation_do_step`, which also gives the time step for finite differences. A time
+/// step without a call to this function keeps the previous pose, with no velocity relative to the
+/// reference frame. Calling the function more than once before a time step replaces the earlier
+/// values.
+///
+/// Arguments:
+/// - `translation`: the position of the sails, as 3 doubles in the global coordinate system.
+/// - `rotation`: the rotation angles of the sails, in radians, as 3 doubles. The order of the
+///   rotations is given by the rotation type of the line force model.
+/// - `body_velocity_type`: how the velocity of the sails is found, one of
+///   `STORMBIRD_BODY_VELOCITY_STATIC`, `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE` and
+///   `STORMBIRD_BODY_VELOCITY_GIVEN`.
+/// - `velocity_linear` and `velocity_angular`: the linear velocity and the angular velocity vector
+///   of the sails, as 3 doubles each. Only used, and must only be non-null, with
+///   `STORMBIRD_BODY_VELOCITY_GIVEN`. The linear velocity is the total velocity of the sails, also
+///   including the velocity of the reference frame.
+/// - `velocity_in_body_frame`: whether the given velocities are in the body fixed coordinate
+///   system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the global coordinate
+///   system. Body fixed velocities are converted with the rotation given in the same call.
+/// - `set_reference_frame_velocity` and `reference_frame_velocity`: if the flag is true, the
+///   velocity of the reference frame is set to the 3 doubles in `reference_frame_velocity`. If it
+///   is false, the current value is kept, and `reference_frame_velocity` must be null. The value
+///   persists until it is changed.
+///
+/// Returns 0 on success, or a negative error code: -20 if a required pointer is null, -3 if the
+/// velocity type is unknown, if a velocity pointer is given when it is not used, or if the
+/// reference frame velocity has a component normal to a symmetry plane.
 ///
 /// # Safety
-/// - `translation` must point to an array with at least 3 doubles.
+/// - `translation` and `rotation` must point to arrays with at least 3 doubles.
+/// - `velocity_linear` and `velocity_angular` must be null or point to arrays with at least 3
+///   doubles.
+/// - `reference_frame_velocity` must be null or point to an array with at least 3 doubles.
 #[unsafe(no_mangle)]
-pub extern "C" fn lifting_line_simulation_set_translation_only(
+pub extern "C" fn lifting_line_simulation_set_motion(
     simulation: *mut LiftingLineSimulation,
     translation: *const f64,
-) -> i32 {
-    let function_name = "lifting_line_simulation_set_translation_only";
-
-    let (rust_simulation, translation_vector) = match mutable_simulation_and_vector(
-        simulation,
-        translation,
-        function_name
-    ) {
-        Some(values) => values,
-        None => return -STORMBIRD_ERROR_NULL_POINTER
-    };
-
-    rust_simulation.line_force_model.set_translation_only(translation_vector);
-
-    0
-}
-
-/// Sets the orientation of the sails, without changing the velocity.
-///
-/// Returns 0 on success, or -20 if a pointer is null.
-///
-/// # Safety
-/// - `rotation` must point to an array with at least 3 doubles.
-#[unsafe(no_mangle)]
-pub extern "C" fn lifting_line_simulation_set_rotation_only(
-    simulation: *mut LiftingLineSimulation,
     rotation: *const f64,
+    body_velocity_type: i32,
+    velocity_linear: *const f64,
+    velocity_angular: *const f64,
+    velocity_in_body_frame: bool,
+    set_reference_frame_velocity: bool,
+    reference_frame_velocity: *const f64,
 ) -> i32 {
-    let function_name = "lifting_line_simulation_set_rotation_only";
-
-    let (rust_simulation, rotation_vector) = match mutable_simulation_and_vector(
-        simulation,
-        rotation,
-        function_name
-    ) {
-        Some(values) => values,
-        None => return -STORMBIRD_ERROR_NULL_POINTER
-    };
-
-    rust_simulation.line_force_model.set_rotation_only(rotation_vector);
-
-    0
-}
-
-/// Sets both the position and the orientation of the sails, and computes the linear and angular
-/// velocity from the change since the previous call, using a finite difference.
-///
-/// Returns 0 on success, or -20 if a pointer is null.
-///
-/// # Safety
-/// - `translation` and `rotation` must both point to arrays with at least 3 doubles.
-#[unsafe(no_mangle)]
-pub extern "C" fn lifting_line_simulation_set_translation_and_rotation_with_finite_difference_for_the_velocity(
-    simulation: *mut LiftingLineSimulation,
-    time_step: f64,
-    translation: *const f64,
-    rotation: *const f64,
-) -> i32 {
-    let function_name =
-        "lifting_line_simulation_set_translation_and_rotation_with_finite_difference_for_the_velocity";
+    let function_name = "lifting_line_simulation_set_motion";
 
     if simulation.is_null() || translation.is_null() || rotation.is_null() {
         set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!("{}: one of the input pointers is null", function_name));
@@ -275,171 +268,101 @@ pub extern "C" fn lifting_line_simulation_set_translation_and_rotation_with_fini
         return -STORMBIRD_ERROR_NULL_POINTER;
     }
 
+    let invalid_input = |message: String| {
+        set_last_error(STORMBIRD_ERROR_INVALID_INPUT, format!("{}: {}", function_name, message));
+
+        -STORMBIRD_ERROR_INVALID_INPUT
+    };
+
+    let velocities_given = !velocity_linear.is_null() || !velocity_angular.is_null();
+
+    let body_velocity = match body_velocity_type {
+        STORMBIRD_BODY_VELOCITY_STATIC | STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE => {
+            if velocities_given {
+                return invalid_input(
+                    "the velocities are only used with STORMBIRD_BODY_VELOCITY_GIVEN, and must \
+                    be null otherwise".to_string()
+                );
+            }
+
+            if body_velocity_type == STORMBIRD_BODY_VELOCITY_STATIC {
+                BodyVelocityInput::Static
+            } else {
+                BodyVelocityInput::FiniteDifference
+            }
+        },
+        STORMBIRD_BODY_VELOCITY_GIVEN => {
+            if velocity_linear.is_null() || velocity_angular.is_null() {
+                set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!(
+                    "{}: both velocities must be given with STORMBIRD_BODY_VELOCITY_GIVEN",
+                    function_name
+                ));
+
+                return -STORMBIRD_ERROR_NULL_POINTER;
+            }
+
+            let linear = unsafe { vector_from_c(velocity_linear) };
+            let angular = unsafe { vector_from_c(velocity_angular) };
+
+            let velocity = if velocity_in_body_frame {
+                VelocityInput::Body(RigidBodyVelocity {
+                    linear: FrameVector::from_raw(linear),
+                    angular: FrameVector::from_raw(angular),
+                })
+            } else {
+                VelocityInput::World(RigidBodyVelocity {
+                    linear: FrameVector::from_raw(linear),
+                    angular: FrameVector::from_raw(angular),
+                })
+            };
+
+            BodyVelocityInput::Given(velocity)
+        },
+        _ => return invalid_input(format!("unknown body velocity type: {}", body_velocity_type))
+    };
+
+    let reference_frame_velocity = if set_reference_frame_velocity {
+        if reference_frame_velocity.is_null() {
+            set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!(
+                "{}: the reference frame velocity pointer is null", function_name
+            ));
+
+            return -STORMBIRD_ERROR_NULL_POINTER;
+        }
+
+        Some(FrameVector::from_raw(unsafe { vector_from_c(reference_frame_velocity) }))
+    } else {
+        if !reference_frame_velocity.is_null() {
+            return invalid_input(
+                "the reference frame velocity must be null when it is not set".to_string()
+            );
+        }
+
+        None
+    };
+
     let rust_simulation = unsafe { &mut *(simulation as *mut SimulationImpl) };
 
-    rust_simulation.line_force_model
-        .set_translation_and_rotation_with_finite_difference_for_the_velocity(
-            time_step,
-            unsafe { vector_from_c(translation) },
-            unsafe { vector_from_c(rotation) }
-        );
+    let pose = PoseInput::from_euler_angles(
+        unsafe { vector_from_c(translation) },
+        unsafe { vector_from_c(rotation) },
+        rust_simulation.line_force_model.rotation_type,
+    );
 
-    0
-}
-
-/// Sets the position of the sails, and computes the linear velocity from the change since the
-/// previous call, using a finite difference.
-///
-/// Returns 0 on success, or -20 if a pointer is null.
-///
-/// # Safety
-/// - `translation` must point to an array with at least 3 doubles.
-#[unsafe(no_mangle)]
-pub extern "C" fn lifting_line_simulation_set_translation_with_velocity_using_finite_difference(
-    simulation: *mut LiftingLineSimulation,
-    translation: *const f64,
-    time_step: f64,
-) -> i32 {
-    let function_name =
-        "lifting_line_simulation_set_translation_with_velocity_using_finite_difference";
-
-    let (rust_simulation, translation_vector) = match mutable_simulation_and_vector(
-        simulation,
-        translation,
-        function_name
-    ) {
-        Some(values) => values,
-        None => return -STORMBIRD_ERROR_NULL_POINTER
+    let motion = MotionInput {
+        pose,
+        body_velocity,
+        reference_frame_velocity,
     };
 
-    rust_simulation.line_force_model.rigid_body_motion
-        .update_translation_with_velocity_using_finite_difference(
-            translation_vector,
-            time_step
-        );
+    match rust_simulation.set_motion(motion) {
+        Ok(()) => 0,
+        Err(error) => {
+            set_last_error(error.code(), format!("{}: {}", function_name, error));
 
-    rust_simulation.line_force_model.update_global_data_representations();
-
-    0
-}
-
-/// Sets the orientation of the sails, and computes the angular velocity from the change since the
-/// previous call, using a finite difference.
-///
-/// Returns 0 on success, or -20 if a pointer is null.
-///
-/// # Safety
-/// - `rotation` must point to an array with at least 3 doubles.
-#[unsafe(no_mangle)]
-pub extern "C" fn lifting_line_simulation_set_rotation_with_velocity_using_finite_difference(
-    simulation: *mut LiftingLineSimulation,
-    rotation: *const f64,
-    time_step: f64,
-) -> i32 {
-    let function_name =
-        "lifting_line_simulation_set_rotation_with_velocity_using_finite_difference";
-
-    let (rust_simulation, rotation_vector) = match mutable_simulation_and_vector(
-        simulation,
-        rotation,
-        function_name
-    ) {
-        Some(values) => values,
-        None => return -STORMBIRD_ERROR_NULL_POINTER
-    };
-
-    rust_simulation.line_force_model.rigid_body_motion
-        .update_rotation_with_velocity_using_finite_difference(
-            rotation_vector,
-            time_step
-        );
-
-    rust_simulation.line_force_model.update_global_data_representations();
-
-    0
-}
-
-/// Sets the linear velocity of the sails directly, without changing the position.
-///
-/// The velocity is given in the global coordinate system if `in_body_fixed_frame` is false, and in
-/// the body fixed coordinate system, i.e., the coordinate system that follows the rotation of the
-/// sails, if it is true. In the body fixed coordinate system, this is, e.g., (u, v, w) from a ship
-/// simulator. A body fixed velocity is converted to the global coordinate system, which is how the
-/// motion is stored, using the *current* rotation. The rotation must therefore be set before the
-/// velocity.
-///
-/// Returns 0 on success, or -20 if a pointer is null.
-///
-/// # Safety
-/// - `linear_velocity` must point to an array with at least 3 doubles.
-#[unsafe(no_mangle)]
-pub extern "C" fn lifting_line_simulation_set_velocity_linear(
-    simulation: *mut LiftingLineSimulation,
-    linear_velocity: *const f64,
-    in_body_fixed_frame: bool,
-) -> i32 {
-    let function_name = "lifting_line_simulation_set_velocity_linear";
-
-    let (rust_simulation, velocity_vector) = match mutable_simulation_and_vector(
-        simulation,
-        linear_velocity,
-        function_name
-    ) {
-        Some(values) => values,
-        None => return -STORMBIRD_ERROR_NULL_POINTER
-    };
-
-    let motion = &mut rust_simulation.line_force_model.rigid_body_motion;
-
-    motion.velocity_linear = if in_body_fixed_frame {
-        motion.vector_from_body_fixed_to_global_coordinate_system(velocity_vector)
-    } else {
-        velocity_vector
-    };
-
-    0
-}
-
-/// Sets the angular velocity of the sails directly, without changing the orientation.
-///
-/// The velocity is given in the global coordinate system if `in_body_fixed_frame` is false, and in
-/// the body fixed coordinate system, i.e., the coordinate system that follows the rotation of the
-/// sails, if it is true. The input is the angular velocity *vector*, not the time derivative of
-/// the rotation angles. In the body fixed coordinate system, this is, e.g., (p, q, r) from a ship
-/// simulator. A body fixed velocity is converted to the global coordinate system, which is how the
-/// motion is stored, using the *current* rotation. The rotation must therefore be set before the
-/// velocity.
-///
-/// Returns 0 on success, or -20 if a pointer is null.
-///
-/// # Safety
-/// - `angular_velocity` must point to an array with at least 3 doubles.
-#[unsafe(no_mangle)]
-pub extern "C" fn lifting_line_simulation_set_velocity_angular(
-    simulation: *mut LiftingLineSimulation,
-    angular_velocity: *const f64,
-    in_body_fixed_frame: bool,
-) -> i32 {
-    let function_name = "lifting_line_simulation_set_velocity_angular";
-
-    let (rust_simulation, velocity_vector) = match mutable_simulation_and_vector(
-        simulation,
-        angular_velocity,
-        function_name
-    ) {
-        Some(values) => values,
-        None => return -STORMBIRD_ERROR_NULL_POINTER
-    };
-
-    let motion = &mut rust_simulation.line_force_model.rigid_body_motion;
-
-    motion.velocity_angular = if in_body_fixed_frame {
-        motion.vector_from_body_fixed_to_global_coordinate_system(velocity_vector)
-    } else {
-        velocity_vector
-    };
-
-    0
+            -error.code()
+        }
+    }
 }
 
 /// The current rotation angle of each sail around its span axis, in radians. There is one angle
@@ -714,27 +637,6 @@ fn simulation_ref<'a>(
     }
 
     Some(unsafe { &*(simulation as *const SimulationImpl) })
-}
-
-/// Helper for the functions that take a single vector as input, which borrows the rust simulation
-/// and converts the vector, and reports a null pointer as an error.
-fn mutable_simulation_and_vector<'a>(
-    simulation: *mut LiftingLineSimulation,
-    vector: *const f64,
-    function_name: &str,
-) -> Option<(&'a mut SimulationImpl, SpatialVector)> {
-    if simulation.is_null() || vector.is_null() {
-        set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!("{}: one of the input pointers is null", function_name));
-
-        return None;
-    }
-
-    Some(
-        (
-            unsafe { &mut *(simulation as *mut SimulationImpl) },
-            unsafe { vector_from_c(vector) }
-        )
-    )
 }
 
 /// Helper for the setters that need one value for each sail, which checks the input and returns

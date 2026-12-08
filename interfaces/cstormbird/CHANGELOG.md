@@ -3,6 +3,16 @@
 This file contains an overview of the changes made to cstormbird, the C interface to the Stormbird library. The version number of cstormbird follows the version number of the Stormbird Rust library. See the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the underlying models.
 
 ## 0.15.0 - unreleased
+### Breaking changes
+- The seven motion functions of the `LiftingLineSimulation` are replaced by one function, `lifting_line_simulation_set_motion`, which sets the pose of the sails and how their velocity is found for the next time step. The removed functions are `lifting_line_simulation_set_translation_only`, `_set_rotation_only`, `_set_translation_and_rotation_with_finite_difference_for_the_velocity`, `_set_translation_with_velocity_using_finite_difference`, `_set_rotation_with_velocity_using_finite_difference`, `_set_velocity_linear` and `_set_velocity_angular`. The new function takes:
+    - the translation and the rotation angles, which are applied at once,
+    - the `body_velocity_type`, one of the new constants `STORMBIRD_BODY_VELOCITY_STATIC` (no velocity relative to the reference frame), `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE` (from the change in the pose since the previous time step, over the time step of `lifting_line_simulation_do_step`) and `STORMBIRD_BODY_VELOCITY_GIVEN`,
+    - the linear and angular velocity, only for `STORMBIRD_BODY_VELOCITY_GIVEN`, and a flag for whether they are in the body fixed or the global coordinate system. Body fixed velocities are converted with the rotation of the same call, so the order of the calls no longer matters,
+    - an optional velocity of the reference frame, e.g., a constant ship velocity, as a flag and 3 doubles. The value is kept until it is changed. It must be zero normal to a symmetry plane, otherwise the function returns -3.
+
+    The old functions changed the motion directly, and the motion was kept in the following time steps. Now, a time step without a call to `lifting_line_simulation_set_motion` keeps the previous pose with no velocity relative to the reference frame. Calls that set the position with `_set_translation_only` or `_set_rotation_only`, and the velocity with `_set_velocity_linear` and `_set_velocity_angular`, become one call with `STORMBIRD_BODY_VELOCITY_GIVEN`. The finite difference functions become one call with `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE`; the time step is no longer an argument.
+- `complete_sail_model_freestream_velocity` and `complete_sail_model_freestream_velocity_with_ship_velocity_vector` take a new `time_step` argument after `time`, with the time step of the next `complete_sail_model_do_step`. It is only used when the motion of the sails is set with finite difference velocities, to compute the velocity of the sails that is part of the apparent wind direction for the inflow corrections.
+
 ### Other changes
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
 

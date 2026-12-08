@@ -463,6 +463,10 @@ pub extern "C" fn complete_sail_model_apply_controller_based_on_wind_condition(
 /// The velocities are written to `velocity_out` as 3 doubles per point. The number of points is
 /// given by `complete_sail_model_get_number_of_freestream_velocity_points`.
 ///
+/// `time_step` is the time step of the next call to `complete_sail_model_do_step`. It is only used
+/// when the motion of the sails is set with finite difference velocities, to compute the velocity
+/// of the sails, which is part of the apparent wind direction used for the inflow corrections.
+///
 /// Returns the number of points written to `velocity_out`, or a negative error code:
 /// -20 if a pointer is null, -3 if `nr_points` is zero.
 ///
@@ -474,6 +478,7 @@ pub extern "C" fn complete_sail_model_freestream_velocity(
     wind_condition: *const WindCondition,
     ship_velocity: f64,
     time: f64,
+    time_step: f64,
     velocity_out: *mut f64,
     nr_points: usize,
 ) -> i32 {
@@ -498,7 +503,8 @@ pub extern "C" fn complete_sail_model_freestream_velocity(
     let freestream_velocity = rust_model.freestream_velocity(
         wind_condition_rust,
         ship_velocity,
-        time
+        time,
+        time_step
     );
 
     let actual_count = freestream_velocity.len().min(nr_points);
@@ -948,6 +954,7 @@ pub extern "C" fn complete_sail_model_freestream_velocity_with_ship_velocity_vec
     wind_condition: *const WindCondition,
     ship_velocity_vector: *const f64,
     time: f64,
+    time_step: f64,
     velocity_out: *mut f64,
     nr_points: usize,
 ) -> i32 {
@@ -976,7 +983,8 @@ pub extern "C" fn complete_sail_model_freestream_velocity_with_ship_velocity_vec
     let freestream_velocity = rust_model.freestream_velocity_with_ship_velocity_vector(
         wind_condition_rust,
         read_vector(ship_velocity_vector),
-        time
+        time,
+        time_step
     );
 
     write_vectors(&freestream_velocity, velocity_out, nr_points)

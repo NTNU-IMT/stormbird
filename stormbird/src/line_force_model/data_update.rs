@@ -9,30 +9,18 @@
 use super::*;
 
 impl LineForceModel {
-    /// Updates both the body geometry and the world snapshot, from the current local wing angles
-    /// and the current pose.
-    ///
-    /// Only needed when the local wing angles or the rigid body motion are changed directly
-    /// through the public fields. The `set` methods update the geometry themselves.
-    pub fn update_global_data_representations(&mut self) {
-        self.update_body_geometry();
-    }
-
     /// Updates all values that are calculated from the input geometry. Called after the model is
     /// created.
     pub fn update_calculated_values_after_create(&mut self) {
-        self.update_global_data_representations();
+        self.update_body_geometry();
         self.update_ctrl_point_spanwise_distance();
     }
 
-    /// The current pose of the body, i.e., the transform from the body frame to the world frame,
-    /// from the translation and rotation of the rigid body motion.
-    pub fn pose(&self) -> Pose {
-        Pose::from_euler_angles(
-            FrameVector::from_raw(self.rigid_body_motion.translation),
-            self.rigid_body_motion.rotation,
-            self.rigid_body_motion.rotation_type,
-        )
+    /// Sets the pose of the body, and updates the world snapshot
+    pub fn set_pose(&mut self, pose: Pose) {
+        self.pose = pose;
+
+        self.update_world_geometry();
     }
 
     /// Updates the body geometry from the reference geometry and the local wing angles, and then
@@ -65,7 +53,7 @@ impl LineForceModel {
     /// Updates the world snapshot, i.e., the body geometry transformed with the current
     /// [pose](LineForceModel::pose).
     pub fn update_world_geometry(&mut self) {
-        self.world_geometry = self.body_geometry.transformed(&self.pose(), &self.wing_indices);
+        self.world_geometry = self.body_geometry.transformed(&self.pose, &self.wing_indices);
     }
 
     /// Updates the distance along the span from the center of each wing to each control point, both
@@ -162,59 +150,6 @@ impl LineForceModel {
         }
 
         self.update_body_geometry();
-    }
-
-    /// Sets the translation and rotation, and updates the velocity of the rigid body motion with
-    /// finite differences, using the previous translation and rotation
-    pub fn set_translation_and_rotation_with_finite_difference_for_the_velocity(
-        &mut self,
-        time_step: Float,
-        translation: SpatialVector,
-        rotation: SpatialVector
-    ) {
-        self.rigid_body_motion.update_translation_with_velocity_using_finite_difference(
-            translation, 
-            time_step
-        );
-
-        self.rigid_body_motion.update_rotation_with_velocity_using_finite_difference(
-            rotation, 
-            time_step
-        );
-
-        self.update_world_geometry();
-    }
-
-    /// Sets the translation, without changing the rotation or the velocity
-    pub fn set_translation_only(
-        &mut self,
-        translation: SpatialVector
-    ) {
-        self.rigid_body_motion.translation = translation;
-
-        self.update_world_geometry();
-    }
-
-    /// Sets the rotation, without changing the translation or the velocity
-    pub fn set_rotation_only(
-        &mut self,
-        rotation: SpatialVector
-    ) {
-        self.rigid_body_motion.rotation = rotation;
-
-        self.update_world_geometry();
-    }
-
-    /// Sets the translation and rotation, without changing the velocity
-    pub fn set_translation_and_rotation(
-        &mut self,
-        translation: SpatialVector,
-        rotation: SpatialVector
-    ) {
-        self.rigid_body_motion.translation = translation;
-        self.rigid_body_motion.rotation = rotation;
-
-        self.update_world_geometry();
     }
 
     /// Returns true if any of the wings have a dynamic stall model

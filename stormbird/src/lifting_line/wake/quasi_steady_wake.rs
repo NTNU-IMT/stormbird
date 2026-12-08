@@ -42,16 +42,16 @@ impl QuasiSteadyWake {
     }
 
     /// Rebuilds the horseshoe vortices from the current state of the line force model and the
-    /// freestream velocity at the control points.
+    /// felt freestream velocity at the control points, in world axes.
     ///
     /// The trailing vortices follow the velocity felt by the wings at the span points, i.e., the
-    /// freestream velocity plus the velocity due to the motion of the wings. The length of the
+    /// freestream velocity minus the velocity due to the motion of the wings. The length of the
     /// trailing vortices is the wake length factor times the average chord length. The strengths
     /// are set to zero if the number of line elements has changed.
     pub fn update_geometry(
         &mut self,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector],
+        felt_ctrl_points_velocity: &[SpatialVector],
     ) {
         let nr_span_lines = line_force_model.nr_span_lines();
 
@@ -62,13 +62,8 @@ impl QuasiSteadyWake {
 
         let wake_length = self.settings.wake_length_factor * average_chord_length;
 
-        // Add motion velocity
-        let felt_ctrl_points_freestream = line_force_model.felt_ctrl_points_velocity(
-            ctrl_points_freestream
-        );
-
         let span_point_velocities = line_force_model.span_point_values_from_ctrl_point_values(
-            &felt_ctrl_points_freestream,
+            felt_ctrl_points_velocity,
             false
         );
 

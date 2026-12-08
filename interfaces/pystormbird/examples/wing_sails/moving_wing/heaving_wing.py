@@ -168,9 +168,10 @@ def simulate_heaving_wing(
     ) if visualize_wake else None
 
     while t < final_time:
-        simulation.set_translation_with_velocity_using_finite_difference(
+        simulation.set_motion(
             [0.0, position_func(t), 0.0],
-            dt
+            [0.0, 0.0, 0.0],
+            body_velocity = "finite_difference"
         )
 
         result = simulation.do_step(

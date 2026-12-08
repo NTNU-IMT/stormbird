@@ -143,14 +143,14 @@ fn ship_velocity_as_vector_gives_the_same_results_as_scalar() {
 
     assert_eq!(
         complete_sail_model_freestream_velocity(
-            model, wind, SHIP_VELOCITY, 0.0, freestream_scalar.as_mut_ptr(), nr_points
+            model, wind, SHIP_VELOCITY, 0.0, 1.0, freestream_scalar.as_mut_ptr(), nr_points
         ),
         nr_points as i32
     );
 
     assert_eq!(
         complete_sail_model_freestream_velocity_with_ship_velocity_vector(
-            model, wind, ship_velocity_vector.as_ptr(), 0.0, freestream_vector.as_mut_ptr(), nr_points
+            model, wind, ship_velocity_vector.as_ptr(), 0.0, 1.0, freestream_vector.as_mut_ptr(), nr_points
         ),
         nr_points as i32
     );

@@ -101,7 +101,25 @@ complete_sail_model_drop(model);
 
 ### Lifting line simulation
 
-The simulation is stepped forward in time with `lifting_line_simulation_do_step`, which needs the freestream velocity at the points given by `lifting_line_simulation_get_freestream_velocity_points`. With a dynamic wake that set of points grows as the wake develops, so it must be queried before each time step. The motion of the sails is set with the `lifting_line_simulation_set_translation_*`, `_set_rotation_*` and `_set_velocity_*` functions, and the sail settings with the same functions as for the complete sail model.
+The simulation is stepped forward in time with `lifting_line_simulation_do_step`, which needs the freestream velocity at the points given by `lifting_line_simulation_get_freestream_velocity_points`. With a dynamic wake that set of points grows as the wake develops, so it must be queried before each time step. The motion of the sails is set with `lifting_line_simulation_set_motion` before the time step, and the sail settings with the same functions as for the complete sail model.
+
+`lifting_line_simulation_set_motion` takes the translation and the rotation angles of the sails, which are applied at once, so that the freestream velocity points are at the new position. The velocity of the sails, which is applied in the next time step, is given by the `body_velocity_type`:
+
+- `STORMBIRD_BODY_VELOCITY_STATIC`: no velocity relative to the reference frame.
+- `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE`: the velocity is computed from the change in the pose since the previous time step, over the time step given to `lifting_line_simulation_do_step`.
+- `STORMBIRD_BODY_VELOCITY_GIVEN`: the linear and angular velocity are given, either in the body fixed coordinate system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the global coordinate system.
+
+The velocity of the reference frame, e.g., a constant ship velocity, can be set in the same call, and is kept until it is changed. A time step without a call to `lifting_line_simulation_set_motion` keeps the previous pose, with no velocity relative to the reference frame.
+
+```c
+double translation[3] = {0.0, 0.0, 0.0};
+double rotation[3] = {0.0, 0.0, 0.1};
+
+lifting_line_simulation_set_motion(
+    simulation, translation, rotation, STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE,
+    NULL, NULL, false, false, NULL
+);
+```
 
 ```c
 LiftingLineSimulation *simulation = lifting_line_simulation_new(setup_json_string);

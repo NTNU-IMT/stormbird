@@ -75,12 +75,19 @@ is given with the semantics of the new motion input in the plan, and the test ad
 - `single_precision_check`: false for cases that are ill-conditioned in single precision by
   design (default true).
 
-Mapping to the current API (step 0 adapter): `U_ref` is subtracted from the freestream (for the
-complete sail model, it is given as the ship velocity vector), so the motion velocities of the
-`RigidBodyMotion` are relative to the reference frame. `Static` sets the pose with zero velocities,
-`FiniteDifference` uses `set_translation_and_rotation_with_finite_difference_for_the_velocity`,
-`Given` sets the pose and converts the velocities to world axes with the new pose, minus `U_ref`,
-and a step without motion sets the velocities to zero.
+Mapping to the current API (adapter from step 4): for `Simulation` cases, the initial `U_ref` is
+given to the simulation builder, the freestream is the true wind, and the motion of a step is given
+directly to `Simulation::set_motion` (a step without motion makes no call). For the complete sail
+model, `U_ref` is given as the ship velocity vector, as the model has no reference frame velocity
+until step 8; `Given` velocities are converted to world axes with the new pose, minus `U_ref`, and
+given to `set_motion` of the lifting line simulation without a reference frame velocity.
+
+Mapping in the step 0 adapter: `U_ref` was subtracted from the freestream, so the motion velocities
+of the `RigidBodyMotion` were relative to the reference frame. `Static` set the pose with zero
+velocities, `FiniteDifference` used
+`set_translation_and_rotation_with_finite_difference_for_the_velocity`, `Given` set the pose and
+converted the velocities to world axes with the new pose, minus `U_ref`, and a step without motion
+set the velocities to zero.
 
 ## Neutral output format
 

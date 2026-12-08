@@ -172,10 +172,19 @@ impl ActuatorLine {
                 self.line_force_model.nr_span_lines()
             ];
 
+            // The actuator line has no motion input, so the body is at rest at the pose from the
+            // builder
+            let motion = AppliedMotion::at_rest(
+                self.line_force_model.pose,
+                self.line_force_model.rotation_type,
+                FrameVector::zero(),
+            );
+
             let simulation_result = self.line_force_model.calculate_simulation_result(
                 &solver_result,
                 &ctrl_point_acceleration,
                 time,
+                &motion,
             );
             
             //self.line_force_model.update_flow_derivatives(&result);

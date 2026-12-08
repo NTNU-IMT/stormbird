@@ -8,7 +8,7 @@ use std::ops::Range;
 use stormath::{
     type_aliases::Float,
     spatial_vector::SpatialVector,
-    rigid_body_motion::RigidBodyMotion,
+    frame::{FramePoint, FrameVector},
 };
 use serde::{Serialize, Deserialize};
 
@@ -22,6 +22,7 @@ use crate::common_utils::forces_and_moments::{
 };
 
 use crate::common_utils::results::simplfied::SingleSailResult;
+use crate::common_utils::motion::AppliedMotion;
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 /// Structures used to return results from simulations. 
@@ -48,8 +49,8 @@ pub struct SimulationResult {
     pub residual: Float,
     /// The indices of the line elements belonging to each wing
     pub wing_indices: Vec<Range<usize>>,
-    /// The rigid body motion of the line force model
-    pub rigid_body_motion: RigidBodyMotion
+    /// The motion of the body that was used in the time step
+    pub motion: AppliedMotion,
 }
 
 impl SimulationResult {
@@ -150,14 +151,11 @@ impl SimulationResult {
         for i in 0..nr_span_lines {
             let felt_velocity = match self.force_input.coordinate_system {
                 CoordinateSystem::Global => self.force_input.velocity[i],
-                CoordinateSystem::Body => self.rigid_body_motion
-                    .vector_from_body_fixed_to_global_coordinate_system(self.force_input.velocity[i]),
+                CoordinateSystem::Body => self.motion.pose
+                    .apply_vector(FrameVector::from_raw(self.force_input.velocity[i])).raw(),
             };
 
-            out.push(
-                felt_velocity +
-                self.rigid_body_motion.rotation_velocity_at_point(self.ctrl_points[i])
-            )
+            out.push(felt_velocity + self.rotational_velocity_at_ctrl_point(i))
         }
 
         out
@@ -171,12 +169,18 @@ impl SimulationResult {
 
         for i in 0..nr_span_lines {
             out.push(
-                self.solver_input_ctrl_points_velocity[i] + 
-                self.rigid_body_motion.rotation_velocity_at_point(self.ctrl_points[i])
+                self.solver_input_ctrl_points_velocity[i] + self.rotational_velocity_at_ctrl_point(i)
             )
         }
 
         out
+    }
+
+    /// The velocity of a control point due to the rotation of the body, in world axes
+    fn rotational_velocity_at_ctrl_point(&self, index: usize) -> SpatialVector {
+        self.motion.rotational_velocity_at_world_point(
+            FramePoint::from_raw(self.ctrl_points[index])
+        ).raw()
     }
     
     /// Returns the simplified results, with the total force, moment and input power for each wing

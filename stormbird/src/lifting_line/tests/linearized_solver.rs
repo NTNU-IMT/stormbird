@@ -58,6 +58,8 @@ fn lift_coefficients_with_settings(
             include_viscous_lift_in_the_circulation;
 
         let mut simulation = SimulationBuilder {
+            steady_mode: false,
+            reference_frame_velocity: Default::default(),
             line_force_model,
             simulation_settings: SimulationSettings::QuasiSteady(QuasiSteadySettings {
                 solver: QuasiSteadySolverBuilder::Linearized(solver.clone()),

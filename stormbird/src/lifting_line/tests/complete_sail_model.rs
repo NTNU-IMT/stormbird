@@ -6,6 +6,9 @@
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
+use stormath::frame::{FrameVector, RigidBodyVelocity};
+
+use crate::common_utils::motion::{MotionInput, PoseInput, VelocityInput};
 
 use crate::controller::builder::ControllerBuilder;
 use crate::controller::measurements::SpanwiseMeasurementBuilder;
@@ -148,11 +151,12 @@ fn scalar_and_vector_ship_velocity_give_the_same_freestream() {
 
     let wind_condition = beam_wind();
 
-    let from_scalar = model.freestream_velocity(&wind_condition, SHIP_VELOCITY, 0.0);
+    let from_scalar = model.freestream_velocity(&wind_condition, SHIP_VELOCITY, 0.0, 0.1);
     let from_vector = model.freestream_velocity_with_ship_velocity_vector(
         &wind_condition,
         model.ship_velocity_vector(SHIP_VELOCITY),
-        0.0
+        0.0,
+        0.1,
     );
 
     assert_eq!(from_scalar, from_vector);
@@ -161,7 +165,7 @@ fn scalar_and_vector_ship_velocity_give_the_same_freestream() {
     // from the ship velocity alone is along the zero direction vector
     let no_wind = WindCondition::new_constant(0.0, 0.0);
 
-    let ship_only = model.freestream_velocity(&no_wind, SHIP_VELOCITY, 0.0);
+    let ship_only = model.freestream_velocity(&no_wind, SHIP_VELOCITY, 0.0, 0.1);
 
     let expected = SHIP_VELOCITY * model.wind_environment.zero_direction_vector;
 
@@ -272,7 +276,7 @@ fn steady_state_result_matches_the_final_sail_settings() {
 
     let result = model.simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0);
 
-    let freestream_velocity = model.freestream_velocity(&beam_wind(), SHIP_VELOCITY, 0.0);
+    let freestream_velocity = model.freestream_velocity(&beam_wind(), SHIP_VELOCITY, 0.0, 0.1);
 
     let rerun = model.lifting_line_simulation.do_step(0.0, 1.0, &freestream_velocity);
 
@@ -317,16 +321,26 @@ fn inflow_corrections_include_the_motion_of_the_sails() {
     let with_ship_velocity = model.freestream_velocity_with_ship_velocity_vector(
         &wind_condition,
         ship_velocity_vector,
-        0.0
+        0.0,
+        0.1,
     );
 
-    model.lifting_line_simulation.line_force_model.rigid_body_motion.velocity_linear =
-        ship_velocity_vector;
+    // The sails move with the ship velocity, given as a body velocity with a fixed pose
+    let pose = PoseInput::Pose(model.lifting_line_simulation.line_force_model.pose);
+
+    model.lifting_line_simulation.set_motion(MotionInput::given(
+        pose,
+        VelocityInput::World(RigidBodyVelocity {
+            linear: FrameVector::from_raw(ship_velocity_vector),
+            angular: FrameVector::zero(),
+        })
+    )).unwrap();
 
     let with_sail_motion = model.freestream_velocity_with_ship_velocity_vector(
         &wind_condition,
         SpatialVector::default(),
-        0.0
+        0.0,
+        0.1,
     );
 
     // The freestream with the sail motion does not include the ship velocity, so the corrected

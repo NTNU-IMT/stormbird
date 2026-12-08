@@ -72,6 +72,8 @@ fn wing_sails_speed_test() {
     );
 
     let mut sim = SimulationBuilder {
+        steady_mode: false,
+        reference_frame_velocity: Default::default(),
         line_force_model: line_force_model_builder.clone(),
         simulation_settings
     }.build().unwrap();

@@ -20,6 +20,8 @@ use stormath::spatial_vector::SpatialVector;
 use dynamic_wake::DynamicWake;
 use quasi_steady_wake::QuasiSteadyWake;
 
+use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
+
 #[derive(Clone, Debug)]
 /// The wake model of a lifting line simulation
 pub enum WakeData {
@@ -30,6 +32,14 @@ pub enum WakeData {
 }
 
 impl WakeData {
+    /// The symmetry condition of the wake
+    pub fn symmetry_condition(&self) -> SymmetryCondition {
+        match self {
+            Self::Dynamic(wake) => wake.potential_theory_settings.symmetry_condition,
+            Self::QuasiSteady(wake) => wake.settings.symmetry_condition,
+        }
+    }
+
     /// Calculates the induced velocities from the wake at the given points, based on the state of
     /// the wake at the last completed time step.
     pub fn induced_velocities(&self, points: &[SpatialVector]) -> Vec<SpatialVector> {

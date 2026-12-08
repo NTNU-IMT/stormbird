@@ -105,9 +105,11 @@ fn the_freestream_velocity_points_follow_the_position_of_the_sails() {
     assert!(points[2] > 0.0);
 
     let translation = [100.0, 0.0, 0.0];
+    let rotation = [0.0; 3];
 
+    // The pose is applied when the motion is set, before the next time step
     assert_eq!(
-        lifting_line_simulation_set_translation_only(simulation, translation.as_ptr()),
+        set_static_pose(simulation, translation, rotation),
         0
     );
 
@@ -255,9 +257,20 @@ fn the_velocity_of_the_sails_is_felt_as_a_change_in_the_inflow() {
 
     // Moving the sail along the flow direction reduces the felt velocity
     let velocity = [5.0, 0.0, 0.0];
+    let zero = [0.0; 3];
 
     assert_eq!(
-        lifting_line_simulation_set_velocity_linear(simulation, velocity.as_ptr(), false),
+        lifting_line_simulation_set_motion(
+            simulation,
+            zero.as_ptr(),
+            zero.as_ptr(),
+            STORMBIRD_BODY_VELOCITY_GIVEN,
+            velocity.as_ptr(),
+            zero.as_ptr(),
+            false,
+            false,
+            std::ptr::null(),
+        ),
         0
     );
 
@@ -292,21 +305,21 @@ fn force_with_heading_and_motion_velocity(
 ) -> [f64; 3] {
     let simulation = new_simulation(QUASI_STEADY_SETUP);
 
+    let translation = [0.0; 3];
     let rotation = [0.0, 0.0, 90.0_f64.to_radians()];
 
-    // The rotation must be set before a body fixed velocity, as it is used in the conversion
-    assert_eq!(lifting_line_simulation_set_rotation_only(simulation, rotation.as_ptr()), 0);
-
+    // A body fixed velocity is converted with the rotation given in the same call
     assert_eq!(
-        lifting_line_simulation_set_velocity_linear(
-            simulation, linear_velocity.as_ptr(), in_body_fixed_frame
-        ),
-        0
-    );
-
-    assert_eq!(
-        lifting_line_simulation_set_velocity_angular(
-            simulation, angular_velocity.as_ptr(), in_body_fixed_frame
+        lifting_line_simulation_set_motion(
+            simulation,
+            translation.as_ptr(),
+            rotation.as_ptr(),
+            STORMBIRD_BODY_VELOCITY_GIVEN,
+            linear_velocity.as_ptr(),
+            angular_velocity.as_ptr(),
+            in_body_fixed_frame,
+            false,
+            std::ptr::null(),
         ),
         0
     );
@@ -387,36 +400,219 @@ fn null_pointers_return_the_null_pointer_error_code() {
         assert!(message.contains(name), "message was: {}", message);
     }
 
-    // The motion setters, with a null simulation and with a null vector
+    // The motion setter, with a null simulation and with a null vector
     let simulation = new_simulation(QUASI_STEADY_SETUP);
     let vector = [0.0; 3];
+    let null_vector = std::ptr::null();
 
-    for (simulation_pointer, vector_pointer) in [
-        (null, vector.as_ptr()),
-        (simulation, std::ptr::null()),
-    ] {
-        let results = [
-            lifting_line_simulation_set_translation_and_rotation_with_finite_difference_for_the_velocity(
-                simulation_pointer, 1.0, vector_pointer, vector_pointer
-            ),
-            lifting_line_simulation_set_translation_only(simulation_pointer, vector_pointer),
-            lifting_line_simulation_set_rotation_only(simulation_pointer, vector_pointer),
-            lifting_line_simulation_set_translation_with_velocity_using_finite_difference(
-                simulation_pointer, vector_pointer, 1.0
-            ),
-            lifting_line_simulation_set_rotation_with_velocity_using_finite_difference(
-                simulation_pointer, vector_pointer, 1.0
-            ),
-            lifting_line_simulation_set_velocity_linear(simulation_pointer, vector_pointer, false),
-            lifting_line_simulation_set_velocity_angular(simulation_pointer, vector_pointer, true),
-        ];
+    let calls: [(&str, *mut LiftingLineSimulation, [*const f64; 4], i32, bool); 5] = [
+        ("null simulation", null, [vector.as_ptr(); 4], STORMBIRD_BODY_VELOCITY_STATIC, false),
+        (
+            "null translation",
+            simulation,
+            [null_vector, vector.as_ptr(), null_vector, null_vector],
+            STORMBIRD_BODY_VELOCITY_STATIC,
+            false
+        ),
+        (
+            "null rotation",
+            simulation,
+            [vector.as_ptr(), null_vector, null_vector, null_vector],
+            STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE,
+            false
+        ),
+        (
+            "null given velocity",
+            simulation,
+            [vector.as_ptr(), vector.as_ptr(), vector.as_ptr(), null_vector],
+            STORMBIRD_BODY_VELOCITY_GIVEN,
+            false
+        ),
+        (
+            "null reference frame velocity",
+            simulation,
+            [vector.as_ptr(), vector.as_ptr(), null_vector, null_vector],
+            STORMBIRD_BODY_VELOCITY_STATIC,
+            true
+        ),
+    ];
 
-        for (i, result) in results.iter().enumerate() {
-            assert_eq!(*result, -STORMBIRD_ERROR_NULL_POINTER, "setter number {}", i);
-        }
+    for (description, simulation_pointer, [translation, rotation, linear, angular], velocity_type, set_reference) in calls {
+        stormbird_clear_last_error();
+
+        let result = lifting_line_simulation_set_motion(
+            simulation_pointer,
+            translation,
+            rotation,
+            velocity_type,
+            linear,
+            angular,
+            false,
+            set_reference,
+            null_vector,
+        );
+
+        assert_eq!(result, -STORMBIRD_ERROR_NULL_POINTER, "{}", description);
+        assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_NULL_POINTER, "{}", description);
+
+        let message = last_error_message().expect("a failed call should store a message");
+        assert!(message.contains("lifting_line_simulation_set_motion"), "message was: {}", message);
     }
 
     lifting_line_simulation_drop(simulation);
+}
+
+/// Sets a pose with no velocity relative to the reference frame
+fn set_static_pose(
+    simulation: *mut LiftingLineSimulation,
+    translation: [f64; 3],
+    rotation: [f64; 3],
+) -> i32 {
+    lifting_line_simulation_set_motion(
+        simulation,
+        translation.as_ptr(),
+        rotation.as_ptr(),
+        STORMBIRD_BODY_VELOCITY_STATIC,
+        std::ptr::null(),
+        std::ptr::null(),
+        false,
+        false,
+        std::ptr::null(),
+    )
+}
+
+#[test]
+/// Inputs that do not fit the velocity type, and an unknown velocity type, are invalid input
+fn invalid_motion_input_is_reported() {
+    let simulation = new_simulation(QUASI_STEADY_SETUP);
+    let vector = [0.0; 3];
+
+    // Velocities given with a velocity type that does not use them
+    stormbird_clear_last_error();
+
+    let result = lifting_line_simulation_set_motion(
+        simulation,
+        vector.as_ptr(),
+        vector.as_ptr(),
+        STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE,
+        vector.as_ptr(),
+        vector.as_ptr(),
+        false,
+        false,
+        std::ptr::null(),
+    );
+
+    assert_eq!(result, -STORMBIRD_ERROR_INVALID_INPUT);
+    assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_INVALID_INPUT);
+
+    // An unknown velocity type
+    stormbird_clear_last_error();
+
+    let result = lifting_line_simulation_set_motion(
+        simulation,
+        vector.as_ptr(),
+        vector.as_ptr(),
+        3,
+        std::ptr::null(),
+        std::ptr::null(),
+        false,
+        false,
+        std::ptr::null(),
+    );
+
+    assert_eq!(result, -STORMBIRD_ERROR_INVALID_INPUT);
+
+    // A reference frame velocity pointer when the value is not set
+    let result = lifting_line_simulation_set_motion(
+        simulation,
+        vector.as_ptr(),
+        vector.as_ptr(),
+        STORMBIRD_BODY_VELOCITY_STATIC,
+        std::ptr::null(),
+        std::ptr::null(),
+        false,
+        false,
+        vector.as_ptr(),
+    );
+
+    assert_eq!(result, -STORMBIRD_ERROR_INVALID_INPUT);
+
+    // A valid call still works afterwards
+    assert_eq!(set_static_pose(simulation, [1.0, 0.0, 0.0], [0.0; 3]), 0);
+
+    lifting_line_simulation_drop(simulation);
+}
+
+#[test]
+/// A reference frame velocity moves the sails relative to the ground, but the sails feel it as a
+/// change in the inflow only through the motion of the sails. With `Static`, the sails move with
+/// the reference frame, so a reference frame velocity along the flow should reduce the force, in
+/// the same way as a given velocity of the sails.
+fn reference_frame_velocity_is_felt_by_the_sails() {
+    let force_with = |reference_frame_velocity: Option<[f64; 3]>, given_velocity: Option<[f64; 3]>| {
+        let simulation = new_simulation(QUASI_STEADY_SETUP);
+
+        let angles = [10.0_f64.to_radians()];
+        lifting_line_simulation_set_local_wing_angles(simulation, angles.as_ptr(), 1);
+
+        let zero = [0.0; 3];
+
+        let (velocity_type, linear, angular) = match &given_velocity {
+            Some(velocity) => (STORMBIRD_BODY_VELOCITY_GIVEN, velocity.as_ptr(), zero.as_ptr()),
+            None => (STORMBIRD_BODY_VELOCITY_STATIC, std::ptr::null(), std::ptr::null()),
+        };
+
+        let (set_reference, reference) = match &reference_frame_velocity {
+            Some(velocity) => (true, velocity.as_ptr()),
+            None => (false, std::ptr::null()),
+        };
+
+        assert_eq!(
+            lifting_line_simulation_set_motion(
+                simulation,
+                zero.as_ptr(),
+                zero.as_ptr(),
+                velocity_type,
+                linear,
+                angular,
+                false,
+                set_reference,
+                reference,
+            ),
+            0,
+            "{}", last_error_message().unwrap_or_default()
+        );
+
+        let freestream = uniform_freestream(simulation, [10.0, 0.0, 0.0]);
+        let nr_points = freestream.len() / 3;
+
+        let result = lifting_line_simulation_do_step(
+            simulation, 0.0, 1.0, freestream.as_ptr(), nr_points
+        );
+
+        assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
+
+        let mut force = [0.0; 3];
+        simulation_result_integrated_forces_sum(result, force.as_mut_ptr());
+
+        simulation_result_drop(result);
+        lifting_line_simulation_drop(simulation);
+
+        force
+    };
+
+    let with_reference_frame = force_with(Some([5.0, 0.0, 0.0]), None);
+    let with_given_velocity = force_with(None, Some([5.0, 0.0, 0.0]));
+    let without_motion = force_with(None, None);
+
+    for i in 0..3 {
+        assert!(
+            (with_reference_frame[i] - with_given_velocity[i]).abs() < 1e-9 * (1.0 + with_given_velocity[i].abs()),
+            "reference frame velocity {:?} and given velocity {:?}", with_reference_frame, with_given_velocity
+        );
+    }
+
+    assert!(with_reference_frame[1].abs() < without_motion[1].abs());
 }
 
 #[test]

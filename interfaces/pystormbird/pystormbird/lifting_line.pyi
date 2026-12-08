@@ -1,5 +1,7 @@
 """Type stubs for pystormbird.lifting_line."""
 
+from typing import Literal
+
 from pystormbird import SimulationResult, SingleSailResult
 from .line_force_model import LineForceModel
 from .wind import WindCondition, WindEnvironment
@@ -11,40 +13,45 @@ class Simulation:
     @property
     def line_force_model(self) -> LineForceModel: ...
 
-    def set_translation_and_rotation_with_finite_difference_for_the_velocity(
-        self, time_step: float, translation: list[float], rotation: list[float]
-    ) -> None: ...
-
-    def set_translation_with_velocity_using_finite_difference(
-        self, translation: list[float], time_step: float
-    ) -> None: ...
-
-    def set_rotation_with_velocity_using_finite_difference(
-        self, rotation: list[float], time_step: float
-    ) -> None: ...
-
-    def set_translation_only(self, translation: list[float]) -> None: ...
-    def set_rotation_only(self, rotation: list[float]) -> None: ...
-    def set_velocity_linear(
-        self, linear_velocity: list[float], *, in_body_fixed_frame: bool
+    def set_motion(
+        self,
+        translation: list[float],
+        rotation: list[float],
+        *,
+        body_velocity: Literal["static", "finite_difference", "given"] = "static",
+        velocity_linear: list[float] | None = None,
+        velocity_angular: list[float] | None = None,
+        velocity_in_body_frame: bool = True,
+        reference_frame_velocity: list[float] | None = None,
     ) -> None:
-        """Sets the linear velocity of the sails, without changing the position.
+        """Sets the motion of the sails for the next time step.
 
-        The velocity is in the global coordinate system if `in_body_fixed_frame` is False, and in
-        the body fixed coordinate system if it is True, e.g., (u, v, w) from a ship simulator. A
-        body fixed velocity is converted with the *current* rotation, so set the rotation first.
+        The pose (translation and rotation angles, in radians) is applied at once, so that
+        `get_freestream_velocity_points` returns the points at the new position. The velocities are
+        applied in the next `do_step`, which also gives the time step for finite differences. A
+        time step without a call to this method keeps the previous pose, with no velocity relative
+        to the reference frame. Calling it more than once before a time step replaces the earlier
+        values.
+
+        `body_velocity` is "static" (no velocity relative to the reference frame),
+        "finite_difference" (from the change in the pose since the previous time step) or "given".
+        `velocity_linear` (the total velocity of the sails, including the reference frame
+        velocity) and `velocity_angular` (the angular velocity vector) are required for "given",
+        and not allowed otherwise. They are in the body fixed coordinate system if
+        `velocity_in_body_frame` is True, e.g., (u, v, w) and (p, q, r) from a ship simulator, and
+        converted with the rotation of the same call, and in the global coordinate system if it is
+        False.
+
+        `reference_frame_velocity` is the velocity of the reference frame, e.g., a constant ship
+        velocity. The value is kept until it is changed, and None keeps the current value.
         """
         ...
 
-    def set_velocity_angular(
-        self, angular_velocity: list[float], *, in_body_fixed_frame: bool
-    ) -> None:
-        """Sets the angular velocity vector of the sails, without changing the orientation.
+    @property
+    def reference_frame_velocity(self) -> list[float]:
+        """The current velocity of the reference frame, in the global coordinate system.
 
-        This is the angular velocity vector, not the time derivative of the rotation angles. It is
-        in the global coordinate system if `in_body_fixed_frame` is False, and in the body fixed
-        coordinate system if it is True, e.g., (p, q, r) from a ship simulator. A body fixed
-        velocity is converted with the *current* rotation, so set the rotation first.
+        A new value given to `set_motion` is only used, and returned, from the next time step.
         """
         ...
 
@@ -148,11 +155,16 @@ class CompleteSailModel:
         *,
         wind_condition: WindCondition,
         ship_velocity: float,
-        time: float
+        time: float,
+        time_step: float
     ) -> list[list[float]]:
         """
         The freestream velocity at all the points where it is needed by the simulation. That is,
         the apparent wind, including the effect of the ship velocity and inflow corrections.
+
+        `time_step` is the time step of the next `do_step`. It is only used when the motion of the
+        sails is set with finite difference velocities, to compute the velocity of the sails, which
+        is part of the apparent wind direction used for the inflow corrections.
         """
         ...
 
@@ -232,7 +244,8 @@ class CompleteSailModel:
         *,
         wind_condition: WindCondition,
         ship_velocity_vector: list[float],
-        time: float
+        time: float,
+        time_step: float
     ) -> list[list[float]]:
         """Same as `freestream_velocity`, but with the ship velocity as a vector."""
         ...

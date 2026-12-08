@@ -124,19 +124,16 @@ impl StormbirdLiftingLine {
 
         let mut new_model = template.clone();
 
-        let previous_motion = self.sail_model.as_ref()
-            .map(|model| &model.lifting_line_simulation.line_force_model.rigid_body_motion);
+        let previous_simulation = self.sail_model.as_ref()
+            .map(|model| &model.lifting_line_simulation);
 
-        let keep_motion = self.motion_is_initialized && previous_motion.is_some_and(|motion|
-            motion.rotation_type ==
-                new_model.lifting_line_simulation.line_force_model.rigid_body_motion.rotation_type
+        let keep_motion = self.motion_is_initialized && previous_simulation.is_some_and(|simulation|
+            simulation.line_force_model.rotation_type ==
+                new_model.lifting_line_simulation.line_force_model.rotation_type
         );
 
         if keep_motion {
-            let line_force_model = &mut new_model.lifting_line_simulation.line_force_model;
-
-            line_force_model.rigid_body_motion = previous_motion.unwrap().clone();
-            line_force_model.update_global_data_representations();
+            new_model.lifting_line_simulation.continue_motion_from(previous_simulation.unwrap());
         }
 
         // Nothing can fail after this point, so the state of the FMU is changed as a whole

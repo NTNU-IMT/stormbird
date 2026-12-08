@@ -3,6 +3,17 @@
 This file contains an overview of the changes made to pystormbird, the Python interface to the Stormbird library. The version number of pystormbird follows the version number of the Stormbird Rust library. See the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the underlying models.
 
 ## 0.15.0 - unreleased
+### Breaking changes
+- The motion setters of `Simulation` in `pystormbird.lifting_line` are replaced by one method, `Simulation.set_motion(translation, rotation, *, body_velocity="static", velocity_linear=None, velocity_angular=None, velocity_in_body_frame=True, reference_frame_velocity=None)`. The removed methods are `set_translation_and_rotation_with_finite_difference_for_the_velocity`, `set_translation_with_velocity_using_finite_difference`, `set_rotation_with_velocity_using_finite_difference`, `set_translation_only`, `set_rotation_only`, `set_velocity_linear` and `set_velocity_angular`.
+    - The pose (translation and rotation angles) is applied at once. The velocities are applied in the next `do_step`, which also gives the time step for finite differences.
+    - `body_velocity` is `"static"` (no velocity relative to the reference frame), `"finite_difference"` (from the change in the pose since the previous time step) or `"given"`, which requires `velocity_linear` and `velocity_angular`. Given velocities in the body fixed coordinate system are converted with the rotation of the same call, so the order of the calls no longer matters.
+    - `reference_frame_velocity` sets the velocity of the reference frame, e.g., a constant ship velocity, which is kept until it is changed. The freestream velocity given to `do_step` is the true wind, and the sails feel the true wind minus their total velocity. The new property `Simulation.reference_frame_velocity` gives the current value.
+    - A time step without `set_motion` keeps the previous pose, with no velocity relative to the reference frame. Before, the velocities were kept until they were changed.
+- `CompleteSailModel.freestream_velocity` and `freestream_velocity_with_ship_velocity_vector` take a new, required, keyword argument `time_step`, with the time step of the next `do_step`. It is only used when the motion of the sails is set with finite difference velocities.
+
+### Changes
+- The `wing_sails/dynamic_wake_shape`, `wing_sails/interaction` and `wing_sails/moving_wing` examples use `set_motion`.
+
 ### Other changes
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
 

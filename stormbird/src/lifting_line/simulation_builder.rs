@@ -15,6 +15,9 @@ use crate::lifting_line::wake::{
 use crate::lifting_line::wake::settings::QuasiSteadyWakeSettings;
 
 use super::simulation::Simulation;
+use super::kinematics::KinematicsTracker;
+
+use stormath::frame::FrameVector;
 
 use crate::error::Error;
 
@@ -73,6 +76,17 @@ pub struct SimulationBuilder {
     /// Settings that determine the type of simulation
     #[serde(default)]
     pub simulation_settings: SimulationSettings,
+    /// If true, the simulation never stores or uses time history: velocities from finite
+    /// differences, wing angle rates and flow accelerations are always zero, and finite difference
+    /// motion input behaves as static input. Can not be changed after the simulation is built.
+    #[serde(default)]
+    pub steady_mode: bool,
+    /// The initial velocity of the reference frame (the world frame) relative to the ground, in
+    /// world axes. Kept until it is changed by the motion input. For instance, the velocity of a
+    /// ship with a constant velocity, where the heading is given by the initial pose of the line
+    /// force model.
+    #[serde(default)]
+    pub reference_frame_velocity: FrameVector<World>,
 }
 
 impl SimulationBuilder {
@@ -84,6 +98,8 @@ impl SimulationBuilder {
         SimulationBuilder {
             line_force_model,
             simulation_settings,
+            steady_mode: false,
+            reference_frame_velocity: FrameVector::zero(),
         }
     }
 
@@ -125,7 +141,17 @@ impl SimulationBuilder {
             settings.wake.settings_is_valid()?;
         }
 
+        self.symmetry_condition().check_reference_frame_velocity(self.reference_frame_velocity)?;
+
         Ok(())
+    }
+
+    /// The symmetry condition of the wake
+    fn symmetry_condition(&self) -> SymmetryCondition {
+        match &self.simulation_settings {
+            SimulationSettings::Dynamic(settings) => settings.wake.symmetry_condition,
+            SimulationSettings::QuasiSteady(settings) => settings.wake.symmetry_condition,
+        }
     }
 
     /// Builds the [Simulation] struct based on the current state of the builder.
@@ -167,18 +193,20 @@ impl SimulationBuilder {
 
         let previous_circulation_strength = vec![0.0; nr_of_lines];
 
-        let flow_derivatives = FlowDerivatives::new(
-            &vec![SpatialVector::from([0.0, 0.0, 0.0]); nr_of_lines]
+        let kinematics = KinematicsTracker::new(
+            line_force_model.pose,
+            &line_force_model.local_wing_angles,
+            self.steady_mode,
         );
 
-        Ok(Simulation {
+        Ok(Simulation::from_parts(
             line_force_model,
-            flow_derivatives,
+            kinematics,
+            self.reference_frame_velocity,
             wake_data,
             frozen_wake,
             solver,
             previous_circulation_strength,
-            first_time_step_completed: false,
-        })
+        ))
     }
 }

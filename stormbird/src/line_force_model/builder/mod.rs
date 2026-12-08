@@ -190,9 +190,12 @@ impl LineForceModelBuilder {
 
         line_force_model.force_calculation_settings = self.force_calculation_settings.clone();
 
-        line_force_model.rigid_body_motion.rotation_type = self.rotation_type;
-        line_force_model.rigid_body_motion.translation = self.translation;
-        line_force_model.rigid_body_motion.rotation = self.rotation;
+        line_force_model.rotation_type = self.rotation_type;
+        line_force_model.pose = Pose::from_euler_angles(
+            FrameVector::from_raw(self.translation),
+            self.rotation,
+            self.rotation_type,
+        );
 
         line_force_model.update_calculated_values_after_create();
 

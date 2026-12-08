@@ -2,16 +2,41 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
-use stormath::frame::FramePoint;
+use stormath::frame::{FramePoint, FrameVector, RigidBodyVelocity};
 use super::*;
 
 use stormath::type_aliases::Float;
 use stormath::consts::PI;
-use stormath::spatial_vector::transformations::RotationType;
+use stormath::rotation::RotationType;
 
 use crate::common_utils::forces_and_moments::CoordinateSystem;
 use crate::common_utils::results::solver::SolverResult;
+use crate::common_utils::frames::{Pose, World};
+use crate::common_utils::motion::{AppliedMotion, BodyVelocityInput, VelocityInput};
+use crate::lifting_line::kinematics::KinematicsTracker;
 use crate::test_utils::tolerance;
+
+/// The pose from the translation and the Euler angles
+fn pose(translation: SpatialVector, rotation: SpatialVector, rotation_type: RotationType) -> Pose {
+    Pose::from_euler_angles(FrameVector::from_raw(translation), rotation, rotation_type)
+}
+
+/// The velocity of the control points due to the motion, in world axes, relative to the ground
+fn ctrl_points_motion_velocity(model: &LineForceModel, motion: &AppliedMotion) -> Vec<SpatialVector> {
+    model.body_geometry.ctrl_points.iter().map(|point| {
+        model.pose.apply_vector(
+            motion.body_velocity.velocity_at_point(point.vector_from_origin())
+        ).raw()
+    }).collect()
+}
+
+/// The motion at the current pose of the model, with the given velocity
+fn motion_with_velocity(model: &LineForceModel, velocity: VelocityInput) -> AppliedMotion {
+    AppliedMotion {
+        body_velocity: velocity.in_body_axes(&model.pose),
+        ..AppliedMotion::at_rest(model.pose, model.rotation_type, FrameVector::zero())
+    }
+}
 
 
 #[test]
@@ -49,10 +74,22 @@ fn test_rigid_body_motion() {
 
     let mut previous_ctrl_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.ctrl_points).to_vec();
 
+    let mut tracker = KinematicsTracker::new(line_force_model.pose, &[], false);
+
     while time < end_time {
-        line_force_model.set_translation_and_rotation_with_finite_difference_for_the_velocity(
-            time_step, translation_func(time), rotation_func(time)
+        line_force_model.set_pose(
+            pose(translation_func(time), rotation_func(time), line_force_model.rotation_type)
         );
+
+        let motion = tracker.resolve(
+            Some(&BodyVelocityInput::FiniteDifference),
+            line_force_model.pose,
+            line_force_model.rotation_type,
+            FrameVector::zero(),
+            time_step
+        );
+
+        tracker.commit_motion(motion, &[], time_step);
 
         let ctrl_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.ctrl_points).to_vec();
 
@@ -61,7 +98,7 @@ fn test_rigid_body_motion() {
             .map(|(current, previous)| (*current - *previous) / time_step)
             .collect();
 
-        let ctrl_points_velocity_rb = line_force_model.rigid_body_motion.velocities_at_points(&ctrl_points);
+        let ctrl_points_velocity_rb = ctrl_points_motion_velocity(&line_force_model, &motion);
 
         for i in 0..ctrl_points.len() {
             let velocity_mag_fd = ctrl_points_velocity_fd[i].length();
@@ -223,10 +260,10 @@ fn analytical_angular_velocity_matches_ship_kinematics() {
 enum VelocityDefinition {
     /// Computed by the rigid body motion from the change in translation and rotation
     FiniteDifference,
-    /// Set directly from the analytical velocities in the global coordinate system
+    /// Set directly from the analytical velocities in world axes
     AnalyticalGlobal,
     /// Analytical velocities in the body fixed coordinate system, e.g., (u, v, w) and (p, q, r)
-    /// from a ship simulator, converted to the global coordinate system as in the FMU
+    /// from a ship simulator
     AnalyticalBodyFixed,
 }
 
@@ -283,15 +320,15 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                         rotation_type, coordinate_system, velocity_definition, time
                     );
 
+                    let pose_at = |time: Float| {
+                        pose(motion.translation(time), motion.rotation(time), rotation_type)
+                    };
+
                     // Reference velocity from the positions of the control points
-                    model.set_translation_and_rotation(
-                        motion.translation(time - dt), motion.rotation(time - dt)
-                    );
+                    model.set_pose(pose_at(time - dt));
                     let ctrl_points_before = FramePoint::slice_as_raw(&model.world_geometry.ctrl_points).to_vec();
 
-                    model.set_translation_and_rotation(
-                        motion.translation(time + dt), motion.rotation(time + dt)
-                    );
+                    model.set_pose(pose_at(time + dt));
                     let ctrl_points_after = FramePoint::slice_as_raw(&model.world_geometry.ctrl_points).to_vec();
 
                     let reference_velocity: Vec<SpatialVector> = (0..nr_span_lines).map(|i| {
@@ -317,41 +354,49 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                     );
 
                     // Set the motion at the given time, with the velocity defined as in the case
-                    match velocity_definition {
+                    let applied_motion = match velocity_definition {
                         VelocityDefinition::FiniteDifference => {
-                            model.set_translation_and_rotation(
-                                motion.translation(time - dt), motion.rotation(time - dt)
+                            let tracker = KinematicsTracker::new(pose_at(time - dt), &[], false);
+
+                            let finite_difference = tracker.resolve(
+                                Some(&BodyVelocityInput::FiniteDifference),
+                                pose_at(time + dt),
+                                rotation_type,
+                                FrameVector::zero(),
+                                2.0 * dt
                             );
 
-                            model.set_translation_and_rotation_with_finite_difference_for_the_velocity(
-                                2.0 * dt, motion.translation(time + dt), motion.rotation(time + dt)
-                            );
+                            // Move back to the center of the interval, keeping the velocity in
+                            // world axes
+                            model.set_pose(pose_at(time));
 
-                            // Move back to the center of the interval, keeping the velocity
-                            model.set_translation_and_rotation(motion.translation(time), rotation);
+                            motion_with_velocity(
+                                &model, VelocityInput::World(finite_difference.body_velocity_world())
+                            )
                         },
                         VelocityDefinition::AnalyticalGlobal => {
-                            model.set_translation_and_rotation(motion.translation(time), rotation);
+                            model.set_pose(pose_at(time));
 
-                            model.rigid_body_motion.velocity_linear = velocity_linear;
-                            model.rigid_body_motion.velocity_angular = angular_velocity_global;
+                            motion_with_velocity(&model, VelocityInput::World(RigidBodyVelocity {
+                                linear: FrameVector::from_raw(velocity_linear),
+                                angular: FrameVector::from_raw(angular_velocity_global),
+                            }))
                         },
                         VelocityDefinition::AnalyticalBodyFixed => {
-                            model.set_translation_and_rotation(motion.translation(time), rotation);
+                            model.set_pose(pose_at(time));
 
-                            let velocity_linear_body = model.rigid_body_motion
-                                .vector_in_body_fixed_coordinate_system(velocity_linear);
+                            let velocity_linear_body = model.pose.inverse()
+                                .apply_vector(FrameVector::<World>::from_raw(velocity_linear));
 
-                            model.rigid_body_motion.velocity_linear = model.rigid_body_motion
-                                .vector_from_body_fixed_to_global_coordinate_system(velocity_linear_body);
-                            model.rigid_body_motion.velocity_angular = model.rigid_body_motion
-                                .vector_from_body_fixed_to_global_coordinate_system(angular_velocity_body);
+                            motion_with_velocity(&model, VelocityInput::Body(RigidBodyVelocity {
+                                linear: velocity_linear_body,
+                                angular: FrameVector::from_raw(angular_velocity_body),
+                            }))
                         },
-                    }
+                    };
 
                     // The motion velocity at the control points
-                    let ctrl_points = FramePoint::slice_as_raw(&model.world_geometry.ctrl_points).to_vec();
-                    let motion_velocity = model.rigid_body_motion.velocities_at_points(&ctrl_points);
+                    let motion_velocity = ctrl_points_motion_velocity(&model, &applied_motion);
 
                     for i in 0..nr_span_lines {
                         let error = (motion_velocity[i] - reference_velocity[i]).length();
@@ -364,8 +409,11 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                     }
 
                     // The results, with no wind, so that the felt velocity is due to the motion
-                    let felt_velocity = model.felt_ctrl_points_velocity(
-                        &vec![SpatialVector::default(); nr_span_lines]
+                    let felt_velocity = model.body_vectors_in_world_axes(
+                        &model.felt_ctrl_points_freestream_velocity(
+                            &vec![FrameVector::zero(); nr_span_lines],
+                            &applied_motion.body_velocity
+                        )
                     );
 
                     let solver_result = SolverResult {
@@ -379,7 +427,8 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                     let result = model.calculate_simulation_result(
                         &solver_result,
                         &vec![SpatialVector::default(); nr_span_lines],
-                        time
+                        time,
+                        &applied_motion,
                     );
 
                     let expected_angular_velocity = match coordinate_system {
@@ -404,8 +453,9 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
 
                         let expected_felt_velocity = match coordinate_system {
                             CoordinateSystem::Global => expected_felt_velocity_global,
-                            CoordinateSystem::Body => model.rigid_body_motion
-                                .vector_in_body_fixed_coordinate_system(expected_felt_velocity_global),
+                            CoordinateSystem::Body => model.pose.inverse()
+                                .apply_vector(FrameVector::<World>::from_raw(expected_felt_velocity_global))
+                                .raw(),
                         };
 
                         let error = (result.force_input.velocity[i] - expected_felt_velocity).length();
@@ -465,8 +515,6 @@ fn test_wing_angles() {
 #[test]
 /// The rotation type in the builder should be used for the rigid body motion of the model
 fn rotation_type_from_builder_is_used() {
-    use stormath::spatial_vector::transformations::RotationType;
-
     let mut builder = LineForceModelBuilder::new(5);
 
     builder.add_wing(WingBuilder {
@@ -484,7 +532,7 @@ fn rotation_type_from_builder_is_used() {
 
     let model = builder.build().unwrap();
 
-    assert_eq!(model.rigid_body_motion.rotation_type, RotationType::ZYX);
+    assert_eq!(model.rotation_type, RotationType::ZYX);
 
     let expected_top = SpatialVector::from([0.0, 0.0, 10.0])
         .rotate(builder.rotation, RotationType::ZYX);

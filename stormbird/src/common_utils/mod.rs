@@ -8,7 +8,7 @@
 pub mod frames;
 pub mod results;
 pub mod forces_and_moments;
-pub mod flow_derivatives;
+pub mod motion;
 
 /// Re-exports of commonly used structures, to simplify imports
 pub mod prelude {
@@ -16,5 +16,8 @@ pub mod prelude {
     pub use super::results::solver::SolverResult;
     pub use super::results::simulation::SimulationResult;
     pub use super::forces_and_moments::*;
-    pub use super::flow_derivatives::*;
+    pub use super::motion::{
+        AppliedMotion, BodyVelocityInput, MotionConsistencyResidual, MotionInput, PoseInput,
+        VelocityInput,
+    };
 }

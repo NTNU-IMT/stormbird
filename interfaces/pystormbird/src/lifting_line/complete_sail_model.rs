@@ -166,22 +166,29 @@ impl CompleteSailModel {
 
     /// The freestream velocity at all the points where it is needed by the simulation. That is,
     /// the apparent wind, including the effect of the ship velocity and inflow corrections.
+    ///
+    /// The `time_step` is the time step of the next `do_step`. It is only used when the motion of
+    /// the sails is set with finite difference velocities, to compute the velocity of the sails,
+    /// which is part of the apparent wind direction used for the inflow corrections.
     #[pyo3(signature=(
         *,
         wind_condition,
         ship_velocity,
-        time
+        time,
+        time_step
     ))]
     pub fn freestream_velocity(
         &self,
         wind_condition: WindCondition,
         ship_velocity: f64,
-        time: f64
+        time: f64,
+        time_step: f64
     ) -> Vec<[f64; 3]> {
         let freestream_velocity = self.data.freestream_velocity(
             &wind_condition.data,
             ship_velocity,
-            time
+            time,
+            time_step
         );
 
         freestream_velocity.iter().map(|v| v.0).collect()
@@ -364,18 +371,21 @@ impl CompleteSailModel {
         *,
         wind_condition,
         ship_velocity_vector,
-        time
+        time,
+        time_step
     ))]
     pub fn freestream_velocity_with_ship_velocity_vector(
         &self,
         wind_condition: WindCondition,
         ship_velocity_vector: [f64; 3],
-        time: f64
+        time: f64,
+        time_step: f64
     ) -> Vec<[f64; 3]> {
         let freestream_velocity = self.data.freestream_velocity_with_ship_velocity_vector(
             &wind_condition.data,
             SpatialVector::from(ship_velocity_vector),
-            time
+            time,
+            time_step
         );
 
         freestream_velocity.iter().map(|v| v.0).collect()

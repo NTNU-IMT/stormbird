@@ -9,7 +9,8 @@ use std::ops::Range;
 
 use stormath::{
     type_aliases::Float,
-    spatial_vector::SpatialVector
+    spatial_vector::SpatialVector,
+    frame::FrameVector,
 };
 use serde::{Serialize, Deserialize};
 use serde_json;
@@ -338,7 +339,8 @@ impl WindEnvironment {
 
             let chord_local_non_transformed = line_force_model.reference_chord_vectors[first_strip_index].raw();
 
-            let chord_local_transformed = line_force_model.rigid_body_motion.transform_vector(chord_local_non_transformed);
+            let chord_local_transformed = line_force_model.pose
+                .apply_vector(FrameVector::from_raw(chord_local_non_transformed)).raw();
 
             // Both vectors are projected onto the plane normal to the span, so that the velocity
             // along the span does not affect the direction, in the same way as for the angle of

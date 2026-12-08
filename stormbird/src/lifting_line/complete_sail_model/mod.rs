@@ -64,6 +64,9 @@ pub struct CompleteSailModel {
 }
 
 impl CompleteSailModel {
+    /// The time step used in the iterations of the steady-state simulations
+    const STEADY_STATE_TIME_STEP: Float = 1.0;
+
     /// Generate a model from an input json string
     pub fn new_from_string(setup_string: &str) -> Result<Self, Error> {
         let builder = CompleteSailModelBuilder::new_from_string(setup_string)?;
@@ -246,7 +249,8 @@ impl CompleteSailModel {
         let freestream_velocity = self.freestream_velocity_internal(
             wind_condition,
             ship_velocity_vector,
-            None
+            None,
+            Self::STEADY_STATE_TIME_STEP,
         );
 
         // Apply initial controller settings based on the wind conditions alone, which neglects the
@@ -284,7 +288,7 @@ impl CompleteSailModel {
 
             let result = self.lifting_line_simulation.do_step(
                 iteration as Float,
-                1.0,
+                Self::STEADY_STATE_TIME_STEP,
                 &freestream_velocity
             );
 
@@ -443,7 +447,8 @@ impl CompleteSailModel {
         let freestream_velocity = self.freestream_velocity_with_ship_velocity_vector(
             wind_condition,
             ship_velocity_vector,
-            current_time
+            current_time,
+            time_step,
         );
 
         self.lifting_line_simulation.do_step(
@@ -472,7 +477,8 @@ impl CompleteSailModel {
         let freestream_velocity = self.freestream_velocity(
             wind_condition,
             ship_velocity,
-            current_time
+            current_time,
+            time_step,
         );
 
         self.apply_controller_based_on_freestream(
@@ -484,17 +490,21 @@ impl CompleteSailModel {
     }
     
     /// Returns the apparent wind velocity at the freestream velocity points, from the given wind
-    /// condition and ship velocity
+    /// condition and ship velocity. See
+    /// [`freestream_velocity_with_ship_velocity_vector`](Self::freestream_velocity_with_ship_velocity_vector)
+    /// for the time step.
     pub fn freestream_velocity(
         &self,
         wind_condition: &WindCondition,
         ship_velocity: Float,
-        time: Float
+        time: Float,
+        time_step: Float,
     ) -> Vec<SpatialVector> {
         self.freestream_velocity_with_ship_velocity_vector(
             wind_condition,
             self.ship_velocity_vector(ship_velocity),
-            time
+            time,
+            time_step,
         )
     }
 
@@ -511,13 +521,20 @@ impl CompleteSailModel {
     /// sails in the lifting line simulation, but it is part of the apparent wind that the sails
     /// experience. This matters when the velocity of the ship is given as motion of the sails, e.g.,
     /// through a translation that varies in time, rather than as a ship velocity.
+    ///
+    /// The linear velocity of the sails is the velocity that the motion set on the lifting line
+    /// simulation will give in the next time step, see
+    /// [`Simulation::motion_preview`](crate::lifting_line::simulation::Simulation::motion_preview).
+    /// The `time_step` is the time step of the next step, which is needed for motion with finite
+    /// difference velocities.
     pub fn freestream_velocity_with_ship_velocity_vector(
         &self,
         wind_condition: &WindCondition,
         ship_velocity_vector: SpatialVector,
-        time: Float
+        time: Float,
+        time_step: Float,
     ) -> Vec<SpatialVector> {
-        self.freestream_velocity_internal(wind_condition, ship_velocity_vector, Some(time))
+        self.freestream_velocity_internal(wind_condition, ship_velocity_vector, Some(time), time_step)
     }
 
     /// Returns the freestream velocity, see
@@ -528,7 +545,8 @@ impl CompleteSailModel {
         &self,
         wind_condition: &WindCondition,
         ship_velocity_vector: SpatialVector,
-        time: Option<Float>
+        time: Option<Float>,
+        time_step: Float,
     ) -> Vec<SpatialVector> {
         let freestream_velocity_points = self.lifting_line_simulation
             .get_freestream_velocity_points();
@@ -558,8 +576,8 @@ impl CompleteSailModel {
         }
 
         // The apparent wind experienced by the sails also includes the linear motion of the sails
-        let sail_motion_velocity = self.lifting_line_simulation.line_force_model
-            .rigid_body_motion.velocity_linear;
+        let sail_motion_velocity = self.lifting_line_simulation.motion_preview(time_step)
+            .linear_velocity_world().raw();
 
         let linear_velocity_for_direction = linear_velocity - sail_motion_velocity;
 

@@ -10,7 +10,9 @@ done (2026-12-08): rotations and typed frames in stormath, see
 wing rotation axes, body geometry and world snapshot, see
 [Step 2 and 3 progress](#step-2-and-3-progress). The details of step 4 were settled with the user
 (2026-12-08), see [Step 4 decisions](#step-4-decisions), with refinements (items 13–17) settled
-at the start of step 4. Next is the implementation of step 4. New
+at the start of step 4. Step 4 in progress: commit 1 (motion input, tracker, felt velocity,
+results and all interfaces, behaviour-preserving) done, see [Step 4 progress](#step-4-progress);
+next are the two bug-fix commits. New
 open
 decisions found during the implementation are listed at the end, and should be settled before the
 affected steps are started.
@@ -890,8 +892,8 @@ that moving wings later only need the motion input and an update of the affected
 
 ### Interfaces, stormflow and docs
 
-- [ ] pystormbird: replace the motion setters with the motion input; results conversion helpers.
-- [ ] cstormbird (and `cstormbird.h`): same, replacing the seven motion functions.
+- [~] pystormbird: replace the motion setters with the motion input; results conversion helpers.
+- [x] cstormbird (and `cstormbird.h`): same, replacing the seven motion functions.
 - [ ] FMU: map inputs to the motion input. The motion velocity inputs are in the body frame by
   default, i.e., (u, v, w) and (p, q, r): the default of `motion_velocity_in_body_fixed_frame`
   changes from `false` to `true` (also in stormbird_setup), and the change of default is stated
@@ -1555,6 +1557,13 @@ where they move work between steps, they take precedence over the step list.
       in world axes, `R v_B`, which equals the old `velocity_linear` when `U_ref = 0`,
     - the FMU outputs `calculated_motion_velocity_*` keep their meaning: the finite-difference
       velocity relative to the reference frame, in world axes, from the same read-only method.
+18. **`time_step` argument on the complete sail model freestream functions** (settled during the
+    implementation). `CompleteSailModel::freestream_velocity` and
+    `freestream_velocity_with_ship_velocity_vector` (and the same functions in pystormbird and
+    cstormbird) take the time step of the next `do_step`, as the preview of a pending
+    `FiniteDifference` motion needs it for the velocity of the sails in the apparent wind direction.
+    It is only used for that, and is removed again in step 8, when the ship velocity moves to
+    `U_ref`.
 
 **Suggested commit order** (each commit compiles and passes the tests, including the reference
 harness and the interfaces): (1) motion input, tracker, felt-velocity function, results and all
@@ -1568,6 +1577,62 @@ and the interfaces are never broken.
 reference and the Python reference must still match, also with
 `dyn_static_first_step_and_steps_without_motion` and `dyn_ship_velocity_as_reference_frame`,
 which now go through the real `MotionInput` semantics instead of the old-API mapping.
+
+### Step 4 progress
+
+- [x] Commit 1, behaviour-preserving (2026-12-08):
+  - New `common_utils::motion` (`PoseInput`, `VelocityInput`, `BodyVelocityInput`, `MotionInput`,
+    `AppliedMotion`, `MotionConsistencyResidual`) and `lifting_line::kinematics`
+    (`KinematicsTracker`, replacing `flow_derivatives`). `RigidBodyMotion` is no longer used in
+    stormbird outside the tracker, which still calls the old
+    `angular_velocity_from_rotation_change` (replaced in bug fix 1). The flow acceleration still
+    uses the uniform backward difference with the current time step (replaced in bug fix 2; for
+    the non-uniform formula, `h1` is the time step stored with the newer history entry and `h2`
+    the current one).
+  - `LineForceModel`: `pose` and `rotation_type` fields, `set_pose`; the motion setters and
+    `update_global_data_representations` are removed (`update_body_geometry` also updates the
+    world snapshot). One felt-velocity function in body axes
+    (`felt_ctrl_points_freestream_velocity`, `felt_span_points_freestream_velocity`).
+  - `Simulation`: `set_motion` (pose applied at once, velocities pending until the next step),
+    `reference_frame_velocity`, `motion_preview`, `finite_difference_motion_preview(pose,
+    time_step)`, `advance_motion`, `continue_motion_from`; `initialize` is private. The builder has
+    `reference_frame_velocity` and `steady_mode`, and checks `U_ref` against the symmetry plane.
+    The `SimulationResult` has `motion: AppliedMotion` instead of `rigid_body_motion`.
+  - Interfaces: FMU (`update_motion` with the mapping of items 14–15, `advance_motion` in the
+    waiting iterations and zero-velocity returns, `continue_motion_from` on model switch),
+    cstormbird (`lifting_line_simulation_set_motion` with the `STORMBIRD_BODY_VELOCITY_*`
+    constants), pystormbird (`Simulation.set_motion`, `reference_frame_velocity` property), the
+    `time_step` arguments of item 18, `cpp_actuator_line` (`update_body_geometry`), and the three
+    pystormbird examples that used the old setters. The stormbird and Python reference adapters
+    use `set_motion`.
+  - New tests: `lifting_line/tests/motion_input.rs` (15 tests: persistence of the pose and `U_ref`,
+    freestream points at the pending pose, symmetry plane errors, `Static` with `U_ref` equals
+    `Given`, preview, `continue_motion_from`, steady mode, and the consistency residual: zero for
+    consistent motion, second-order convergence, injected errors), two tracker tests (wing angle
+    rate across ±π, steady mode), and cstormbird tests of the new function (null pointers, invalid
+    input, `U_ref` felt as a given velocity).
+  - Tests run (2026-12-08), all pass: stormbird `cargo test --release` (262 passed, including the
+    reference harness with all 26 cases), also with `--features parallel`,
+    `--features single_precision` and `--features padded_spatial_vectors`; stormath; the FMU (38,
+    including its reference harness, all 8 cases match); cstormbird; tabulated_motion;
+    cpp_actuator_line; stormflow; pystormbird and pystormflow build. No new clippy warnings. The
+    Python reference (`run_reference.py compare`, pystormbird built with maturin and installed in
+    a separate virtual environment) matches in all 22 cases, and the errors of
+    `Simulation.set_motion` were checked by hand.
+  - Change logs: stormbird, cstormbird, pystormbird and the FMU.
+- [ ] Commit 2: bug fix 1 (log map in the finite-difference angular velocity), regenerating
+  `bug1_rotation_close_to_half_turn` and the manifest.
+- [ ] Commit 3: bug fix 2 (non-uniform backward difference for the flow acceleration),
+  regenerating `bug2_added_mass_non_uniform_time_steps` and the manifest.
+
+Notes for the later steps:
+
+- **Book (step 12):** `move_line_models.md` still shows the removed setters
+  (`set_translation_and_rotation_with_finite_difference_for_the_velocity`, `set_translation_only`,
+  `set_rotation_only`, `set_velocity_linear`/`_angular` with `in_body_fixed_frame`) and describes
+  `RigidBodyMotion` as part of the line force model.
+- **Step 8:** remove the `time_step` argument of item 18, and the `ShipVelocityInFreestream`
+  mapping in the stormbird adapter.
 
 ### Step 9 end state
 
