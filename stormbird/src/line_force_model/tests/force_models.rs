@@ -98,7 +98,7 @@ fn lift_induced_drag_correction() {
     let forces_with = with_correction.sectional_forces(&input);
 
     for i in 0..without_correction.nr_span_lines() {
-        let area = without_correction.chord_lengths[i] * without_correction.span_lines_local[i].length();
+        let area = without_correction.chord_lengths[i] * without_correction.reference_span_lines[i].length();
         let force_factor = 0.5 * DENSITY * area * velocity.length_squared();
 
         let lift_force = forces_without.circulatory[i] + forces_without.viscous_lift[i];
@@ -136,7 +136,7 @@ fn added_mass_force() {
         let forces = line_force_model.sectional_forces(&input);
 
         for i in 0..line_force_model.nr_span_lines() {
-            let span_length = line_force_model.span_lines_local[i].length();
+            let span_length = line_force_model.reference_span_lines[i].length();
             let reference_mass = DENSITY * PI * CHORD_LENGTH.powi(2) / 4.0 * span_length;
 
             assert_vectors_equal(forces.added_mass[i], reference_mass * effective_acceleration);

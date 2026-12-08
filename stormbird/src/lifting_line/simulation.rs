@@ -7,6 +7,7 @@
 //! To support different use cases, both quasi-steady and true dynamic simulations are supported.
 //! However, the interface is designed to be as unified as possible.
 
+use stormath::frame::FramePoint;
 use stormath::type_aliases::Float;
 
 use crate::lifting_line::prelude::*;
@@ -58,7 +59,7 @@ impl Simulation {
 
         let mut points = Vec::with_capacity(total_nr_points);
 
-        points.extend(self.line_force_model.ctrl_points_global.clone());
+        points.extend(FramePoint::slice_as_raw(&self.line_force_model.world_geometry.ctrl_points).to_vec());
 
         if let WakeData::Dynamic(wake) = &self.wake_data {
             for i in 0..wake.points.len() {
@@ -148,7 +149,7 @@ impl Simulation {
 
                 // Use the updated wake model to update the frozen wake
                 self.frozen_wake.update_from_full_wake(
-                    &self.line_force_model.ctrl_points_global,
+                    FramePoint::slice_as_raw(&self.line_force_model.world_geometry.ctrl_points),
                     wake
                 );
             },
@@ -160,7 +161,7 @@ impl Simulation {
                 );
 
                 self.frozen_wake.update_from_quasi_steady_wake(
-                    &self.line_force_model.ctrl_points_global,
+                    FramePoint::slice_as_raw(&self.line_force_model.world_geometry.ctrl_points),
                     wake
                 );
             }

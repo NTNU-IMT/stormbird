@@ -10,6 +10,7 @@ pub mod builder;
 /// Settings for the complete sail model
 pub mod settings;
 
+use stormath::frame::FramePoint;
 use crate::lifting_line::simulation::Simulation as LiftingLineSimulation;
 use crate::common_utils::forces_and_moments::IntegratedValues;
 
@@ -582,7 +583,7 @@ impl CompleteSailModel {
         self.wind_environment.apply_inflow_corrections(
             apparent_wind_direction,
             &mut freestream_velocity,
-            &self.lifting_line_simulation.line_force_model.ctrl_points_global,
+            FramePoint::slice_as_raw(&self.lifting_line_simulation.line_force_model.world_geometry.ctrl_points),
             &self.lifting_line_simulation.line_force_model.wing_indices
         );
 

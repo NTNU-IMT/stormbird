@@ -58,7 +58,7 @@ impl LineForceModel {
             }
 
             for index in wing_indices.clone() {
-                let area = self.chord_lengths[index] * self.span_lines_local[index].length();
+                let area = self.chord_lengths[index] * self.body_geometry.span_lines[index].length();
 
                 let force_factor = 0.5 * area * self.density * velocity[index].length_squared();
 

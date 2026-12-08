@@ -333,9 +333,10 @@ impl WindEnvironment {
 
             let first_strip_index = line_force_model.wing_indices[wing_index].start;
 
-            let rotation_axis = line_force_model.span_lines_global[first_strip_index].relative_vector().normalize();
+            let rotation_axis = line_force_model.world_geometry.span_lines[first_strip_index]
+                .direction().raw();
 
-            let chord_local_non_transformed = line_force_model.chord_vectors_local_not_rotated[first_strip_index];
+            let chord_local_non_transformed = line_force_model.reference_chord_vectors[first_strip_index].raw();
 
             let chord_local_transformed = line_force_model.rigid_body_motion.transform_vector(chord_local_non_transformed);
 

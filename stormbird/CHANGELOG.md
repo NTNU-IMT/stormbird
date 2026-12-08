@@ -3,8 +3,21 @@
 This file contains an overview of the changes made to the Stormbird Rust library. The other crates and packages in the repository have their own change logs.
 
 ## 0.15.0 - unreleased
+### Breaking changes
+- The geometry of the `LineForceModel` is split into three levels, with the frame given by the type (see the new frames below):
+  - `reference_span_lines` and `reference_chord_vectors`: the geometry from the builder, in the body frame, before the local wing angles are applied. Replace `span_lines_local` and `chord_vectors_local_not_rotated`.
+  - `body_geometry`: the reference geometry with the local wing angles applied, as a `LineGeometry<Body>`, with the span lines, chord vectors, control points, span points and chord vectors at the span points. Replaces `chord_vectors_local`.
+  - `world_geometry`: the body geometry transformed with the pose of the body, as a `LineGeometry<World>`. Replaces `span_lines_global`, `chord_vectors_global`, `chord_vectors_global_at_span_points`, `span_points_global` and `ctrl_points_global`.
+
+  The body geometry is updated by the new `update_body_geometry` when the local wing angles change, and the world geometry by the new `update_world_geometry` when the motion changes. `update_global_data_representations` updates both, and is still needed after changing `local_wing_angles` or `rigid_body_motion` directly. The results are unchanged, apart from round-off, as the world geometry is now computed with a quaternion instead of the Euler angles directly.
+- `SpanLine` is generic over the frame, `SpanLine<F>`, with typed points (`FramePoint<F>`), and `relative_vector`, `direction`, `ctrl_point`, `distance` and `line_coordinates` use the typed values. Use `.raw()` to get a `SpatialVector`. The functions that build wakes or project forces from span lines take `SpanLine<World>`: `HorseshoeVortex::new`, `HorseshoeVortex::vortices_for_single_wing_from_span_lines_and_wake_vectors`, the `FrozenWake::new_for_single_wing_*` functions, `projection_value_at_point` in the actuator line projection, and `SpanflowDamper::get_sectional_force`.
+- `SingleWing` has the fields `span_lines` and `chord_vectors` (typed, in the body frame) instead of `span_lines_local` and `chord_vectors_local`, and a new `rotation_axis`.
+- `LineForceModel::wing_rotation_axis` and `wing_rotation_data` return the stored `WingRotationAxis` of the wing, with a direction of unit length, instead of the unnormalized vector of the first span line. `wing_rotation_axis_from_global_index` and `wing_rotation_data_from_global_index` are removed.
+
 ### Features
 - New `common_utils::frames` module with the coordinate frames of the library: `Body` (fixed to the ship), `World` (never rotates), and the `Pose` alias for the transform from the body to the world frame, using the typed frames in stormath. Exported in the `common_utils` prelude.
+- Each wing has a stored rotation axis for the local wing angle, `WingRotationAxis` with a `point` and a `direction` in the body frame, which can be set with the new optional `rotation_axis` field in the `WingBuilder`. The default is the axis through the start point of the first span line, along its direction, which gives the same results as before. The direction is normalized when the model is built, and a direction of zero length or with non-finite values gives an error. At the moment, the wing angle only rotates the chord vectors around the direction of the axis, as before.
+- `LineForceModel::pose` returns the current pose of the body from the rigid body motion.
 
 ### Other changes
 - New test of the added-mass force in a steady turn, compared with the analytical result.

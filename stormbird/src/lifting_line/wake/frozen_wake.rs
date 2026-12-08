@@ -6,6 +6,7 @@ use std::ops::Range;
 
 use stormath::spatial_vector::SpatialVector;
 use crate::line_force_model::span_line::SpanLine;
+use crate::common_utils::frames::World;
 use crate::lifting_line::singularity_elements::horseshoe_vortex::HorseshoeVortex;
 use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
 use crate::lifting_line::wake::quasi_steady_wake::QuasiSteadyWake;
@@ -156,7 +157,7 @@ impl FrozenWake {
     /// Function to create a steady frozen wake from a set of span lines and velocity vectors for
     /// each end points of the span lines. All span lines are assumed to belong to the same wing.
     pub fn new_for_single_wing_from_span_lines_and_velocities(
-        span_lines: &[SpanLine],
+        span_lines: &[SpanLine<World>],
         chord_lengths: &[Float],
         velocities: &[SpatialVector],
         wake_length: Float,
@@ -170,7 +171,7 @@ impl FrozenWake {
         let mut frozen_wake = Self::initialize(vec![0..nr_span_lines]);
 
         let ctrl_points: Vec<SpatialVector> = span_lines.iter().map(
-            |span_line| span_line.ctrl_point()
+            |span_line| span_line.ctrl_point().raw()
         ).collect();
 
         let wake_vectors: Vec<SpatialVector> = velocities.iter().map(|v| {
@@ -210,7 +211,7 @@ impl FrozenWake {
     /// Function to create a steady frozen wake from a set of span lines, a wake direction and a
     /// wake length.
     pub fn new_for_single_wing_from_span_lines_and_direction(
-        span_lines: &[SpanLine],
+        span_lines: &[SpanLine<World>],
         chord_lengths: &[Float],
         wake_vector: SpatialVector,
         viscous_core_length: Float,

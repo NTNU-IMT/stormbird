@@ -59,7 +59,7 @@ impl LineForceModel {
 
     #[getter]
     pub fn ctrl_points(&self) -> Vec<[f64; 3]> {
-        self.data.ctrl_points_global.iter().map(|v| v.0).collect()
+        self.data.world_geometry.ctrl_points.iter().map(|v| v.raw().0).collect()
     }
     
     #[getter]

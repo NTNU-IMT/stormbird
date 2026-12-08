@@ -86,7 +86,7 @@ impl Linearized {
         for (i, velocity) in ctrl_points_velocity.iter().enumerate().take(nr_unknowns) {
             let u_norm = velocity.normalize();
 
-            let span_dir = line_force_model.span_lines_global[i].relative_vector().normalize();
+            let span_dir = line_force_model.world_geometry.span_lines[i].direction().raw();
 
             velocity_dir.push(u_norm);
             normal_dir.push(

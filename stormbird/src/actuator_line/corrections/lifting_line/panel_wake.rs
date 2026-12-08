@@ -216,7 +216,7 @@ fn induced_velocities_at_ctrl_points(
     let nr_rows = wake.indices.nr_panels_per_line_element;
 
     let induced_velocity = |ctrl_point_index: usize| -> SpatialVector {
-        let ctrl_point = line_force_model.span_lines_global[ctrl_point_index].ctrl_point();
+        let ctrl_point = line_force_model.world_geometry.span_lines[ctrl_point_index].ctrl_point().raw();
         let columns = &columns[ctrl_point_index];
 
         let mut u_i = SpatialVector::default();

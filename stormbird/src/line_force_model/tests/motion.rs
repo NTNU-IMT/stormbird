@@ -2,6 +2,7 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
+use stormath::frame::FramePoint;
 use super::*;
 
 use stormath::type_aliases::Float;
@@ -46,14 +47,14 @@ fn test_rigid_body_motion() {
 
     let acceptable_error = 0.01; // The difference in the calculated velocity magnitudes should be less than this value.
 
-    let mut previous_ctrl_points = line_force_model.ctrl_points_global.clone();
+    let mut previous_ctrl_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.ctrl_points).to_vec();
 
     while time < end_time {
         line_force_model.set_translation_and_rotation_with_finite_difference_for_the_velocity(
             time_step, translation_func(time), rotation_func(time)
         );
 
-        let ctrl_points = line_force_model.ctrl_points_global.clone();
+        let ctrl_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.ctrl_points).to_vec();
 
         let ctrl_points_velocity_fd: Vec<SpatialVector> = ctrl_points.iter()
             .zip(previous_ctrl_points.iter())
@@ -286,12 +287,12 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                     model.set_translation_and_rotation(
                         motion.translation(time - dt), motion.rotation(time - dt)
                     );
-                    let ctrl_points_before = model.ctrl_points_global.clone();
+                    let ctrl_points_before = FramePoint::slice_as_raw(&model.world_geometry.ctrl_points).to_vec();
 
                     model.set_translation_and_rotation(
                         motion.translation(time + dt), motion.rotation(time + dt)
                     );
-                    let ctrl_points_after = model.ctrl_points_global.clone();
+                    let ctrl_points_after = FramePoint::slice_as_raw(&model.world_geometry.ctrl_points).to_vec();
 
                     let reference_velocity: Vec<SpatialVector> = (0..nr_span_lines).map(|i| {
                         (ctrl_points_after[i] - ctrl_points_before[i]) / (2.0 * dt)
@@ -349,7 +350,7 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                     }
 
                     // The motion velocity at the control points
-                    let ctrl_points = model.ctrl_points_global.clone();
+                    let ctrl_points = FramePoint::slice_as_raw(&model.world_geometry.ctrl_points).to_vec();
                     let motion_velocity = model.rigid_body_motion.velocities_at_points(&ctrl_points);
 
                     for i in 0..nr_span_lines {
@@ -435,26 +436,26 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
 fn test_wing_angles() {
     let mut line_force_model = get_example_model();
 
-    let chord_vector = line_force_model.chord_vectors_local_not_rotated[0];
+    let chord_vector = line_force_model.reference_chord_vectors[0];
 
     let rotation_angle = Float::to_radians(45.0);
 
-    let rotated_chord_vector = chord_vector.rotate_around_axis(
+    let rotated_chord_vector = chord_vector.raw().rotate_around_axis(
         rotation_angle, 
         SpatialVector::from([0.0, 0.0, 1.0])
     );
 
-    let original_span_points = line_force_model.span_points_global.clone();
+    let original_span_points = line_force_model.world_geometry.span_points.clone();
 
     let wing_angles = vec![rotation_angle, rotation_angle];
 
     line_force_model.set_local_wing_angles(&wing_angles);
 
-    let chord_vectors = &line_force_model.chord_vectors_global;
-    let span_points = &line_force_model.span_points_global.clone();
+    let chord_vectors = &line_force_model.world_geometry.chord_vectors;
+    let span_points = &line_force_model.world_geometry.span_points.clone();
 
     for &chord_vector in chord_vectors {
-        assert_eq!(chord_vector, rotated_chord_vector);
+        assert_eq!(chord_vector.raw(), rotated_chord_vector);
     }
 
     for (span_point, original_span_point) in span_points.iter().zip(&original_span_points) {
@@ -490,5 +491,5 @@ fn rotation_type_from_builder_is_used() {
 
     let last_index = model.nr_span_lines() - 1;
 
-    assert!((model.span_lines_global[last_index].end_point - expected_top).length() < 1e-9);
+    assert!((model.world_geometry.span_lines[last_index].end_point.raw() - expected_top).length() < tolerance(1e-9, 1e-5));
 }

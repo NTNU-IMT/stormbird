@@ -98,12 +98,12 @@ impl StraightPanelWake {
             false
         ).iter().map(|velocity| velocity.normalize()).collect();
 
-        let span_points = &line_force_model.span_points_global;
+        let span_points = &line_force_model.world_geometry.span_points;
 
         for wake in [&mut self.wakes.viscous, &mut self.wakes.reference] {
             for (i_stream, relative_distance) in relative_distances.iter().enumerate() {
                 for i_span in 0..indices.nr_points_along_span {
-                    wake.points[indices.point_index(i_stream, i_span)] = span_points[i_span] +
+                    wake.points[indices.point_index(i_stream, i_span)] = span_points[i_span].raw() +
                         directions[i_span] * (relative_distance * wake_length);
                 }
             }

@@ -4,6 +4,7 @@
 
 //! Builder for the dynamic wake.
 
+use stormath::frame::FramePoint;
 use serde::{Deserialize, Serialize};
 
 use stormath::{
@@ -155,7 +156,7 @@ impl DynamicWakeBuilder {
     ) -> Result<DynamicWake, Error> {
         self.settings_is_valid()?;
 
-        let span_points = &line_force_model.span_points_global;
+        let span_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.span_points);
 
         let indices = self.get_wake_indices(line_force_model);
 
@@ -235,7 +236,7 @@ impl DynamicWakeBuilder {
     ) -> Vec<Float> {
         let mut out = vec![0.0; wake_indices.nr_panels()];
 
-        let span_lines = &line_force_model.span_lines_global;
+        let span_lines = &line_force_model.world_geometry.span_lines;
 
         let span_line_lengths: Vec<Float> = span_lines.iter()
             .map(|line| line.length())
@@ -294,7 +295,7 @@ impl DynamicWakeBuilder {
         &self,
         line_force_model: &LineForceModel,
     ) -> WakeIndices {
-        let span_points = &line_force_model.span_points_global;
+        let span_points = &line_force_model.world_geometry.span_points;
 
         let nr_panels_along_span = line_force_model.nr_span_lines();
         let nr_points_along_span = span_points.len();

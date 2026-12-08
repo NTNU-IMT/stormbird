@@ -6,7 +6,9 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 points and clarified (2026-12-08). Step 0 done (2026-12-08): reference data and tests from the
 current code, tagged `motion-rework-reference`, see [Step 0 progress](#step-0-progress). Step 1
 done (2026-12-08): rotations and typed frames in stormath, see
-[Step 1 progress](#step-1-progress). Next is step 2. New open
+[Step 1 progress](#step-1-progress). Steps 2 and 3 done (2026-12-08): frames in stormbird, stored
+wing rotation axes, body geometry and world snapshot, see
+[Step 2 and 3 progress](#step-2-and-3-progress). Next is step 4. New open
 decisions found during the implementation are listed at the end, and should be settled before the
 affected steps are started.
 
@@ -836,7 +838,7 @@ that moving wings later only need the motion input and an update of the affected
 ### stormbird
 
 - `common_utils`
-  - [ ] New frames module: the `Body` and `World` marker types and the `Pose` alias, using the
+  - [x] New frames module: the `Body` and `World` marker types and the `Pose` alias, using the
     stormath `frame` module.
   - [ ] `forces_and_moments.rs`: remove `CoordinateSystem`, moments always about the body origin.
   - [ ] `flow_derivatives.rs`: replaced by the kinematics tracker, which stores the history of the
@@ -844,12 +846,15 @@ that moving wings later only need the motion input and an update of the affected
   - [ ] `results/simulation.rs`: body-frame results, `to_world()`, simplified
     `felt_velocity_minus_rotational_motion` helpers (used by the controller measurements).
 - `line_force_model`
-  - [ ] `mod.rs`, `data_update.rs`, `data_access.rs`: body geometry (reference geometry rotated by
+  - [~] `mod.rs`, `data_update.rs`, `data_access.rs`: body geometry (reference geometry rotated by
     the wing angles around the stored axes) replaces `*_local`/`*_global`; the world snapshot is
     built by one function; remove the motion setters and `update_global_data_representations`.
-  - [ ] `mod.rs`, `data_access.rs`: stored rotation axis per wing; `wing_rotation_axis` and
+    (Step 3: body geometry and world snapshot done. The motion setters and
+    `update_global_data_representations` are removed in step 4, and the span lines are rotated by
+    the wing angle in step 7.)
+  - [x] `mod.rs`, `data_access.rs`: stored rotation axis per wing; `wing_rotation_axis` and
     `wing_rotation_data` return the stored value.
-  - [ ] `builder/single_wing.rs`: optional rotation axis (point and direction) with the default from
+  - [x] `builder/single_wing.rs`: optional rotation axis (point and direction) with the default from
     the first span line, and validation.
   - [ ] `builder/mod.rs`: remove `output_coordinate_system`; the initial pose (translation,
     rotation and `rotation_type`) stays in the builder, and is the pose used until motion is set.
@@ -925,7 +930,7 @@ that moving wings later only need the motion input and an update of the affected
   direction of the corrections and the ship velocity along `thrust_direction`, instead of
   `zero_direction_vector`; add the new reference direction and axis to the corrections setup.
 - [ ] stormbird_setup: remove `output_coordinate_system`, add the optional wing rotation axis to
-  the wing builder, update FMU setup, and update the result classes to the new `SimulationResult`
+  the wing builder (done in step 3, decided with the user as it is small), update FMU setup, and update the result classes to the new `SimulationResult`
   format (pose as quaternion and Euler angles, body velocities, reference frame velocity,
   consistency residual, no coordinate system), with the `to_world()` helper.
 - [ ] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose.
@@ -1140,8 +1145,8 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
 1. [x] stormath: quaternion, `frame` module (`FrameVector`, `FramePoint`, `RigidTransform`,
    `RigidBodyVelocity`), log-map angular velocity, non-uniform finite difference (the old types
    kept until step 9).
-2. [ ] stormbird frames module: `Body`, `World` and the `Pose` alias.
-3. [ ] Line force model: stored wing rotation axes with builder support (default identical to
+2. [x] stormbird frames module: `Body`, `World` and the `Pose` alias.
+3. [x] Line force model: stored wing rotation axes with builder support (default identical to
    today, checked against the reference), body geometry, world snapshot.
 4. [ ] Motion input (including the reference frame velocity and the motion consistency
    residual), kinematics tracker, single felt-velocity function. Bug fixes 1 and 2.
@@ -1315,7 +1320,7 @@ Settled with the user before step 1 (2026-12-08):
 
 ### Step 1 progress
 
-Done (2026-12-08), not yet committed:
+Done (2026-12-08), committed in `a196b78`:
 
 - stormath `rotation` module: `Quaternion` (`quaternion.rs`: components with validation, exp/log
   maps, composition, inverse, `rotate_vector`, `same_rotation`, `body_angular_velocity`, serde),
@@ -1342,6 +1347,79 @@ Notes for step 2 and later:
   velocity of the plan. The world-axes angular velocity is `pose.apply_vector(ω_B)`.
 - `RigidBodyVelocity::rotated` only rotates the components; the `ω × r` terms of a velocity
   relative to a moving frame are the caller's responsibility, as documented.
+
+### Step 2 and 3 progress
+
+Done (2026-12-08). Decided with the user before the start:
+
+- **Scope against step 4.** `RigidBodyMotion` and all motion setters stay until step 4. The world
+  snapshot is built in one function from a `Pose` that `LineForceModel::pose` makes from the Euler
+  angles in `rigid_body_motion`, and `update_global_data_representations` is kept (it updates the
+  body geometry and the snapshot), so the interfaces that call it are unchanged until step 4. The
+  felt velocities still use `rigid_body_motion.velocity_at_point` on the world points.
+- **The snapshot lives on `LineForceModel`** for now, as the pose does; it may move to the
+  simulation or the tracker in step 4 or 5.
+- **Typing at level 2 from step 3** (option a): the geometry fields are typed, and `SpanLine<F>` is
+  generic over the frame. The `CoordinateSystem` match blocks, which stay until step 6, dispatch
+  to small generic per-frame functions.
+- **`rotation_axis: Option<WingRotationAxis>`** in the `WingBuilder`, one serde struct for the
+  input and the stored value (both fields required, `deny_unknown_fields`), normalized at build,
+  and validated (finite, non-zero direction).
+- **stormbird_setup** got the `rotation_axis` field in this step (moved from step 11).
+
+What was done:
+
+- `common_utils/frames.rs`: `Body`, `World`, `Pose`, exported in the `common_utils` prelude.
+- `line_force_model/geometry.rs`: `LineGeometry<F>` (span lines, chord vectors, control points,
+  span points, chord vectors at the span points), built only by `LineGeometry::new`, and
+  `transformed(&pose)` for the snapshot (the rotation matrix is computed once). One generic struct
+  is used for both levels, so the fields are `body_geometry: LineGeometry<Body>` and
+  `world_geometry: LineGeometry<World>`, instead of separate `BodyGeometry`/`WorldGeometry` types.
+  `WingRotationAxis` is in the same file. `span_point_values_from_ctrl_point_values` is a free
+  function there, and the `LineForceModel` method delegates to it.
+- `LineForceModel`: `reference_span_lines`, `reference_chord_vectors`, `wing_rotation_axes`,
+  `body_geometry`, `world_geometry` replace the `*_local`/`*_global` fields.
+  `update_body_geometry` (after wing angle changes, also updates the snapshot) and
+  `update_world_geometry` (after pose changes). Until step 7, the body span lines are the
+  reference span lines, and the wing angle only rotates the chords around the stored direction
+  (still with `rotate_around_axis`, replaced in step 9).
+- Temporary per-frame functions until `CoordinateSystem` is removed in step 6:
+  `angles_of_attack_in_frame`, `sectional_added_mass_force_in_frame`, `span_line_relative_vectors`
+  (`force_calculations.rs`) and `remove_span_velocity_in_frame` (`mod.rs`).
+- Typing boundary: the wakes, the horseshoe vortices, the frozen wake helpers for single wings,
+  the actuator line projection and the span flow damper take `SpanLine<World>`; the numerical
+  kernels keep `SpatialVector` and use `.raw()`/`slice_as_raw` at the call.
+- `wind/environment.rs` (controller apparent wind direction) only uses the new field names, with
+  the same math (first world span line as the axis, reference chord transformed with the rigid
+  body motion). The change to the stored axis in the body frame is done in step 8.
+- New tests in `line_force_model/tests/geometry.rs`: default axis equals the first span line;
+  default axis gives the same body geometry as before for straight, raked and kinked wings in
+  one model; an explicit axis equal to the default (not normalized) gives the same geometry and
+  dynamic simulation results (to round-off, as the normalization path differs); the world
+  snapshot equals the body geometry transformed with `SpatialVector::rotate` (independent
+  reference); a pose change only changes the snapshot; the chords rotate with the right-hand rule
+  around the stored direction (and the opposite way for the opposite direction); invalid axes give
+  errors; JSON input of the axis. Plus a test of the `Pose` alias in `frames.rs`.
+- Tests run (2026-12-08), all pass: stormbird `cargo test --release` (246 passed, including the
+  reference harness), also with `--features parallel`, `--features single_precision` and
+  `--features padded_spatial_vectors`; the FMU (38, including its reference harness); cstormbird;
+  tabulated_motion; cpp_actuator_line; stormflow; pystormbird and pystormflow build. No new clippy
+  warnings. The stormbird_setup field was checked by hand (serialization, default left out of
+  the JSON, zero direction rejected).
+- Change logs: stormbird (breaking changes and features) and stormbird_setup (feature).
+
+Notes for the later steps:
+
+- **Step 4:** `LineForceModel::pose` builds the pose from `rigid_body_motion`; when the motion input
+  replaces it, the snapshot should be built from the pose of the motion input in the same single
+  function (`update_world_geometry`/`LineGeometry::transformed`).
+- **Step 6:** remove the temporary per-frame functions listed above together with
+  `CoordinateSystem`.
+- **Step 7:** `update_body_geometry` is the one place where the wing angle is applied; rotate the
+  span lines and chords around the stored axis (point and direction) there.
+- **Book (step 12):** `move_line_models.md` still describes `chord_vectors_local`/`_global` and
+  the axis of the first span line, and `building_line_model.md` needs the `rotation_axis` field of
+  the wing builder.
 
 ### Step 9 end state
 

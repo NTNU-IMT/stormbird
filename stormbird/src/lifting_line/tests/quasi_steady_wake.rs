@@ -4,6 +4,7 @@
 
 //! Tests for the induced velocities and export of the quasi-steady wake
 
+use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation::Simulation;
 use crate::lifting_line::simulation_builder::{
@@ -53,7 +54,7 @@ fn quasi_steady_induced_velocities_match_the_solver() {
         let mut sim = quasi_steady_simulation(symmetry_condition);
 
         // No induced velocities before the first time step
-        let ctrl_points = sim.line_force_model.ctrl_points_global.clone();
+        let ctrl_points = FramePoint::slice_as_raw(&sim.line_force_model.world_geometry.ctrl_points).to_vec();
 
         for velocity in sim.induced_velocities(&ctrl_points) {
             assert_eq!(velocity.length(), 0.0);

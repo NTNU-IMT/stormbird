@@ -9,12 +9,13 @@
 use super::*;
 
 impl LineForceModel {
-    /// Updates the global data from the current rigid body transformation and local wing angles.
+    /// Updates both the body geometry and the world snapshot, from the current local wing angles
+    /// and the current pose.
+    ///
+    /// Only needed when the local wing angles or the rigid body motion are changed directly
+    /// through the public fields. The `set` methods update the geometry themselves.
     pub fn update_global_data_representations(&mut self) {
-        self.update_chord_vectors();
-        self.update_global_span_lines();
-        self.update_global_span_points();
-        self.update_ctrl_points();
+        self.update_body_geometry();
     }
 
     /// Updates all values that are calculated from the input geometry. Called after the model is
@@ -24,87 +25,58 @@ impl LineForceModel {
         self.update_ctrl_point_spanwise_distance();
     }
 
-    /// Updates the span lines in the global coordinate system, based on the rigid body motion
-    pub fn update_global_span_lines(&mut self) {
-        if self.span_lines_global.len() != self.span_lines_local.len() {
-            self.span_lines_global = self.span_lines_local.clone();
-        }
-
-        for i in 0..self.span_lines_local.len() {
-            self.span_lines_global[i].start_point = self.rigid_body_motion.transform_point(
-                self.span_lines_local[i].start_point
-            );
-
-            self.span_lines_global[i].end_point = self.rigid_body_motion.transform_point(
-                self.span_lines_local[i].end_point
-            );
-        }
+    /// The current pose of the body, i.e., the transform from the body frame to the world frame,
+    /// from the translation and rotation of the rigid body motion.
+    pub fn pose(&self) -> Pose {
+        Pose::from_euler_angles(
+            FrameVector::from_raw(self.rigid_body_motion.translation),
+            self.rigid_body_motion.rotation,
+            self.rigid_body_motion.rotation_type,
+        )
     }
 
-    /// Updates the span points in the global coordinate system, based on the global span lines
-    pub fn update_global_span_points(&mut self) {
-        let mut span_points: Vec<SpatialVector> = Vec::new();
+    /// Updates the body geometry from the reference geometry and the local wing angles, and then
+    /// the world snapshot, which depends on the body geometry.
+    ///
+    /// The local wing angle of each wing rotates the chord vectors of the wing around the
+    /// direction of the [rotation axis](WingRotationAxis) of the wing. The span lines are not
+    /// rotated at the moment.
+    pub fn update_body_geometry(&mut self) {
+        let chord_vectors = (0..self.reference_chord_vectors.len()).map(|index| {
+            let wing_index = self.wing_index_from_global(index);
+            let (angle, axis) = self.wing_rotation_data(wing_index);
 
-        for wing_index in 0..self.wing_indices.len() {
-            for i in self.wing_indices[wing_index].clone() {
-                span_points.push(self.span_lines_global[i].start_point);
-            }
+            FrameVector::from_raw(
+                self.reference_chord_vectors[index].raw().rotate_around_axis(
+                    angle, axis.direction.raw()
+                )
+            )
+        }).collect();
 
-            let last_index = self.wing_indices[wing_index].clone().last().unwrap();
-
-            span_points.push(self.span_lines_global[last_index].end_point);
-        }
-
-        self.span_points_global = span_points;
-    }
-
-    /// Updates the local and global chord vectors, based on the local wing angles and the rigid body
-    /// motion
-    pub fn update_chord_vectors(&mut self) {
-        if self.chord_vectors_local.len() != self.chord_vectors_local_not_rotated.len() {
-            self.chord_vectors_local = self.chord_vectors_local_not_rotated.clone();
-        }
-
-        if self.chord_vectors_global.len() != self.chord_vectors_local.len() {
-            self.chord_vectors_global = self.chord_vectors_local.clone();
-        }
-
-        for i in 0..self.chord_vectors_local_not_rotated.len() {
-            let (angle, axis) = self.wing_rotation_data_from_global_index(i);
-
-            self.chord_vectors_local[i] = self.chord_vectors_local_not_rotated[i]
-                .rotate_around_axis(angle, axis);
-
-            self.chord_vectors_global[i] = self.rigid_body_motion.transform_vector(
-                self.chord_vectors_local[i]
-            );
-        }
-
-        self.chord_vectors_global_at_span_points = self.span_point_values_from_ctrl_point_values(
-            &self.chord_vectors_global, false
+        self.body_geometry = LineGeometry::new(
+            self.reference_span_lines.clone(),
+            chord_vectors,
+            &self.wing_indices,
         );
+
+        self.update_world_geometry();
     }
 
-    /// Updates the control points in the global coordinate system, based on the global span lines
-    pub fn update_ctrl_points(&mut self) {
-        if self.ctrl_points_global.len() != self.span_lines_global.len() {
-            self.ctrl_points_global = vec![SpatialVector::from([0.0, 0.0, 0.0]); self.span_lines_global.len()];
-        }
-
-        for i in 0..self.span_lines_global.len() {
-            self.ctrl_points_global[i] = self.span_lines_global[i].ctrl_point();
-        }
+    /// Updates the world snapshot, i.e., the body geometry transformed with the current
+    /// [pose](LineForceModel::pose).
+    pub fn update_world_geometry(&mut self) {
+        self.world_geometry = self.body_geometry.transformed(&self.pose(), &self.wing_indices);
     }
 
     /// Updates the distance along the span from the center of each wing to each control point, both
     /// in dimensional and non-dimensional form
     pub fn update_ctrl_point_spanwise_distance(&mut self) {
-        self.ctrl_point_spanwise_distance = Vec::with_capacity(self.span_lines_local.len());
-        self.ctrl_point_spanwise_distance_non_dimensional = Vec::with_capacity(self.span_lines_local.len());
+        self.ctrl_point_spanwise_distance = Vec::with_capacity(self.nr_span_lines());
+        self.ctrl_point_spanwise_distance_non_dimensional = Vec::with_capacity(self.nr_span_lines());
 
         for wing_index in 0..self.wing_indices.len() {
             let start_point =
-                self.span_lines_local[self.wing_indices[wing_index].start].start_point;
+                self.reference_span_lines[self.wing_indices[wing_index].start].start_point;
 
             let mut previous_point = start_point;
             let mut previous_distance = 0.0;
@@ -112,7 +84,7 @@ impl LineForceModel {
             let mut current_wing_span_distance: Vec<Float> = Vec::new();
 
             for i in self.wing_indices[wing_index].clone() {
-                let line = &self.span_lines_local[i];
+                let line = &self.reference_span_lines[i];
 
                 let increase_in_distance = line.ctrl_point().distance(previous_point);
                 previous_point = line.ctrl_point();
@@ -122,7 +94,7 @@ impl LineForceModel {
                 previous_distance += increase_in_distance;
             }
 
-            let end_point = self.span_lines_local
+            let end_point = self.reference_span_lines
                 [self.wing_indices[wing_index].clone().last().unwrap()]
             .end_point;
 
@@ -174,13 +146,13 @@ impl LineForceModel {
         self.set_internal_state(&controller_output.internal_states);
     }
 
-    /// Sets the local wing angles, and updates the global geometry
+    /// Sets the local wing angles, and updates the body geometry and the world snapshot
     pub fn set_local_wing_angles(&mut self, local_wing_angles: &[Float]) {
         for (index, angle) in local_wing_angles.iter().enumerate() {
             self.local_wing_angles[index] = *angle;
         }
 
-        self.update_global_data_representations();
+        self.update_body_geometry();
     }
 
     /// Resets the local wing angles to zero.
@@ -189,7 +161,7 @@ impl LineForceModel {
             *angle = 0.0;
         }
 
-        self.update_global_data_representations();
+        self.update_body_geometry();
     }
 
     /// Sets the translation and rotation, and updates the velocity of the rigid body motion with
@@ -210,7 +182,7 @@ impl LineForceModel {
             time_step
         );
 
-        self.update_global_data_representations();
+        self.update_world_geometry();
     }
 
     /// Sets the translation, without changing the rotation or the velocity
@@ -220,7 +192,7 @@ impl LineForceModel {
     ) {
         self.rigid_body_motion.translation = translation;
 
-        self.update_global_data_representations();
+        self.update_world_geometry();
     }
 
     /// Sets the rotation, without changing the translation or the velocity
@@ -230,7 +202,7 @@ impl LineForceModel {
     ) {
         self.rigid_body_motion.rotation = rotation;
 
-        self.update_global_data_representations();
+        self.update_world_geometry();
     }
 
     /// Sets the translation and rotation, without changing the velocity
@@ -242,7 +214,7 @@ impl LineForceModel {
         self.rigid_body_motion.translation = translation;
         self.rigid_body_motion.rotation = rotation;
 
-        self.update_global_data_representations();
+        self.update_world_geometry();
     }
 
     /// Returns true if any of the wings have a dynamic stall model

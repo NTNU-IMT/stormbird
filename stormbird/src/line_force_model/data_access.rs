@@ -14,34 +14,18 @@ impl LineForceModel {
 
     /// Short hand for querying for the number of span lines in the model
     pub fn nr_span_lines(&self) -> usize {
-        self.span_lines_local.len()
+        self.reference_span_lines.len()
     }
 
-    /// Returns the axis of rotation for the wing at the input wing index.
-    pub fn wing_rotation_axis(&self, wing_index: usize) -> SpatialVector {
-        self.span_lines_local[self.wing_indices[wing_index].start].relative_vector()
+    /// Returns the axis that the wing at the input wing index is rotated around by its local wing
+    /// angle, in the body frame. The direction has unit length.
+    pub fn wing_rotation_axis(&self, wing_index: usize) -> WingRotationAxis {
+        self.wing_rotation_axes[wing_index]
     }
 
-    /// Returns the axis of rotation for the wing at the input global index.
-    pub fn wing_rotation_axis_from_global_index(&self, global_index: usize) -> SpatialVector {
-        let wing_index = self.wing_index_from_global(global_index);
-
-        self.wing_rotation_axis(wing_index)
-    }
-
-    /// Returns both angle and axis of rotation for the wing at the input wing index.
-    pub fn wing_rotation_data(&self, wing_index: usize) -> (Float, SpatialVector) {
-        let axis = self.wing_rotation_axis(wing_index);
-        let angle = self.local_wing_angles[wing_index];
-
-        (angle, axis)
-    }
-
-    /// Returns both angle and axis of rotation for the wing at the input global index.
-    pub fn wing_rotation_data_from_global_index(&self, global_index: usize) -> (Float, SpatialVector) {
-        let wing_index = self.wing_index_from_global(global_index);
-
-        self.wing_rotation_data(wing_index)
+    /// Returns both the local wing angle and the rotation axis of the wing at the input wing index.
+    pub fn wing_rotation_data(&self, wing_index: usize) -> (Float, WingRotationAxis) {
+        (self.local_wing_angles[wing_index], self.wing_rotation_axis(wing_index))
     }
 
     /// Returns a vector with the projected area of the wings in the line force model. Virtual line
@@ -58,7 +42,7 @@ impl LineForceModel {
             let wing_index = self.wing_index_from_global(i);
 
             areas[wing_index] +=
-                self.chord_lengths[i] * self.span_lines_local[i].length();
+                self.chord_lengths[i] * self.reference_span_lines[i].length();
         }
 
         areas
@@ -77,7 +61,7 @@ impl LineForceModel {
         for i in 0..self.nr_span_lines() {
             let wing_index = self.wing_index_from_global(i);
 
-            span_length[wing_index] += self.span_lines_local[i].length();
+            span_length[wing_index] += self.reference_span_lines[i].length();
         }
 
         span_length
@@ -93,7 +77,7 @@ impl LineForceModel {
 
         for i in 0..self.nr_span_lines() {
             if !self.line_segment_is_virtual[i] {
-                span_lengths[self.wing_index_from_global(i)] += self.span_lines_local[i].length();
+                span_lengths[self.wing_index_from_global(i)] += self.reference_span_lines[i].length();
             }
         }
 

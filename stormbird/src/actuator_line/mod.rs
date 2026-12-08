@@ -4,6 +4,7 @@
 
 //! Implementation of actuator line functionality.
 
+use stormath::frame::{FramePoint, FrameVector};
 use std::fs;
 use std::path::Path;
 
@@ -114,15 +115,17 @@ impl ActuatorLine {
         cell_center: SpatialVector,
         cell_volume: Float
     ) -> (SpatialVector, Float) {
-        let span_line = self.line_force_model.span_lines_global[line_index];
-        let chord_vector = self.line_force_model.chord_vectors_global[line_index];
+        let span_line = self.line_force_model.world_geometry.span_lines[line_index];
+        let chord_vector = self.line_force_model.world_geometry.chord_vectors[line_index].raw();
 
         let projection_value_org = self.projection_settings.projection_value_at_point(
             cell_center, chord_vector, &span_line, [false, false]
         );
 
         let projection_value = if projection_value_org > 0.0 {
-            let line_coordinates = span_line.line_coordinates(cell_center, chord_vector);
+            let line_coordinates = span_line.line_coordinates(
+                FramePoint::from_raw(cell_center), FrameVector::from_raw(chord_vector)
+            );
 
             let span_projection = if self.sampling_settings.neglect_span_projection {
                 1.0
@@ -570,13 +573,14 @@ impl ActuatorLine {
                 }
                 
                 if self.projection_settings.realign_sectional_forces {
-                    let line = self.line_force_model.span_lines_global[line_index];
+                    let line = self.line_force_model.world_geometry.span_lines[line_index];
                     
                     
                     let velocity = ctrl_points_velocity[line_index];
     
                     let lift_direction = line
                         .relative_vector()
+                        .raw()
                         .cross(velocity)
                         .normalize();
                     
@@ -614,10 +618,11 @@ impl ActuatorLine {
         let drag_force = self.sectional_drag_forces_to_project[line_index];
 
         if self.projection_settings.realign_to_local_velocity_at_each_cell {
-            let line = self.line_force_model.span_lines_global[line_index];
+            let line = self.line_force_model.world_geometry.span_lines[line_index];
 
             let lift_direction = line
                 .relative_vector()
+                .raw()
                 .cross(velocity)
                 .normalize();
 
@@ -639,7 +644,7 @@ impl ActuatorLine {
         if let Some(spanflow_damper) = &self.spanflow_damper {
             spanflow_damper.get_sectional_force(
                 self.line_force_model.chord_lengths[line_index], 
-                self.line_force_model.span_lines_global[line_index], 
+                self.line_force_model.world_geometry.span_lines[line_index], 
                 velocity, 
                 self.line_force_model.density
             )
@@ -650,8 +655,8 @@ impl ActuatorLine {
 
     /// Computes the body force weights for each line element at a given point in space.
     pub fn line_segments_projection_weights_at_point(&self, point: SpatialVector) -> Vec<Float> {
-        let span_lines = &self.line_force_model.span_lines_global;
-        let chord_vectors = &self.line_force_model.chord_vectors_global;
+        let span_lines = &self.line_force_model.world_geometry.span_lines;
+        let chord_vectors = &self.line_force_model.world_geometry.chord_vectors;
 
         let mut projection_values = Vec::with_capacity(self.line_force_model.nr_span_lines());
 
@@ -659,7 +664,7 @@ impl ActuatorLine {
             projection_values.push(
                 self.projection_settings.projection_value_at_point(
                     point,
-                    chord_vectors[i],
+                    chord_vectors[i].raw(),
                     &span_lines[i],
                     self.is_at_wing_ends(i)
                 )
@@ -679,11 +684,11 @@ impl ActuatorLine {
 
     /// The largest value of the projection weight of a line element, which is at its control point
     pub fn peak_projection_weight(&self, line_index: usize) -> Float {
-        let span_line = &self.line_force_model.span_lines_global[line_index];
+        let span_line = &self.line_force_model.world_geometry.span_lines[line_index];
 
         self.projection_settings.projection_value_at_point(
-            span_line.ctrl_point(),
-            self.line_force_model.chord_vectors_global[line_index],
+            span_line.ctrl_point().raw(),
+            self.line_force_model.world_geometry.chord_vectors[line_index].raw(),
             span_line,
             self.is_at_wing_ends(line_index)
         )

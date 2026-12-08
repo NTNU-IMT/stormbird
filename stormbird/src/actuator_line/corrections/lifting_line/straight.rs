@@ -54,7 +54,7 @@ impl StraightWake {
         reference_circulation_strength: &[Float],
         projected_circulation_strength: &[Float],
     ) -> Vec<SpatialVector> {
-        let span_lines = &line_force_model.span_lines_global;
+        let span_lines = &line_force_model.world_geometry.span_lines;
         let nr_span_lines = span_lines.len();
 
         // The end points of each wing use the velocity at the nearest control point, the inner
@@ -111,7 +111,7 @@ impl StraightWake {
             };
 
             for span_line in &span_lines[wing_range.clone()] {
-                let ctrl_point = span_line.ctrl_point();
+                let ctrl_point = span_line.ctrl_point().raw();
 
                 let mut u_i_viscous = SpatialVector::default();
                 let mut u_i_reference = SpatialVector::default();
@@ -154,7 +154,7 @@ impl StraightWake {
         wake_length: Float,
     ) -> Vec<ExtensionVortex> {
         let wing_indices = &line_force_model.wing_indices[wing_index];
-        let span_lines = &line_force_model.span_lines_global;
+        let span_lines = &line_force_model.world_geometry.span_lines;
 
         let mut vortices = Vec::with_capacity(2);
 

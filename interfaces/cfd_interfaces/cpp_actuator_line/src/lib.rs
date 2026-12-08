@@ -126,7 +126,7 @@ impl CppActuatorLine {
     }
 
     fn get_ctrl_point_at_index(&self, index: usize) -> [f64; 3] {
-        self.model.line_force_model.span_lines_global[index].ctrl_point().into()
+        self.model.line_force_model.world_geometry.span_lines[index].ctrl_point().raw().into()
     }
 
     fn get_local_wing_angle(&self, index: usize) -> f64 {

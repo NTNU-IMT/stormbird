@@ -7,6 +7,7 @@
 use crate::line_force_model::LineForceModel;
 
 use stormath::spatial_vector::SpatialVector;
+use stormath::frame::FramePoint;
 use stormath::type_aliases::Float;
 
 use serde::{Deserialize, Serialize};
@@ -117,14 +118,18 @@ impl SectionalForces {
         sectional_forces: &[SpatialVector], 
         coordinate_system: CoordinateSystem
     ) -> Vec<SpatialVector> {
-        let span_lines = match coordinate_system {
-            CoordinateSystem::Global => &line_force_model.span_lines_global,
-            CoordinateSystem::Body => &line_force_model.span_lines_local,
+        let ctrl_points = match coordinate_system {
+            CoordinateSystem::Global => FramePoint::slice_as_raw(
+                &line_force_model.world_geometry.ctrl_points
+            ),
+            CoordinateSystem::Body => FramePoint::slice_as_raw(
+                &line_force_model.body_geometry.ctrl_points
+            ),
         };
 
-        (0..span_lines.len()).map(
+        (0..ctrl_points.len()).map(
             |index| {
-                span_lines[index].ctrl_point().cross(sectional_forces[index])
+                ctrl_points[index].cross(sectional_forces[index])
             }
         ).collect()
     }

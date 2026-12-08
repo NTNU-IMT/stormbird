@@ -2,6 +2,7 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
+use stormath::frame::FrameVector;
 use super::*;
 
 use crate::line_force_model::LineForceModel;
@@ -50,7 +51,7 @@ impl DynamicWake {
     ) {
         let nr_panels_per_line_element = self.indices.nr_panels_per_line_element;
 
-        let chord_vectors = &line_force_model.chord_vectors_global_at_span_points;
+        let chord_vectors = FrameVector::slice_as_raw(&line_force_model.world_geometry.chord_vectors_at_span_points);
 
         let average_chord_vector = chord_vectors.iter()
             .sum::<SpatialVector>() / chord_vectors.len() as Float;

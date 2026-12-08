@@ -333,7 +333,8 @@ fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
         fmu.rotation_x = roll_rate_degrees * time;
 
         previous_ctrl_points = fmu.sail_model.as_ref().unwrap()
-            .lifting_line_simulation.line_force_model.ctrl_points_global.clone();
+            .lifting_line_simulation.line_force_model.world_geometry.ctrl_points
+            .iter().map(|point| point.raw()).collect();
 
         fmu.do_step(time, TIME_STEP);
     }
@@ -350,9 +351,10 @@ fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
     // The velocity of the control points should match the change in their position
     let line_force_model = &fmu.sail_model.as_ref().unwrap().lifting_line_simulation.line_force_model;
 
-    for (point, previous) in line_force_model.ctrl_points_global.iter().zip(&previous_ctrl_points) {
-        let fd_velocity = (*point - *previous) / TIME_STEP;
-        let velocity = line_force_model.rigid_body_motion.velocity_at_point(0.5 * (*point + *previous));
+    for (point, previous) in line_force_model.world_geometry.ctrl_points.iter().zip(&previous_ctrl_points) {
+        let point = point.raw();
+        let fd_velocity = (point - *previous) / TIME_STEP;
+        let velocity = line_force_model.rigid_body_motion.velocity_at_point(0.5 * (point + *previous));
 
         assert!(
             (velocity - fd_velocity).length() < 1e-6 * (1.0 + fd_velocity.length()),

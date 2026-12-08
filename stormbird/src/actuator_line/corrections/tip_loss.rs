@@ -85,7 +85,7 @@ impl TipLossCorrection {
             let mut corrected_integral = 0.0;
 
             for i in wing_indices.clone() {
-                let length = line_force_model.span_lines_local[i].length();
+                let length = line_force_model.reference_span_lines[i].length();
 
                 raw_integral += circulation_strength[i] * length;
                 raw_absolute_integral += circulation_strength[i].abs() * length;
@@ -190,7 +190,7 @@ mod tests {
     fn wing_integrals(circulation_strength: &[Float], line_force_model: &LineForceModel) -> Vec<Float> {
         line_force_model.wing_indices.iter().map(|wing_indices| {
             wing_indices.clone().map(|i| {
-                circulation_strength[i] * line_force_model.span_lines_local[i].length()
+                circulation_strength[i] * line_force_model.reference_span_lines[i].length()
             }).sum()
         }).collect()
     }

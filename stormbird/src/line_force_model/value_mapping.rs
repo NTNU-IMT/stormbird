@@ -94,46 +94,10 @@ impl LineForceModel {
             + std::ops::Sub<T, Output = T>
             + std::ops::Mul<Float, Output = T>
             + Copy,
-    {   
-        let nr_span_lines = ctrl_point_values.len();
-        let nr_wings = self.wing_indices.len();
-
-        let mut span_point_values: Vec<T> =
-            Vec::with_capacity(nr_span_lines + nr_wings);
-
-        for wing_index in 0..nr_wings {
-            let first_index = self.wing_indices[wing_index].start;
-
-            // First point is extrapolated
-            if extrapolate_ends {
-                let first_delta =
-                    ctrl_point_values[first_index] - ctrl_point_values[first_index + 1];
-
-                span_point_values.push(ctrl_point_values[first_index] + first_delta);
-            } else {
-                span_point_values.push(ctrl_point_values[first_index]);
-            }
-
-            // Loop over all span lines in the wing
-            for i in self.wing_indices[wing_index].clone() {
-                let last_index = self.wing_indices[wing_index].clone().last().unwrap();
-
-                // Last point is extrapolated, all others are interpolated
-                if i == last_index {
-                    if extrapolate_ends {
-                        let last_delta =
-                            ctrl_point_values[last_index] - ctrl_point_values[last_index - 1];
-                        span_point_values.push(ctrl_point_values[last_index] + last_delta);
-                    } else {
-                        span_point_values.push(ctrl_point_values[last_index]);
-                    }
-                } else {
-                    span_point_values.push((ctrl_point_values[i] + ctrl_point_values[i + 1]) * 0.5);
-                }
-            }
-        }
-
-        span_point_values
+    {
+        geometry::span_point_values_from_ctrl_point_values(
+            &self.wing_indices, ctrl_point_values, extrapolate_ends
+        )
     }
 
 }

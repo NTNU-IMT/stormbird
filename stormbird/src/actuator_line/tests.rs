@@ -310,7 +310,7 @@ fn relative_projection_weight_does_not_depend_on_the_size() {
         let actuator_line = ActuatorLineBuilder::new(line_force_model).build().unwrap();
 
         let line_index = 3;
-        let ctrl_point = actuator_line.line_force_model.span_lines_global[line_index].ctrl_point();
+        let ctrl_point = actuator_line.line_force_model.world_geometry.span_lines[line_index].ctrl_point().raw();
 
         let (index_at_ctrl_point, weight_at_ctrl_point) =
             actuator_line.dominating_line_element_and_weight_at_point(ctrl_point);

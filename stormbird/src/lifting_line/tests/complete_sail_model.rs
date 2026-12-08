@@ -293,7 +293,7 @@ fn inflow_corrections_include_the_motion_of_the_sails() {
 
     let wing_indices = model.lifting_line_simulation.line_force_model.wing_indices.clone();
 
-    let heights: Vec<Float> = model.lifting_line_simulation.line_force_model.ctrl_points_global
+    let heights: Vec<Float> = model.lifting_line_simulation.line_force_model.world_geometry.ctrl_points
         .iter()
         .map(|point| point[2])
         .collect();
@@ -333,7 +333,7 @@ fn inflow_corrections_include_the_motion_of_the_sails() {
     // velocities differ, but the correction factor should be the same
     let true_wind = model.wind_environment.steady_true_wind_velocity_vector_at_location(
         &wind_condition,
-        model.lifting_line_simulation.line_force_model.ctrl_points_global[0]
+        model.lifting_line_simulation.line_force_model.world_geometry.ctrl_points[0].raw()
     );
 
     let factor_ship_velocity = with_ship_velocity[0].length() / (true_wind - ship_velocity_vector).length();

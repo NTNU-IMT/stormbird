@@ -11,6 +11,7 @@
 //! cargo test --release --features parallel induced_velocity_benchmark -- --ignored --nocapture
 //! ```
 
+use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 
 use crate::lifting_line::solvers::{
@@ -108,7 +109,7 @@ fn induced_velocity_benchmark() {
     // Warm up, so that the wake has non-zero strength everywhere
     run_time_steps(&mut sim, 120, time_step);
 
-    let ctrl_points = sim.line_force_model.ctrl_points_global.clone();
+    let ctrl_points = FramePoint::slice_as_raw(&sim.line_force_model.world_geometry.ctrl_points).to_vec();
     let strengths = sim.previous_circulation_strength.clone();
 
     let WakeData::Dynamic(wake) = sim.wake_data.clone() else {

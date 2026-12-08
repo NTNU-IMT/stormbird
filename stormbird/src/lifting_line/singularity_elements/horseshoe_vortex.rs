@@ -8,6 +8,7 @@ use stormath::type_aliases::Float;
 
 use crate::line_force_model::LineForceModel;
 use crate::line_force_model::span_line::SpanLine;
+use crate::common_utils::frames::World;
 
 use super::vortex_line::VortexLine;
 
@@ -46,24 +47,27 @@ impl HorseshoeVortex {
     /// Creates a new horseshoe vortex from the supplied span line, wake vectors and viscous core 
     /// length
     pub fn new(
-        span_line: &SpanLine,
+        span_line: &SpanLine<World>,
         wake_vectors: &[SpatialVector; 2],
         elbow_length: Float,
         viscous_core_length: Float
     ) -> Self {    
+        let start_point = span_line.start_point.raw();
+        let end_point = span_line.end_point.raw();
+
         let bound_vortex = VortexLine::new([
-            span_line.start_point, 
-            span_line.end_point
+            start_point, 
+            end_point
         ]);
 
-        let span_direction = span_line.relative_vector().normalize();
+        let span_direction = span_line.relative_vector().normalize().raw();
         let bound_normal_direction = wake_vectors[0].project_on_plane(span_direction).normalize();
 
         let elbow_vector = elbow_length * bound_normal_direction;
 
         let first_elbow_vortex = VortexLine::new([
-            span_line.start_point + elbow_vector,
-            span_line.start_point
+            start_point + elbow_vector,
+            start_point
         ]);
         
         let first_trailing_vortex =  VortexLine::new([
@@ -72,8 +76,8 @@ impl HorseshoeVortex {
         ]);
 
         let second_elbow_vortex = VortexLine::new([
-            span_line.end_point, 
-            span_line.end_point + elbow_vector
+            end_point, 
+            end_point + elbow_vector
         ]);
 
         // From the end of the bound vector to the end of the last free vortex
@@ -142,7 +146,7 @@ impl HorseshoeVortex {
         let nr_span_lines = line_force_model.nr_span_lines();
         let nr_wings = line_force_model.wing_indices.len();
         
-        let span_lines = &line_force_model.span_lines_global;
+        let span_lines = &line_force_model.world_geometry.span_lines;
         let chord_lengths = &line_force_model.chord_lengths;
 
         let mut horseshoe_vortices: Vec<Self> = Vec::with_capacity(nr_span_lines);
@@ -183,7 +187,7 @@ impl HorseshoeVortex {
     /// Helper function to create a vector of horseshoe vortices for a single wing only, based on 
     /// the supplied span lines and wake vectors. 
     pub fn vortices_for_single_wing_from_span_lines_and_wake_vectors(
-        span_lines: &[SpanLine],
+        span_lines: &[SpanLine<World>],
         chord_lengths: &[Float],
         wake_vectors: &[SpatialVector],
         viscous_core_length: Float

@@ -99,10 +99,10 @@ impl DynamicWake {
         &mut self,
         line_force_model: &LineForceModel
     ) {
-        let nr_span_points = line_force_model.span_points_global.len();
+        let nr_span_points = line_force_model.world_geometry.span_points.len();
 
         for i in 0..nr_span_points {
-            self.points[i] = line_force_model.span_points_global[i];
+            self.points[i] = line_force_model.world_geometry.span_points[i].raw();
         }
     }
 
@@ -158,9 +158,9 @@ impl DynamicWake {
         &self,
         line_force_model: &LineForceModel,
     ) -> Vec<SpatialVector> {
-        line_force_model.chord_vectors_global_at_span_points
+        line_force_model.world_geometry.chord_vectors_at_span_points
             .iter()
-            .map(|v| v.normalize())
+            .map(|v| v.normalize().raw())
             .collect()
     }
 

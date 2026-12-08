@@ -67,7 +67,7 @@ impl LineForceModel {
         &self, 
         ctrl_points_velocity_no_motion: &[SpatialVector]
     ) -> Vec<SpatialVector> {
-        let ctrl_points = &self.ctrl_points_global;
+        let ctrl_points = FramePoint::slice_as_raw(&self.world_geometry.ctrl_points);
 
         let mut ctrl_point_velocity = Vec::with_capacity(ctrl_points.len());
 
@@ -90,7 +90,7 @@ impl LineForceModel {
         &self,
         span_points_velocity_no_motion: &[SpatialVector]
     ) -> Vec<SpatialVector> {
-        let span_points = &self.span_points_global;
+        let span_points = FramePoint::slice_as_raw(&self.world_geometry.span_points);
 
         let mut span_point_velocity = Vec::with_capacity(span_points.len());
 
@@ -125,31 +125,10 @@ impl LineForceModel {
         velocity: &[SpatialVector],
         input_coordinate_system: CoordinateSystem
     ) -> Vec<Float> {
-        let (span_lines, chord_vectors) = match input_coordinate_system {
-            CoordinateSystem::Global => (&self.span_lines_global, &self.chord_vectors_global),
-            CoordinateSystem::Body => (&self.span_lines_local, &self.chord_vectors_local),
+        let angles_of_attack = match input_coordinate_system {
+            CoordinateSystem::Global => angles_of_attack_in_frame(&self.world_geometry, velocity),
+            CoordinateSystem::Body => angles_of_attack_in_frame(&self.body_geometry, velocity),
         };
-
-        let angles_of_attack: Vec<Float> = (0..velocity.len()).map(|index| {
-            let span_direction = span_lines[index].direction();
-
-            let velocity_in_section_plane = velocity[index].project_on_plane(span_direction);
-
-            // The chord vector is projected as well, so that a chord that is not normal to the
-            // span line, e.g., a horizontal chord on a raked span line, is measured in the same
-            // plane as the velocity
-            let chord_in_section_plane = chord_vectors[index].project_on_plane(span_direction);
-
-            if velocity_in_section_plane.length() > MIN_POSITIVE {
-                chord_in_section_plane.signed_angle_between(
-                    velocity_in_section_plane,
-                    span_direction
-                )
-            } else {
-                0.0
-            }
-
-        }).collect();
 
         match &self.angle_of_attack_correction {
             AngleOfAttackCorrection::None => angles_of_attack,
@@ -198,7 +177,7 @@ impl LineForceModel {
         let compartments = &self.internal_compartments[wing_index];
 
         self.wing_indices[wing_index].clone().map(|section_index| {
-            let span_length = self.span_lines_local[section_index].length();
+            let span_length = self.body_geometry.span_lines[section_index].length();
             let non_dim_span_location = self.ctrl_point_spanwise_distance_non_dimensional[section_index];
 
             SegmentFlowConditions {
@@ -664,9 +643,9 @@ impl LineForceModel {
         strength: &[Float], 
         velocity: &[SpatialVector]
     ) -> Vec<SpatialVector> {
-        let span_lines = match self.output_coordinate_system {
-            CoordinateSystem::Global => &self.span_lines_global,
-            CoordinateSystem::Body => &self.span_lines_local,
+        let span_line_vectors = match self.output_coordinate_system {
+            CoordinateSystem::Global => span_line_relative_vectors(&self.world_geometry),
+            CoordinateSystem::Body => span_line_relative_vectors(&self.body_geometry),
         };
 
         (0..self.nr_span_lines()).map(
@@ -675,7 +654,7 @@ impl LineForceModel {
                     SpatialVector::default()
                 } else {
                     strength[index] * 
-                    velocity[index].cross(span_lines[index].relative_vector()) * 
+                    velocity[index].cross(span_line_vectors[index]) * 
                     self.density
                 }
             }
@@ -700,16 +679,16 @@ impl LineForceModel {
             );
     
             // The span lines must be in the same coordinate system as the velocity
-            let span_lines = match self.output_coordinate_system {
-                CoordinateSystem::Global => &self.span_lines_global,
-                CoordinateSystem::Body => &self.span_lines_local,
+            let span_line_vectors = match self.output_coordinate_system {
+                CoordinateSystem::Global => span_line_relative_vectors(&self.world_geometry),
+                CoordinateSystem::Body => span_line_relative_vectors(&self.body_geometry),
             };
 
             (0..self.nr_span_lines()).map(
                 |index| {
-                    let lift_direction = span_lines[index].relative_vector().cross(velocity[index]).normalize();
+                    let lift_direction = span_line_vectors[index].cross(velocity[index]).normalize();
     
-                    let lift_area = self.chord_lengths[index] * self.span_lines_local[index].length();
+                    let lift_area = self.chord_lengths[index] * self.body_geometry.span_lines[index].length();
     
                     let force_factor = 0.5 * lift_area * self.density * velocity[index].length_squared();
     
@@ -735,7 +714,7 @@ impl LineForceModel {
             |index| {
                 let drag_direction = velocity[index].normalize();
 
-                let drag_area = self.chord_lengths[index] * self.span_lines_local[index].length();
+                let drag_area = self.chord_lengths[index] * self.body_geometry.span_lines[index].length();
 
                 let force_factor = 0.5 * drag_area * self.density * velocity[index].length_squared();
 
@@ -761,11 +740,24 @@ impl LineForceModel {
         &self, 
         acceleration: &[SpatialVector],
     ) -> Vec<SpatialVector> {
-        let (span_lines, chord_vectors) = match self.output_coordinate_system {
-            CoordinateSystem::Global => (&self.span_lines_global, &self.chord_vectors_global),
-            CoordinateSystem::Body => (&self.span_lines_local, &self.chord_vectors_local)
-        };
+        match self.output_coordinate_system {
+            CoordinateSystem::Global => self.sectional_added_mass_force_in_frame(
+                &self.world_geometry, acceleration
+            ),
+            CoordinateSystem::Body => self.sectional_added_mass_force_in_frame(
+                &self.body_geometry, acceleration
+            ),
+        }
+    }
 
+    /// Calculates the added mass force on each line element, with the acceleration given in the
+    /// same frame as the geometry. See
+    /// [`sectional_added_mass_force`](LineForceModel::sectional_added_mass_force).
+    fn sectional_added_mass_force_in_frame<F: Frame>(
+        &self,
+        geometry: &LineGeometry<F>,
+        acceleration: &[SpatialVector],
+    ) -> Vec<SpatialVector> {
         let mut forces = vec![SpatialVector::default(); self.nr_span_lines()];
 
         for (wing_index, wing_indices) in self.wing_indices.iter().enumerate() {
@@ -776,14 +768,16 @@ impl LineForceModel {
             }
 
             for index in wing_indices.clone() {
+                let span_line = &geometry.span_lines[index];
+
                 let acceleration_in_section_plane = acceleration[index].project_on_plane(
-                    span_lines[index].direction()
+                    span_line.direction().raw()
                 );
 
                 forces[index] = added_mass.force(
                     self.density,
-                    chord_vectors[index],
-                    span_lines[index].length(),
+                    geometry.chord_vectors[index].raw(),
+                    span_line.length(),
                     acceleration_in_section_plane
                 );
             }
@@ -805,9 +799,9 @@ impl LineForceModel {
         &self, 
         rotation_velocity: SpatialVector
     ) -> Vec<SpatialVector> {
-        let span_lines = match self.output_coordinate_system {
-            CoordinateSystem::Global => &self.span_lines_global,
-            CoordinateSystem::Body => &self.span_lines_local,
+        let span_line_vectors = match self.output_coordinate_system {
+            CoordinateSystem::Global => span_line_relative_vectors(&self.world_geometry),
+            CoordinateSystem::Body => span_line_relative_vectors(&self.body_geometry),
         };
 
         let mut moments = vec![SpatialVector::default(); self.nr_span_lines()];
@@ -821,7 +815,7 @@ impl LineForceModel {
 
             let real_indices = || wing_indices.clone().filter(|&i| !self.line_segment_is_virtual[i]);
 
-            let span: Float = real_indices().map(|i| span_lines[i].length()).sum();
+            let span: Float = real_indices().map(|i| span_line_vectors[i].length()).sum();
 
             if span == 0.0 {
                 continue;
@@ -833,9 +827,9 @@ impl LineForceModel {
                 );
 
                 moments[i] = gyroscopic_moment.moment(
-                    span_lines[i].length() / span,
+                    span_line_vectors[i].length() / span,
                     revolutions_per_second,
-                    span_lines[i].direction(),
+                    span_line_vectors[i].normalize(),
                     rotation_velocity
                 );
             }
@@ -858,11 +852,11 @@ impl LineForceModel {
         (0..self.nr_span_lines()).map(|i_span| {
             // The magnitude of the circulatory force, as in `sectional_circulatory_forces`
             let force = strength[i_span] * self.density *
-                velocity[i_span].cross(self.span_lines_global[i_span].relative_vector()).length();
+                velocity[i_span].cross(self.world_geometry.span_lines[i_span].relative_vector().raw()).length();
 
             let sign = -strength[i_span].signum();
 
-            let lift_area = self.chord_lengths[i_span] * self.span_lines_local[i_span].length();
+            let lift_area = self.chord_lengths[i_span] * self.body_geometry.span_lines[i_span].length();
 
             let force_factor = 0.5 * lift_area * self.density * velocity[i_span].length_squared();
 
@@ -979,7 +973,7 @@ impl LineForceModel {
     ) -> SimulationResult {
         let force_input = self.sectional_force_input(solver_result, ctrl_point_acceleration);
 
-        let ctrl_points = self.ctrl_points_global.clone();
+        let ctrl_points = FramePoint::slice_as_raw(&self.world_geometry.ctrl_points).to_vec();
         let sectional_forces   = self.sectional_forces(&force_input);
         let integrated_forces = sectional_forces.integrate_forces(self);
         let integrated_moments = sectional_forces.integrate_moments(self);
@@ -1001,4 +995,38 @@ impl LineForceModel {
             rigid_body_motion: self.rigid_body_motion.clone()
         }
     }
+}
+
+/// Returns the angle of attack at each control point, with the velocity given in the same frame as
+/// the geometry. See [`LineForceModel::angles_of_attack`] for the definition.
+fn angles_of_attack_in_frame<F: Frame>(
+    geometry: &LineGeometry<F>,
+    velocity: &[SpatialVector],
+) -> Vec<Float> {
+    (0..velocity.len()).map(|index| {
+        let span_direction = geometry.span_lines[index].direction().raw();
+
+        let velocity_in_section_plane = velocity[index].project_on_plane(span_direction);
+
+        // The chord vector is projected as well, so that a chord that is not normal to the
+        // span line, e.g., a horizontal chord on a raked span line, is measured in the same
+        // plane as the velocity
+        let chord_in_section_plane = geometry.chord_vectors[index].raw()
+            .project_on_plane(span_direction);
+
+        if velocity_in_section_plane.length() > MIN_POSITIVE {
+            chord_in_section_plane.signed_angle_between(
+                velocity_in_section_plane,
+                span_direction
+            )
+        } else {
+            0.0
+        }
+    }).collect()
+}
+
+/// Returns the vector from the start to the end point of each span line, as raw vectors, for force
+/// calculations where the velocity is given as raw vectors in the same frame as the geometry.
+fn span_line_relative_vectors<F: Frame>(geometry: &LineGeometry<F>) -> Vec<SpatialVector> {
+    geometry.span_lines.iter().map(|line| line.relative_vector().raw()).collect()
 }

@@ -53,9 +53,9 @@ impl QuasiSteadyWake {
         line_force_model: &LineForceModel,
         ctrl_points_freestream: &[SpatialVector],
     ) {
-        let nr_span_lines = line_force_model.span_lines_global.len();
+        let nr_span_lines = line_force_model.nr_span_lines();
 
-        let span_lines = &line_force_model.span_lines_global;
+        let span_lines = &line_force_model.world_geometry.span_lines;
 
         let average_chord_length = line_force_model.chord_lengths.iter().sum::<Float>() /
             (nr_span_lines as Float);

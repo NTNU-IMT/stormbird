@@ -70,9 +70,33 @@ class GyroscopicMoment(StormbirdSetupBaseModel):
     '''
     moment_of_inertia: float = 0.0
 
+class WingRotationAxis(StormbirdSetupBaseModel):
+    '''
+    The axis that a wing is rotated around by its local wing angle, given in the same coordinates
+    as the section points of the wing, i.e., before any wing angle or motion is applied. The
+    positive direction of the wing angle follows the right-hand rule around the direction.
+
+    The direction does not need to have unit length, but can not be zero. An axis that is far from
+    the wing is allowed, but means that the wing is moved by the wing angle.
+    '''
+    point: SpatialVector
+    direction: SpatialVector
+
+    @model_validator(mode='after')
+    def check_direction(self) -> "WingRotationAxis":
+        '''The direction must have a non-zero length'''
+        if not self.direction.length() > 0.0:
+            raise ValueError("The direction of the wing rotation axis must have a non-zero length")
+
+        return self
+
 class WingBuilder(StormbirdSetupBaseModel):
     '''
-    Class for defining a wing model builder
+    Class for defining a wing model builder.
+
+    The optional `rotation_axis` is the axis that the local wing angle rotates the wing around.
+    The default, when it is not given, is the axis through the first section point, along the
+    direction from the first to the second section point, i.e., the span axis of a straight wing.
     '''
     section_points: list[SpatialVector]
     chord_vectors: list[SpatialVector]
@@ -86,6 +110,7 @@ class WingBuilder(StormbirdSetupBaseModel):
     added_mass: AddedMass | None = None
     gyroscopic_moment: GyroscopicMoment | None = None
     dynamic_stall: DynamicStallModelBuilder | None = None
+    rotation_axis: WingRotationAxis | None = None
 
     @model_validator(mode='after')
     def check_dynamic_stall(self) -> "WingBuilder":

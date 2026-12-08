@@ -454,7 +454,7 @@ fn straight_panel_geometry_follows_the_sampled_velocity() {
     let nr_panels = indices.nr_panels_per_line_element;
 
     for i_span in 0..indices.nr_points_along_span {
-        let start = line_force_model.span_points_global[i_span];
+        let start = line_force_model.world_geometry.span_points[i_span].raw();
 
         let first = reference.points[indices.point_index(1, i_span)];
         let last = reference.points[indices.point_index(nr_panels, i_span)];
@@ -836,7 +836,7 @@ fn dynamic_wake_follows_the_sampled_wake_point_velocity() {
     let length_tolerance = tolerance(1e-9, 1e-3);
 
     for i_span in 0..indices.nr_points_along_span {
-        let span_point = line_force_model.span_points_global[i_span];
+        let span_point = line_force_model.world_geometry.span_points[i_span].raw();
         let first_free_point = points[indices.point_index(1, i_span)];
 
         // The first free row follows the control point velocity along the x-axis
