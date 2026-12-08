@@ -1654,6 +1654,35 @@ Notes for the later steps:
   `RigidBodyMotion` as part of the line force model.
 - **Step 8:** remove the `time_step` argument of item 18, and the `ShipVelocityInFreestream`
   mapping in the stormbird adapter.
+- **Reference cases:** the user decided (2026-12-08) to leave `bug1_rotation_close_to_half_turn`
+  as it is (not moved closer to π), even though it does not exercise bug 1.
+- **Step 5, temporary conversions to remove** (the felt velocity is computed in body axes, but the
+  solvers and wakes still work in world axes):
+  - `Simulation::do_step` (`simulation.rs`, the `NOTE` before the solver) and `initialize` rotate
+    the felt control-point velocity to world axes with
+    `LineForceModel::body_vectors_in_world_axes`;
+  - `first_free_wake_points_direction_actual_velocity` in `dynamic_wake/update_data.rs` does the
+    same for the span points;
+  - `sectional_force_input` (`force_calculations.rs`) still has the `Global`/`Body` branch, which
+    goes in step 6 together with `CoordinateSystem`;
+  - `body_vectors_in_world_axes` itself can be removed when it has no users.
+
+  The flow history in the `KinematicsTracker` is stored in world axes (definition A); keep this
+  in mind when the force input moves to the body frame.
+- **Working practices from step 4:**
+  - Running the ignored FMU test `generate_fmu_motion_rework_reference` rewrites *all* FMU
+    reference files (with round-off changes). Never run `cargo test -- --ignored` in the FMU
+    crate for checking; for a bug-fix regeneration, restore every file except the affected case
+    with `git checkout`. The stormbird generator respects `MOTION_REWORK_CASES`; the Python
+    `generate` mode writes all cases, so regenerate single cases with a small script that calls
+    `run_case` (as done for bug 2).
+  - The Python reference is run in a virtual environment outside the repository
+    (`C:/tmp/sb_venv_work/venv`, with maturin): build with `maturin build --release -i <venv
+    python> -o <wheel dir>` and `PYO3_PYTHON=<venv python>` in `interfaces/pystormbird`, install
+    with `pip install --force-reinstall --no-deps <wheel>`, then `python -I run_reference.py
+    compare`. Rebuild after every Rust change.
+  - Editing files with Python on Windows: write with `newline=''`, otherwise the files get CRLF
+    line endings.
 
 ### Step 9 end state
 
