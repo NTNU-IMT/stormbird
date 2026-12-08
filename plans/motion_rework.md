@@ -1225,6 +1225,18 @@ Task list for step 0, updated as the work is done, so that a new session can con
 
 Notes from step 0 for the later steps:
 
+- **Settled tolerances** (replace the starting values in [Verification](#verification)):
+  - `f64`: relative `1e-9` of the scale of each group of series (the largest magnitude in the same
+    group, case and output coordinate system), with lower limits on the scale of derived groups
+    (acceleration, angular velocity) that can be pure round-off. Instead of "tight convergence",
+    all iterative solvers in the cases run a **fixed number of iterations** (zero convergence
+    tolerances), so that round-off cannot change the number of iterations. The cases are tuned
+    away from stall for the same reason.
+  - `single_precision` (sanity check only): `1e-4` for the series that only depend on the motion
+    and geometry, `1e-2` for the solver results; `bug1_rotation_close_to_half_turn` is skipped, as
+    it is ill-conditioned in `f32`.
+  - FMU and Python: relative `1e-9` in `f64`, as for stormbird.
+  - Details in the README of the stormbird harness.
 - **Harness layout.** The case files and reference data are in
   `stormbird/src/lifting_line/tests/reference_data/motion_rework/` (see the README there for the
   format, the tolerances and the table of cases that are expected to change). Run with
