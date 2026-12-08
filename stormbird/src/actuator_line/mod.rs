@@ -49,8 +49,28 @@ use corrections::{
     tip_loss::{TipLossCorrection, TipLossApplication},
 };
 
+/// The motion of the line force model in an actuator line simulation.
+///
+/// The actuator line has no motion input: the body is at rest at the pose from the builder, which
+/// places the sails in the CFD domain, so the velocity sampled from the CFD solver is the felt
+/// velocity. Motion of the sails is not supported yet.
+pub(crate) fn motion_at_rest(line_force_model: &LineForceModel) -> AppliedMotion {
+    AppliedMotion::at_rest(
+        line_force_model.pose,
+        line_force_model.rotation_type,
+        FrameVector::zero(),
+        line_force_model.nr_wings(),
+    )
+}
+
 #[derive(Debug, Clone)]
 /// Structure for representing an actuator line model.
+///
+/// The sails are fixed at the pose from the builder (no motion). The values that are exchanged
+/// with the CFD solver (sampled velocities, points, and the forces to project) are in the world
+/// frame, i.e., the frame of the CFD solver, while the forces and the circulation are computed in
+/// the body frame of the line force model, and the [`simulation_result`](Self::simulation_result)
+/// is in the body frame.
 pub struct ActuatorLine {
     /// The line force model used to compute forces on each line segment as a function of the local
     /// velocity.
@@ -69,7 +89,7 @@ pub struct ActuatorLine {
     pub current_iteration: usize,
     /// The number of iterations between each time a full simulation result is written to file
     pub write_iterations_full_result: usize,
-    /// Vector to store interpolated velocity values for each control point
+    /// Vector to store interpolated velocity values for each control point, in the world frame
     pub ctrl_points_velocity: Vec<SpatialVector>,
     /// Results from the model, in the body frame of the line force model. See
     /// [`world_simulation_result`](ActuatorLine::world_simulation_result) for the result in the
@@ -79,9 +99,9 @@ pub struct ActuatorLine {
     /// circulation in the simulation result, unless the tip loss correction is only applied to the
     /// projected forces.
     pub projected_circulation_strength: Vec<Float>,
-    /// Lift forces that are projected back to the CFD domain
+    /// Lift forces that are projected back to the CFD domain, in the world frame
     pub sectional_lift_forces_to_project: Vec<SpatialVector>,
-    /// Drag forces that are projected back to the CFD domain
+    /// Drag forces that are projected back to the CFD domain, in the world frame
     pub sectional_drag_forces_to_project: Vec<SpatialVector>,
     /// Corrections based on the lifting line model
     pub lifting_line_correction: Option<LiftingLineCorrection>,
@@ -174,14 +194,7 @@ impl ActuatorLine {
                 self.line_force_model.nr_span_lines()
             ];
 
-            // The actuator line has no motion input, so the body is at rest at the pose from the
-            // builder
-            let motion = AppliedMotion::at_rest(
-                self.line_force_model.pose,
-                self.line_force_model.rotation_type,
-                FrameVector::zero(),
-                self.line_force_model.nr_wings(),
-            );
+            let motion = motion_at_rest(&self.line_force_model);
 
             let simulation_result = self.line_force_model.calculate_simulation_result(
                 &solver_result,

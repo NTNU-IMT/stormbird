@@ -12,7 +12,7 @@ use stormath::frame::FrameVector;
 use crate::lifting_line::wake::dynamic_wake::builder::DynamicWakeBuilder;
 use crate::lifting_line::wake::dynamic_wake::settings::FirstWakePointsDirection;
 use crate::line_force_model::LineForceModel;
-use crate::common_utils::motion::AppliedMotion;
+use crate::actuator_line::motion_at_rest;
 use crate::common_utils::frames::World;
 use crate::error::Error;
 
@@ -127,14 +127,9 @@ impl DynamicCorrectionWake {
         time: Float,
         time_step: Float,
     ) {
-        // The actuator line has no motion input, so the body is at rest, and the velocity at the
-        // control points is the felt velocity
-        let motion = AppliedMotion::at_rest(
-            line_force_model.pose,
-            line_force_model.rotation_type,
-            FrameVector::zero(),
-            line_force_model.nr_wings(),
-        );
+        // The actuator line has no motion input, so the velocity at the control points is the
+        // felt velocity
+        let motion = motion_at_rest(line_force_model);
 
         match self.last_update_time {
             None => {

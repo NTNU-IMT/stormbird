@@ -27,7 +27,10 @@ wing angle rotates the whole wing around the stored axis (bug fix 5), and the wi
 in the felt velocity, see [Step 7 progress](#step-7-progress). Step 9 done (2026-12-08): the old
 stormath rotation helpers (`RigidBodyMotion`, `spatial_vector::transformations`) removed, so that
 the `rotation` and `frame` modules are the one way to rotate, see
-[Step 9 progress](#step-9-progress). **The next step is step 10.**
+[Step 9 progress](#step-9-progress). Step 10 done (2026-12-08): the actuator line boundary checked
+(fixed pose from the builder, no motion), and the test of bug fix 10, see
+[Step 10 decisions](#step-10-decisions) and [Step 10 progress](#step-10-progress). **The next step
+is step 11.**
 New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
@@ -813,9 +816,10 @@ identity, which is the case for all current tests, so the roles should not share
 ### Actuator line
 
 Moving wings in a static CFD mesh is **not** implemented in this update, and moving meshes are out
-of scope. The actuator line uses the identity pose, so body and world are the same. This is
-**enforced, not assumed**: the actuator line has no `set_motion` (or other motion input), and the
-identity pose is built in, so motion can not be given by mistake. The code is still structured so
+of scope. The actuator line has no `set_motion` (or other motion input): the sails are at rest at
+the fixed pose from the builder, which places them in the CFD domain (revised in
+[Step 10 decisions](#step-10-decisions): a pose from the builder that is not the identity is
+allowed). The code is still structured so
 that moving wings later only need the motion input and an update of the affected cells:
 
 - the sampled CFD velocities are converted from world to body (identity for now) before use,
@@ -903,7 +907,8 @@ that moving wings later only need the motion input and an update of the affected
   - [ ] Inputs from the body-frame felt velocity; the freestream-based path uses the same felt
     velocity function as the solver.
 - `actuator_line`
-  - [ ] Identity pose built in (no motion input on the actuator line), explicit world-to-body and
+  - [x] Identity pose built in (step 10: a fixed pose from the builder, see
+    [Step 10 decisions](#step-10-decisions)) (no motion input on the actuator line), explicit world-to-body and
     body-to-world conversions at the boundaries.
 
 ### Interfaces, stormflow and docs
@@ -1192,7 +1197,7 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
    environment, inflow corrections, controller. Bug fixes 6–9.
 9. [x] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers), so that
    there is one way to rotate, see [Step 9 end state](#step-9-end-state).
-10. [ ] Actuator line boundaries (identity pose). Bug fix 10.
+10. [x] Actuator line boundaries (identity pose). Bug fix 10.
 11. [ ] Interfaces: the remaining interface work that is not forced by an earlier API change
     (new FMU parameters and the replacement of `use_motion_velocity_linear_as_freestream`, the
     consistency residual output, stormbird_setup, the FMU and Python reference comparison), and
@@ -2463,6 +2468,61 @@ Notes for the later steps:
   `known_missing_features_and_minor_bugs.md` (bug 1) refers to the removed function.
 - stormbird_setup has its own Python `SpatialVector.rotate_around_axis`, used by
   `wind_environment.py` and two examples; it is not part of the Rust API, and is not changed.
+
+### Step 10 decisions
+
+Settled with the user at the start of step 10 (2026-12-08). Readiness check: most of the boundary
+work was already done in steps 5 and 6 (sampled velocities rotated to body axes in
+`ActuatorLine::solve`, projected forces rotated to world axes in
+`update_sectional_forces_to_project`, `world_simulation_result` for the outputs), so bug 10 can no
+longer occur, but had no test. The actuator line gets its own rewrite soon, so step 10 only checks
+that the basics are correct, without new features.
+
+1. **A fixed pose from the builder is allowed** (replaces "identity pose built in" in
+   [Actuator line](#actuator-line)). The `translation` and `rotation` of the line force model
+   builder place the sails in the CFD domain; the pose is constant during the simulation, so body
+   and world differ but there is no motion. This is how the code already works (change log of step 5).
+2. **"No motion" is not enforced strictly.** The only requirement is that the actuator line has no
+   motion: no `set_motion`, and the body is at rest at the builder pose in every time step.
+   `ActuatorLine::line_force_model` stays public (the CFD interfaces use it), even though
+   `LineForceModel::set_pose` could change the pose. Motion in the actuator line is a later
+   feature, and a strict rule would be outdated then.
+3. **The CFD-facing fields and functions stay untyped** (`ctrl_points_velocity`,
+   `sectional_*_forces_to_project`, the cell and point functions), documented as world frame. A
+   deliberate exception to level 2 typing at the CFD boundary, to avoid changes in stormflow,
+   `cpp_actuator_line` and pystormflow before the rewrite of the actuator line.
+
+### Step 10 progress
+
+Done (2026-12-08), behaviour-preserving (the actuator line has no reference cases; no result
+changed):
+
+- `actuator_line::motion_at_rest(&LineForceModel)` is the one place where the motion of the
+  actuator line is made (the body at rest at the builder pose), used by `ActuatorLine::do_step` and
+  the dynamic wake of the lifting line correction (before, the same `AppliedMotion::at_rest` call
+  was written out in both).
+- Documentation: `ActuatorLine` states that the sails are fixed at the builder pose, and which
+  values are in the world frame (sampled velocities, points, forces to project) and which in the
+  body frame (the simulation result).
+- Test of bug 10, `projected_forces_are_in_the_world_frame` (`actuator_line/tests.rs`): with a
+  rotated and translated builder pose, the projected forces equal the circulatory and drag forces of
+  `world_simulation_result` (without realignment), and with and without realignment the circulation
+  is the same as for the identity pose and the projected forces are the identity-pose forces
+  rotated with the pose. Checked to fail when the body-frame forces are projected.
+- Change log: stormbird (bug fix 10 and the test). No interface changed.
+- Tests run (2026-12-08), all pass: stormbird `cargo test --release` (291 passed), also with
+  `--features parallel`, `--features single_precision` (289) and `--features padded_spatial_vectors`;
+  stormflow; `cpp_actuator_line` builds; pystormflow checks. No clippy warnings in `actuator_line`.
+
+Notes for the later steps:
+
+- **Book (step 12):** `actuator_line/simulation_overview.md` (the sails are fixed at the pose of the
+  line force model builder, which can place them in the CFD domain; the simulation result is in the
+  body frame, and the written results and pystormflow's `get_stormbird_simulation_result` are in the
+  world frame, with `world_simulation_result`), `actuator_line/force_projection.md` (the projected
+  forces are in the world frame), `actuator_line/stormflow.md` (the limitation about moving wings:
+  motion is not supported in the actuator line at all).
+- **Known bugs (step 12):** remove the actuator line item "Body-fixed output coordinate system".
 
 ### Local dependencies
 

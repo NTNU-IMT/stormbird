@@ -350,3 +350,141 @@ fn projection_settings_from_json() {
         r#"{"projection_function": {"chord_facter": 0.3}}"#
     ).is_err());
 }
+
+/// An actuator line model of a single foil with a fixed pose from the builder, without damping of
+/// the circulation
+fn actuator_line_with_pose(
+    translation: SpatialVector,
+    rotation: SpatialVector,
+    realign_sectional_forces: bool,
+) -> ActuatorLine {
+    use super::projection::ProjectionSettings;
+
+    let mut line_force_model = LineForceModelBuilder::new(10);
+
+    line_force_model.add_wing(WingBuilder {
+        section_points: vec![
+            SpatialVector::from([0.0, 0.0, 0.0]),
+            SpatialVector::from([0.0, 0.0, 5.0]),
+        ],
+        chord_vectors: vec![SpatialVector::from([1.0, 0.0, 0.0]); 2],
+        section_model: SectionModel::SingleElementFoil(Foil::default()),
+        ..Default::default()
+    });
+
+    line_force_model.translation = translation;
+    line_force_model.rotation = rotation;
+
+    ActuatorLineBuilder {
+        solver_settings: SolverSettings { damping_factor: 1.0 },
+        projection_settings: ProjectionSettings {
+            realign_sectional_forces,
+            project_sectional_drag: true,
+            ..Default::default()
+        },
+        ..ActuatorLineBuilder::new(line_force_model)
+    }.build().unwrap()
+}
+
+fn assert_vectors_close(a: &[SpatialVector], b: &[SpatialVector], scale: Float) {
+    assert_eq!(a.len(), b.len());
+
+    for (a, b) in a.iter().zip(b.iter()) {
+        assert!(
+            (*a - *b).length() <= tolerance(1e-9, 1e-4) * scale,
+            "Different vectors: {:?} != {:?}", a, b
+        );
+    }
+}
+
+#[test]
+/// Bug fix 10 (motion rework): the forces that are projected onto the CFD grid are in the world
+/// frame, also when the pose from the builder is rotated. Without realignment, the projected forces
+/// equal the circulatory and drag forces of the result converted to the world frame. With and
+/// without realignment, a rotated and translated pose with the sampled velocity rotated in the same
+/// way gives the same circulation, and projected forces that are the forces of the identity pose
+/// rotated with the pose.
+fn projected_forces_are_in_the_world_frame() {
+    use crate::common_utils::frames::{Body, Pose};
+    use stormath::frame::FrameVector;
+    use stormath::rotation::RotationType;
+
+    let translation = SpatialVector::from([10.0, -4.0, 2.0]);
+    let rotation = SpatialVector::from([
+        Float::to_radians(15.0), Float::to_radians(-10.0), Float::to_radians(120.0)
+    ]);
+
+    let pose = Pose::from_euler_angles(
+        FrameVector::from_raw(translation), rotation, RotationType::default()
+    );
+
+    let angle = Float::to_radians(6.0);
+    let body_velocity = VELOCITY * SpatialVector::from([angle.cos(), angle.sin(), 0.0]);
+    let world_velocity = pose.apply_vector(FrameVector::<Body>::from_raw(body_velocity)).raw();
+
+    let rotate = |vectors: &[SpatialVector]| -> Vec<SpatialVector> {
+        vectors.iter().map(|&v| pose.apply_vector(FrameVector::<Body>::from_raw(v)).raw()).collect()
+    };
+
+    for realign_sectional_forces in [false, true] {
+        let mut reference = actuator_line_with_pose(
+            SpatialVector::default(), SpatialVector::default(), realign_sectional_forces
+        );
+        let mut rotated = actuator_line_with_pose(translation, rotation, realign_sectional_forces);
+
+        let nr_span_lines = reference.line_force_model.nr_span_lines();
+
+        reference.ctrl_points_velocity = vec![body_velocity; nr_span_lines];
+        rotated.ctrl_points_velocity = vec![world_velocity; nr_span_lines];
+
+        reference.do_step(0.0, TIME_STEP);
+        rotated.do_step(0.0, TIME_STEP);
+
+        let reference_result = reference.simulation_result.as_ref().unwrap();
+        let rotated_result = rotated.simulation_result.as_ref().unwrap();
+
+        let force_scale = reference_result.sectional_forces.circulatory.iter()
+            .map(|f| f.length()).fold(0.0, Float::max);
+
+        assert!(force_scale > 0.0);
+        assert!(reference_result.sectional_forces.sectional_drag.iter().all(|f| f.length() > 0.0));
+
+        assert_all_close(
+            &reference_result.force_input.circulation_strength,
+            &rotated_result.force_input.circulation_strength,
+        );
+
+        assert_vectors_close(
+            &rotated.sectional_lift_forces_to_project,
+            &rotate(&reference.sectional_lift_forces_to_project),
+            force_scale,
+        );
+        assert_vectors_close(
+            &rotated.sectional_drag_forces_to_project,
+            &rotate(&reference.sectional_drag_forces_to_project),
+            force_scale,
+        );
+
+        if !realign_sectional_forces {
+            let world_result = rotated.world_simulation_result().unwrap();
+
+            assert_vectors_close(
+                &rotated.sectional_lift_forces_to_project,
+                &world_result.sectional_forces.circulatory,
+                force_scale,
+            );
+            assert_vectors_close(
+                &rotated.sectional_drag_forces_to_project,
+                &world_result.sectional_forces.sectional_drag,
+                force_scale,
+            );
+
+            // The body-frame forces are not the same as the projected forces, so the test would
+            // fail if the body-frame forces were projected
+            assert!(
+                (rotated.sectional_lift_forces_to_project[0] -
+                    rotated_result.sectional_forces.circulatory[0]).length() > 0.1 * force_scale
+            );
+        }
+    }
+}
