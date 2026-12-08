@@ -408,13 +408,14 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                         );
                     }
 
-                    // The results, with no wind, so that the felt velocity is due to the motion
-                    let felt_velocity = model.body_vectors_in_world_axes(
+                    // The results, with no wind, so that the felt velocity is due to the motion.
+                    // The solver result is in body axes.
+                    let felt_velocity = FrameVector::slice_as_raw(
                         &model.felt_ctrl_points_freestream_velocity(
                             &vec![FrameVector::zero(); nr_span_lines],
                             &applied_motion.body_velocity
                         )
-                    );
+                    ).to_vec();
 
                     let solver_result = SolverResult {
                         input_ctrl_points_velocity: felt_velocity.clone(),
@@ -426,7 +427,7 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
 
                     let result = model.calculate_simulation_result(
                         &solver_result,
-                        &vec![SpatialVector::default(); nr_span_lines],
+                        &vec![FrameVector::zero(); nr_span_lines],
                         time,
                         &applied_motion,
                     );

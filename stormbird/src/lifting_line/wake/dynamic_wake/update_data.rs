@@ -28,13 +28,13 @@ impl DynamicWake {
     /// * `time_step` - The current value of the time step
     /// * `line_force_model` - The line force model that the wake is based on
     /// * `felt_ctrl_points_velocity` - The felt freestream velocity at the ctrl points of the line
-    ///   force model in the current time step, in world axes
+    ///   force model in the current time step, rotated to world axes
     /// * `motion` - The motion of the body in the current time step
     pub fn update_before_solving(
         &mut self,
         time_step: Float,
         line_force_model: &LineForceModel,
-        felt_ctrl_points_velocity: &[SpatialVector],
+        felt_ctrl_points_velocity: &[FrameVector<World>],
         motion: &AppliedMotion,
     ) {
         self.update_wake_points_before_solving(
@@ -84,7 +84,7 @@ impl DynamicWake {
         &mut self,
         time_step: Float,
         line_force_model: &LineForceModel,
-        felt_ctrl_points_velocity: &[SpatialVector],
+        felt_ctrl_points_velocity: &[FrameVector<World>],
         motion: &AppliedMotion,
     ) {
         self.synchronize_first_points_to_wing_geometry(line_force_model);
@@ -175,15 +175,15 @@ impl DynamicWake {
             .collect()
     }
 
-    /// Converts velocities at the ctrl points to normalized directions at the span points, after 
-    /// removing the velocity component along the span lines.
+    /// Converts velocities at the ctrl points, in world axes, to normalized directions at the span
+    /// points, after removing the velocity component along the span lines.
     fn span_point_directions_from_ctrl_point_velocities(
         &self,
         line_force_model: &LineForceModel,
-        ctrl_points_velocity: &[SpatialVector]
+        ctrl_points_velocity: &[FrameVector<World>]
     ) -> Vec<SpatialVector> {
         let ctrl_points_velocity = line_force_model.remove_span_velocity(
-            ctrl_points_velocity, 
+            FrameVector::slice_as_raw(ctrl_points_velocity), 
             CoordinateSystem::Global
         );
     
@@ -197,7 +197,7 @@ impl DynamicWake {
     fn first_free_wake_points_direction_freestream(
         &self,
         line_force_model: &LineForceModel,
-        felt_ctrl_points_velocity: &[SpatialVector]
+        felt_ctrl_points_velocity: &[FrameVector<World>]
     ) -> Vec<SpatialVector> {
         self.span_point_directions_from_ctrl_point_velocities(
             line_force_model, 
@@ -224,14 +224,18 @@ impl DynamicWake {
             ) + motion.reference_frame_velocity
         }).collect();
 
-        let felt_span_points_velocity = line_force_model.body_vectors_in_world_axes(
+        // The felt velocity is computed in the body frame, and rotated to world axes, as the wake
+        // is in the world frame
+        let felt_span_points_velocity = line_force_model.pose.apply_vectors(
             &line_force_model.felt_span_points_freestream_velocity(
                 &span_points_air_velocity,
                 &motion.body_velocity
             )
         );
 
-        line_force_model.remove_span_velocity_at_span_points(&felt_span_points_velocity)
+        line_force_model.remove_span_velocity_at_span_points(
+            FrameVector::slice_as_raw(&felt_span_points_velocity)
+        )
             .iter()
             .map(|v| v.normalize())
             .collect()
@@ -242,7 +246,7 @@ impl DynamicWake {
     fn first_free_wake_points_direction(
         &self,
         line_force_model: &LineForceModel,
-        felt_ctrl_points_velocity: &[SpatialVector],
+        felt_ctrl_points_velocity: &[FrameVector<World>],
         motion: &AppliedMotion,
     ) -> Vec<SpatialVector> {
         // Calculate the directions depending on what settings is used
@@ -279,7 +283,7 @@ impl DynamicWake {
     fn move_first_free_wake_points_no_damping(
         &mut self,
         line_force_model: &LineForceModel,
-        felt_ctrl_points_velocity: &[SpatialVector],
+        felt_ctrl_points_velocity: &[FrameVector<World>],
         motion: &AppliedMotion,
     ) {
         let direction_vectors = self.first_free_wake_points_direction(
@@ -306,7 +310,7 @@ impl DynamicWake {
     fn move_first_free_wake_points_with_damping(
         &mut self,
         line_force_model: &LineForceModel,
-        felt_ctrl_points_velocity: &[SpatialVector],
+        felt_ctrl_points_velocity: &[FrameVector<World>],
         motion: &AppliedMotion,
     ) {
         let old_start_index = self.indices.nr_points_along_span;

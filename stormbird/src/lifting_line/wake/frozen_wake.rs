@@ -12,6 +12,7 @@ use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondi
 use crate::lifting_line::wake::quasi_steady_wake::QuasiSteadyWake;
 
 use stormath::matrix::Matrix;
+use stormath::rotation::RotationMatrix;
 use stormath::type_aliases::Float;
 
 use crate::lifting_line::wake::dynamic_wake::DynamicWake;
@@ -313,6 +314,25 @@ impl FrozenWake {
 
                 self.variable_velocity_factors[[ctrl_point_index, panel_index]] = induced_velocity;
             }
+        }
+    }
+
+    /// Rotates the fixed velocities and the velocity factors with the given rotation matrix, e.g.,
+    /// from world axes to body axes with the inverse rotation of the pose of the body.
+    ///
+    /// The frozen wake is built from the wake in the world frame, and is then rotated to body axes
+    /// once per time step, so that the solvers only work in the body frame. As the rotation is
+    /// linear, the induced velocities computed from the rotated wake are the rotated induced
+    /// velocities.
+    pub fn rotate_to_body_axes(&mut self, to_body: &RotationMatrix) {
+        for velocity in self.fixed_velocities.self_induced.iter_mut()
+            .chain(self.fixed_velocities.other_induced.iter_mut())
+        {
+            *velocity = to_body.apply(*velocity);
+        }
+
+        for factor in self.variable_velocity_factors.data.iter_mut() {
+            *factor = to_body.apply(*factor);
         }
     }
 

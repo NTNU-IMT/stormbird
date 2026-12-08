@@ -91,7 +91,10 @@ fn stored_velocity(
 
     let freestream = SpatialVector::from([5.0, 0.0, 0.0]);
     let wake_points_freestream = vec![freestream; wake.points.len()];
-    let ctrl_points_freestream = vec![freestream; line_force_model.nr_span_lines()];
+    let ctrl_points_freestream = vec![
+        stormath::frame::FrameVector::<crate::common_utils::frames::World>::from_raw(freestream);
+        line_force_model.nr_span_lines()
+    ];
     let circulation_strength = vec![3.0; line_force_model.nr_span_lines()];
 
     for _ in 0..5 {

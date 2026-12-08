@@ -7,6 +7,7 @@ use super::*;
 
 use crate::line_force_model::LineForceModel;
 use crate::common_utils::motion::AppliedMotion;
+use crate::common_utils::frames::World;
 
 impl DynamicWake {
     /// Function to initialize shape and strength of the wake, where the length is determined based
@@ -24,7 +25,7 @@ impl DynamicWake {
         &mut self, 
         line_force_model: &LineForceModel, 
         wake_building_velocity: SpatialVector, 
-        felt_ctrl_points_velocity: &[SpatialVector],
+        felt_ctrl_points_velocity: &[FrameVector<World>],
         time_step: Float,
         motion: &AppliedMotion,
     ) {
@@ -74,7 +75,10 @@ impl DynamicWake {
         let wake_building_velocity = (wake_length / nr_panels_per_line_element as Float) *
             average_chord_vector.normalize();
 
-        let felt_ctrl_points_velocity = vec![wake_building_velocity; line_force_model.nr_span_lines()];
+        let felt_ctrl_points_velocity = vec![
+            FrameVector::<World>::from_raw(wake_building_velocity);
+            line_force_model.nr_span_lines()
+        ];
 
         let motion = AppliedMotion::at_rest(
             line_force_model.pose, line_force_model.rotation_type, Default::default()

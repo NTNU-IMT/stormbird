@@ -202,8 +202,15 @@ fn record(result: &SimulationResult, simulation: &Simulation, state: &CaseState)
     output.insert("angles_of_attack", scalars(&result.force_input.angles_of_attack));
     output.insert("felt_velocity", vectors(&result.force_input.velocity));
     output.insert("acceleration", vectors(&result.force_input.acceleration));
-    output.insert("solver_input_velocity_world", vectors(&result.solver_input_ctrl_points_velocity));
-    output.insert("ctrl_points_world", vectors(&result.ctrl_points));
+    // The control points and the solver input velocity are in the frame of the result, so they are
+    // converted to the world frame for the series that are in world axes in both outputs
+    let world_result = result.to_world();
+
+    output.insert(
+        "solver_input_velocity_world",
+        vectors(&world_result.solver_input_ctrl_points_velocity)
+    );
+    output.insert("ctrl_points_world", vectors(&world_result.ctrl_points));
     output.insert("input_power", scalars(&result.input_power));
 
     output.insert("local_wing_angles", scalars(&line_force_model.local_wing_angles));

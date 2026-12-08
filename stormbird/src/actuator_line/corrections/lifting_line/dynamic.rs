@@ -13,6 +13,7 @@ use crate::lifting_line::wake::dynamic_wake::builder::DynamicWakeBuilder;
 use crate::lifting_line::wake::dynamic_wake::settings::FirstWakePointsDirection;
 use crate::line_force_model::LineForceModel;
 use crate::common_utils::motion::AppliedMotion;
+use crate::common_utils::frames::World;
 use crate::error::Error;
 
 use super::CorrectionSettings;
@@ -143,7 +144,7 @@ impl DynamicCorrectionWake {
                     wake.initialize_with_velocity_and_time_step(
                         line_force_model,
                         average_velocity,
-                        &vec![average_velocity; ctrl_points_velocity.len()],
+                        &vec![FrameVector::<World>::from_raw(average_velocity); ctrl_points_velocity.len()],
                         time_step,
                         &motion,
                     );
@@ -166,7 +167,7 @@ impl DynamicCorrectionWake {
                     wake.update_wake_points_before_solving(
                         time_step,
                         line_force_model,
-                        ctrl_points_velocity,
+                        FrameVector::<World>::slice_from_raw(ctrl_points_velocity),
                         &motion,
                     );
 

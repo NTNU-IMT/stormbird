@@ -6,6 +6,9 @@
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
+use stormath::frame::FrameVector;
+
+use crate::common_utils::frames::World;
 
 use crate::line_force_model::LineForceModel;
 use crate::lifting_line::singularity_elements::horseshoe_vortex::HorseshoeVortex;
@@ -41,8 +44,8 @@ impl QuasiSteadyWake {
         }
     }
 
-    /// Rebuilds the horseshoe vortices from the current state of the line force model and the
-    /// felt freestream velocity at the control points, in world axes.
+    /// Rebuilds the horseshoe vortices from the world snapshot of the line force model and the
+    /// felt freestream velocity at the control points, rotated to world axes.
     ///
     /// The trailing vortices follow the velocity felt by the wings at the span points, i.e., the
     /// freestream velocity minus the velocity due to the motion of the wings. The length of the
@@ -51,7 +54,7 @@ impl QuasiSteadyWake {
     pub fn update_geometry(
         &mut self,
         line_force_model: &LineForceModel,
-        felt_ctrl_points_velocity: &[SpatialVector],
+        felt_ctrl_points_velocity: &[FrameVector<World>],
     ) {
         let nr_span_lines = line_force_model.nr_span_lines();
 
@@ -63,7 +66,7 @@ impl QuasiSteadyWake {
         let wake_length = self.settings.wake_length_factor * average_chord_length;
 
         let span_point_velocities = line_force_model.span_point_values_from_ctrl_point_values(
-            felt_ctrl_points_velocity,
+            FrameVector::slice_as_raw(felt_ctrl_points_velocity),
             false
         );
 

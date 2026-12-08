@@ -382,6 +382,9 @@ fn check_output(function_name: &str, result: *const SimulationResult, out_is_nul
 
 /// The control points of the line elements, written as 3 doubles per point to `points_out`.
 ///
+/// The points are in the frame of the result, like the forces: the body frame with the `Body`
+/// output coordinate system, and the world frame with `Global`.
+///
 /// Returns the number of points written, or a negative error code: -20 if a pointer is null, -3 if
 /// `nr_points` is zero.
 ///

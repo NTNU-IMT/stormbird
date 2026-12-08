@@ -12,7 +12,7 @@ use stormath::type_aliases::Float;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// The coordinate system that forces, moments and other vector quantities are given in
 pub enum CoordinateSystem {
@@ -95,6 +95,20 @@ pub struct SectionalForces {
     pub total: Vec<SpatialVector>,
     /// The coordinate system of the forces data.
     pub coordinate_system: CoordinateSystem,
+}
+
+impl IntegratedValues {
+    /// Applies the function to each of the values, e.g., to rotate them to another frame
+    pub fn map(&self, f: impl Fn(SpatialVector) -> SpatialVector) -> Self {
+        Self {
+            circulatory: f(self.circulatory),
+            viscous_lift: f(self.viscous_lift),
+            sectional_drag: f(self.sectional_drag),
+            added_mass: f(self.added_mass),
+            gyroscopic: f(self.gyroscopic),
+            total: f(self.total),
+        }
+    }
 }
 
 impl SectionalForces {

@@ -11,7 +11,7 @@ use stormath::frame::{FramePoint, FrameVector};
 use stormath::type_aliases::Float;
 
 use crate::lifting_line::prelude::*;
-use crate::common_utils::frames::World;
+use crate::common_utils::frames::{Body, World};
 
 use super::simulation_builder::SimulationBuilder;
 use super::kinematics::KinematicsTracker;
@@ -222,7 +222,8 @@ impl Simulation {
             let wake_building_velocity = 
                 (averaged_air_velocity - motion.reference_frame_velocity).raw();
 
-            let felt_ctrl_points_velocity = self.line_force_model.body_vectors_in_world_axes(
+            // The wake is in the world frame, so the felt velocity is rotated to world axes
+            let felt_ctrl_points_velocity = self.line_force_model.pose.apply_vectors(
                 &self.line_force_model.felt_ctrl_points_freestream_velocity(
                     &vec![averaged_air_velocity; ctrl_points_air_velocity.len()],
                     &motion.body_velocity
@@ -255,9 +256,13 @@ impl Simulation {
     /// 
     /// # Steps that are performed in this function:
     /// - Apply the motion of the time step, see [`advance_motion`](Simulation::advance_motion).
-    /// - Updated the wake from the previous time step.
-    /// - Solve for new circulation strength with updated wake structure
-    /// - Calculate the forces, and update the state of the dynamic stall models, if any
+    /// - Compute the felt freestream velocity at the control points, in the body frame.
+    /// - Update the wake from the previous time step, in the world frame, with the world snapshot
+    ///   of the geometry and the felt velocity rotated to world axes.
+    /// - Build the frozen wake in the world frame, and rotate it to the body frame.
+    /// - Solve for new circulation strength with the updated wake structure, in the body frame.
+    /// - Calculate the forces in the body frame, and update the state of the dynamic stall models,
+    ///   if any.
     ///
     /// # Arguments
     /// - `time`: The current time of the simulation.
@@ -285,13 +290,18 @@ impl Simulation {
             self.initialize(ctrl_points_air_velocity, time_step, &motion);
         }
 
-        // NOTE: the solvers and the wakes work in world axes until the solvers are moved to the
-        // body frame, so the felt velocity is rotated to world axes here.
-        let felt_ctrl_points_freestream = self.line_force_model.body_vectors_in_world_axes(
-            &self.line_force_model.felt_ctrl_points_freestream_velocity(
-                ctrl_points_air_velocity,
-                &motion.body_velocity
-            )
+        let pose = self.line_force_model.pose;
+
+        let felt_ctrl_points_freestream = self.line_force_model.felt_ctrl_points_freestream_velocity(
+            ctrl_points_air_velocity,
+            &motion.body_velocity
+        );
+
+        // The wakes are in the world frame
+        let felt_ctrl_points_freestream_world = pose.apply_vectors(&felt_ctrl_points_freestream);
+
+        let world_ctrl_points = FramePoint::slice_as_raw(
+            &self.line_force_model.world_geometry.ctrl_points
         );
 
         match &mut self.wake_data {
@@ -300,31 +310,27 @@ impl Simulation {
                 wake.update_before_solving(
                     time_step, 
                     &self.line_force_model,
-                    &felt_ctrl_points_freestream,
+                    &felt_ctrl_points_freestream_world,
                     &motion,
                 );
 
                 // Use the updated wake model to update the frozen wake
-                self.frozen_wake.update_from_full_wake(
-                    FramePoint::slice_as_raw(&self.line_force_model.world_geometry.ctrl_points),
-                    wake
-                );
+                self.frozen_wake.update_from_full_wake(world_ctrl_points, wake);
             },
             WakeData::QuasiSteady(wake) => {
                 // Rebuild the horseshoe vortices for the current state
                 wake.update_geometry(
                     &self.line_force_model,
-                    &felt_ctrl_points_freestream
+                    &felt_ctrl_points_freestream_world
                 );
 
-                self.frozen_wake.update_from_quasi_steady_wake(
-                    FramePoint::slice_as_raw(&self.line_force_model.world_geometry.ctrl_points),
-                    wake
-                );
+                self.frozen_wake.update_from_quasi_steady_wake(world_ctrl_points, wake);
             }
         }
 
-        // Run the solver with the frozen wake
+        // The solvers work in the body frame
+        self.frozen_wake.rotate_to_body_axes(&pose.inverse().rotation_matrix());
+
         let solver_result = match &self.solver {
             Solver::Iterative(solver) => solver.solve(
                 &self.line_force_model,
@@ -362,12 +368,10 @@ impl Simulation {
 
         self.previous_circulation_strength = solver_result.circulation_strength.clone();
 
-        let ctrl_point_acceleration = self.kinematics.flow_acceleration(
-            &solver_result.output_ctrl_points_velocity, 
+        let ctrl_point_acceleration = self.flow_acceleration(
+            &solver_result.output_ctrl_points_velocity,
             time_step
         );
-        
-        self.kinematics.store_flow_velocity(&solver_result.output_ctrl_points_velocity, time_step);
 
         let simulation_result = self.line_force_model.calculate_simulation_result(
             &solver_result, 
@@ -381,6 +385,28 @@ impl Simulation {
         self.line_force_model.update_dynamic_stall_state(&simulation_result.force_input);
 
         simulation_result
+    }
+
+    /// The acceleration of the flow at the control points, in body axes, from the total felt
+    /// velocity of the current time step (in body axes), and stores the velocity in the history.
+    ///
+    /// The history is kept in world axes, so that the acceleration follows the control points in
+    /// a non-rotating frame (definition A in the motion rework plan), and the result is rotated to
+    /// body axes with the current pose.
+    fn flow_acceleration(
+        &mut self,
+        ctrl_points_velocity: &[SpatialVector],
+        time_step: Float,
+    ) -> Vec<FrameVector<Body>> {
+        let pose = self.line_force_model.pose;
+
+        let velocity_world = pose.apply_vectors(FrameVector::<Body>::slice_from_raw(ctrl_points_velocity));
+
+        let acceleration_world = self.kinematics.flow_acceleration(&velocity_world, time_step);
+
+        self.kinematics.store_flow_velocity(&velocity_world, time_step);
+
+        pose.inverse().apply_vectors(&acceleration_world)
     }
 
     /// Serialize the current wake as a legacy VTK PolyData buffer, so the wake geometry and

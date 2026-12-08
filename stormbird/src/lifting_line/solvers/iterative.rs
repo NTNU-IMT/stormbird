@@ -8,9 +8,11 @@ use serde::{Serialize, Deserialize};
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
+use stormath::frame::FrameVector;
 
 use crate::line_force_model::prelude::*;
 use crate::common_utils::prelude::*;
+use crate::common_utils::frames::Body;
 use crate::lifting_line::wake::prelude::*;
 use super::velocity_corrections::InducedVelocitySettings;
 
@@ -133,14 +135,20 @@ impl Iterative {
     /// Returns 1.0. Used as the default value for factors.
     pub fn default_one() -> Float {1.0}
 
-    /// Solves for the circulation strength, starting from the initial solution
+    /// Solves for the circulation strength, starting from the initial solution.
+    ///
+    /// The solver works in the body frame: the felt freestream velocity must be in body axes, and
+    /// the frozen wake must be rotated to body axes, see [`FrozenWake::rotate_to_body_axes`]. The
+    /// velocities in the result are in body axes.
     pub fn solve(
         &self,
         line_force_model: &LineForceModel,
-        felt_ctrl_points_freestream: &[SpatialVector],
+        felt_ctrl_points_freestream: &[FrameVector<Body>],
         frozen_wake: &mut FrozenWake,
         initial_solution: &[Float],
     ) -> SolverResult {
+        let felt_ctrl_points_freestream = FrameVector::slice_as_raw(felt_ctrl_points_freestream);
+
         let mut circulation_strength = self.initialize_circulation(
             line_force_model,
             felt_ctrl_points_freestream,
@@ -157,7 +165,7 @@ impl Iterative {
         
         let mut angles_of_attack = line_force_model.angles_of_attack(
             &ctrl_points_velocity,
-            CoordinateSystem::Global
+            CoordinateSystem::Body
         );
 
         let mut iterations = 0;
@@ -214,7 +222,7 @@ impl Iterative {
 
         let new_angles_of_attack = line_force_model.angles_of_attack(
             ctrl_points_velocity,
-            CoordinateSystem::Global
+            CoordinateSystem::Body
         );
 
         let nr_angles = angles_of_attack.len();
@@ -282,7 +290,7 @@ impl Iterative {
 
         let new_angles_of_attack = line_force_model.angles_of_attack(
             ctrl_points_velocity,
-            CoordinateSystem::Global
+            CoordinateSystem::Body
         );
 
         for i in 0..nr_ctrl_points {
@@ -373,7 +381,7 @@ impl Iterative {
 
             let linearized_result = linearized_solver.solve(
                 line_force_model,
-                felt_ctrl_points_freestream,
+                FrameVector::slice_from_raw(felt_ctrl_points_freestream),
                 frozen_wake
             );
 
@@ -402,7 +410,7 @@ impl Iterative {
 
         line_force_model.remove_span_velocity(
             &ctrl_points_velocity,
-            CoordinateSystem::Global
+            CoordinateSystem::Body
         )
     }
 

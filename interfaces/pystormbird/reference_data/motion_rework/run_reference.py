@@ -114,7 +114,8 @@ def record(result, time, model=None):
     values["angles_of_attack"] = [[v] for v in result.force_input.angles_of_attack]
     values["felt_velocity"] = [list(v) for v in result.force_input.velocity]
     values["acceleration"] = [list(v) for v in result.force_input.acceleration]
-    values["ctrl_points_world"] = [list(v) for v in result.ctrl_points]
+    # The control points are in the frame of the result, so they are converted to the world frame
+    values["ctrl_points_world"] = [list(v) for v in result.to_world().ctrl_points]
     values["input_power"] = [[v] for v in result.input_power]
     if model is not None:
         values["local_wing_angles"] = [[v] for v in model.local_wing_angles()]

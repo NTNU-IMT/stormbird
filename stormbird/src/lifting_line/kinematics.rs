@@ -14,7 +14,6 @@ use stormath::{
     finite_difference,
     frame::{FrameVector, RigidBodyVelocity, RigidTransform},
     rotation::RotationType,
-    spatial_vector::SpatialVector,
     type_aliases::Float,
 };
 
@@ -25,7 +24,7 @@ use crate::common_utils::motion::{AppliedMotion, BodyVelocityInput, MotionConsis
 /// The velocity at the control points in one time step, with the time step that ended there
 struct FlowHistoryEntry {
     /// Total felt velocity at the control points, in world axes
-    velocity: Vec<SpatialVector>,
+    velocity: Vec<FrameVector<World>>,
     /// The time step that ended with this velocity
     time_step: Float,
 }
@@ -219,11 +218,19 @@ impl KinematicsTracker {
     }
 
     /// The acceleration of the flow at the control points, from the history and the current total
-    /// felt velocity (world axes). Zero until two previous time steps are stored, and always zero in
-    /// steady mode.
-    pub fn flow_acceleration(&self, velocity: &[SpatialVector], time_step: Float) -> Vec<SpatialVector> {
+    /// felt velocity. Zero until two previous time steps are stored, and always zero in steady mode.
+    ///
+    /// The velocities are in world axes, so that the acceleration is the rate of change of the
+    /// felt velocity following each control point, measured in a non-rotating frame (definition A
+    /// in the motion rework plan). Differentiating the body-axis components directly would miss
+    /// the `ω × u` term from the rotation of the body axes.
+    pub fn flow_acceleration(
+        &self,
+        velocity: &[FrameVector<World>],
+        time_step: Float
+    ) -> Vec<FrameVector<World>> {
         if self.steady_mode || self.flow_history.len() < Self::FLOW_HISTORY_LENGTH {
-            return vec![SpatialVector::default(); velocity.len()];
+            return vec![FrameVector::zero(); velocity.len()];
         }
 
         let older = &self.flow_history[0];
@@ -233,17 +240,19 @@ impl KinematicsTracker {
         // newer one, and the time from the newer to the current velocity is the current time step
         let step_sizes = [newer.time_step, time_step];
 
-        velocity.iter().enumerate().map(|(i, &current)| {
-            finite_difference::first_derivative_second_order_backward_non_uniform(
-                &[older.velocity[i], newer.velocity[i], current],
-                step_sizes,
+        velocity.iter().enumerate().map(|(i, current)| {
+            FrameVector::from_raw(
+                finite_difference::first_derivative_second_order_backward_non_uniform(
+                    &[older.velocity[i].raw(), newer.velocity[i].raw(), current.raw()],
+                    step_sizes,
+                )
             )
         }).collect()
     }
 
     /// Stores the total felt velocity (world axes) of a completed time step. Does nothing in steady
     /// mode.
-    pub fn store_flow_velocity(&mut self, velocity: &[SpatialVector], time_step: Float) {
+    pub fn store_flow_velocity(&mut self, velocity: &[FrameVector<World>], time_step: Float) {
         if self.steady_mode {
             return;
         }
@@ -270,6 +279,7 @@ mod tests {
     use super::*;
 
     use stormath::rotation::Quaternion;
+    use stormath::spatial_vector::SpatialVector;
 
     #[test]
     /// A change in wing angle across ±π gives the short way around
@@ -418,7 +428,7 @@ mod tests {
         for (step, time_step) in time_steps.iter().enumerate() {
             time += time_step;
 
-            let current = [velocity(time), velocity(-time)];
+            let current = [velocity(time), velocity(-time)].map(FrameVector::<World>::from_raw);
             let result = tracker.flow_acceleration(&current, *time_step);
 
             if step >= 2 {
@@ -428,7 +438,7 @@ mod tests {
                     let tolerance = if cfg!(feature = "single_precision") { 1e-2 } else { 1e-9 };
 
                     assert!(
-                        (*actual - expected).length() < tolerance * expected.length(),
+                        (actual.raw() - expected).length() < tolerance * expected.length(),
                         "step {}: acceleration {:?}, expected {:?}", step, actual, expected
                     );
                 }

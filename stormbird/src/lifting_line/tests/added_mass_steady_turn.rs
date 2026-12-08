@@ -154,7 +154,11 @@ fn run_steady_turn(
         };
 
         let ctrl_points: Vec<SpatialVector> = result.ctrl_points.iter()
-            .map(|point| to_body_frame.apply_point(FramePoint::from_raw(*point)).raw())
+            .map(|point| match output_coordinate_system {
+                CoordinateSystem::Body => *point,
+                CoordinateSystem::Global => to_body_frame
+                    .apply_point(FramePoint::<World>::from_raw(*point)).raw(),
+            })
             .collect();
 
         results.push(StepResult {

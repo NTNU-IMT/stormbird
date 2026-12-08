@@ -12,6 +12,7 @@ This file contains an overview of the changes made to cstormbird, the C interfac
 
     The old functions changed the motion directly, and the motion was kept in the following time steps. Now, a time step without a call to `lifting_line_simulation_set_motion` keeps the previous pose with no velocity relative to the reference frame. Calls that set the position with `_set_translation_only` or `_set_rotation_only`, and the velocity with `_set_velocity_linear` and `_set_velocity_angular`, become one call with `STORMBIRD_BODY_VELOCITY_GIVEN`. The finite difference functions become one call with `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE`; the time step is no longer an argument.
 - `complete_sail_model_freestream_velocity` and `complete_sail_model_freestream_velocity_with_ship_velocity_vector` take a new `time_step` argument after `time`, with the time step of the next `complete_sail_model_do_step`. It is only used when the motion of the sails is set with finite difference velocities, to compute the velocity of the sails that is part of the apparent wind direction for the inflow corrections.
+- With the `Body` output coordinate system, `simulation_result_ctrl_points` gives the control points in the body frame, like the forces. Before, they were in the world frame for both output coordinate systems. See the Stormbird change log.
 
 ### Other changes
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.

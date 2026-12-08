@@ -67,7 +67,8 @@ fn force_input(
         amount_of_stall: vec![0.0; nr_span_lines],
         acceleration: vec![acceleration; nr_span_lines],
         rotation_velocity,
-        coordinate_system: CoordinateSystem::Global,
+        // The sectional forces are computed in the body frame. The pose is the identity here.
+        coordinate_system: CoordinateSystem::Body,
     }
 }
 

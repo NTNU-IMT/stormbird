@@ -111,12 +111,6 @@ impl LineForceModel {
         self.felt_freestream_velocity(&self.body_geometry.span_points, air_velocity, body_velocity)
     }
 
-    /// Rotates body-frame vectors to world axes with the current pose, as raw vectors. Used while
-    /// the solvers and the wakes still work in world axes.
-    pub fn body_vectors_in_world_axes(&self, vectors: &[FrameVector<Body>]) -> Vec<SpatialVector> {
-        FrameVector::slice_as_raw(&self.pose.apply_vectors(vectors)).to_vec()
-    }
-
     /// Return the angle of attack at each control point.
     ///
     /// The angle is defined as the rotation from the chord vector to the velocity vector, using the
@@ -148,8 +142,11 @@ impl LineForceModel {
     /// Returns the internal state as it should be supplied to the section models. Calculated from
     /// the internal state set on each wing, and potentially from the local flow velocity, with the
     /// appropriate conversion.
+    ///
+    /// # Arguments
+    /// * `velocity` - the velocity at each control point, in body axes
     pub fn section_models_internal_state(&self, velocity: &[SpatialVector]) -> Vec<Float> {
-        let angles_of_attack = self.angles_of_attack(velocity, CoordinateSystem::Global);
+        let angles_of_attack = self.angles_of_attack(velocity, CoordinateSystem::Body);
 
         let velocity_magnitudes: Vec<Float> = velocity.iter().map(|velocity| velocity.length()).collect();
 
@@ -546,52 +543,32 @@ impl LineForceModel {
         ).collect()
     }
 
-    /// Computes the input to the sectional force calculations from the result of a solver
+    /// Computes the input to the sectional force calculations from the result of a solver, in the
+    /// body frame.
     ///
-    /// The velocity and acceleration are in world axes, and the angular velocity of the body is
-    /// taken from the motion of the time step.
+    /// # Arguments
+    /// * `solver_result` - the result of the solver, with the velocities in body axes
+    /// * `ctrl_point_acceleration` - the acceleration of the flow at the control points, in body
+    ///   axes
+    /// * `motion` - the motion of the body in the time step, which gives the angular velocity of
+    ///   the body for the gyroscopic moments
     pub fn sectional_force_input(
         &self, 
         solver_result: &SolverResult,
-        ctrl_point_acceleration: &[SpatialVector],
+        ctrl_point_acceleration: &[FrameVector<Body>],
         motion: &AppliedMotion,
     ) -> SectionalForcesInput {
-        let angles_of_attack = self.angles_of_attack(
-            &solver_result.output_ctrl_points_velocity, 
-            CoordinateSystem::Global
-        );
+        let velocity = solver_result.output_ctrl_points_velocity.clone();
 
-        let section_models_internal_state = self.section_models_internal_state(
-            &solver_result.output_ctrl_points_velocity
-        );
+        let angles_of_attack = self.angles_of_attack(&velocity, CoordinateSystem::Body);
+
+        let section_models_internal_state = self.section_models_internal_state(&velocity);
 
         let amount_of_stall = self.amounts_of_stall(
             &angles_of_attack,
             &section_models_internal_state,
-            &solver_result.output_ctrl_points_velocity
+            &velocity
         );
-
-        let nr_span_lines = self.nr_span_lines();
-
-        let mut acceleration = ctrl_point_acceleration.to_vec();
-        
-        let mut rotation_velocity = motion.angular_velocity_world().raw();
-
-        let mut velocity = solver_result.output_ctrl_points_velocity.clone();
-
-        match self.output_coordinate_system {
-            CoordinateSystem::Body => {
-                let to_body = self.pose.inverse().rotation_matrix();
-
-                for i in 0..nr_span_lines {
-                    velocity[i] = to_body.apply(velocity[i]);
-                    acceleration[i] = to_body.apply(acceleration[i]);
-                }
-
-                rotation_velocity = motion.body_velocity.angular.raw();
-            },
-            CoordinateSystem::Global => {}
-        }
 
         SectionalForcesInput {
             circulation_strength: solver_result.circulation_strength.clone(),
@@ -599,14 +576,21 @@ impl LineForceModel {
             angles_of_attack,
             section_models_internal_state,
             amount_of_stall,
-            acceleration,
-            rotation_velocity,
-            coordinate_system: self.output_coordinate_system
+            acceleration: FrameVector::slice_as_raw(ctrl_point_acceleration).to_vec(),
+            rotation_velocity: motion.body_velocity.angular.raw(),
+            coordinate_system: CoordinateSystem::Body,
         }
     }
 
-    /// Calculates the forces on each line element, together with the gyroscopic moments.
+    /// Calculates the forces on each line element, together with the gyroscopic moments, in the
+    /// body frame. The input must be in the body frame, see
+    /// [`sectional_force_input`](LineForceModel::sectional_force_input).
     pub fn sectional_forces(&self, input: &SectionalForcesInput) -> SectionalForces {
+        assert!(
+            matches!(input.coordinate_system, CoordinateSystem::Body),
+            "The sectional forces must be computed from input in the body frame"
+        );
+
         let circulatory = self.sectional_circulatory_forces(
             &input.circulation_strength, 
             &input.velocity
@@ -638,7 +622,7 @@ impl LineForceModel {
             added_mass: self.sectional_added_mass_force(&input.acceleration),
             gyroscopic_moment: self.sectional_gyroscopic_moments(input.rotation_velocity),
             total: vec![SpatialVector::default(); self.nr_span_lines()],
-            coordinate_system: input.coordinate_system
+            coordinate_system: CoordinateSystem::Body
         };
 
         sectional_forces.compute_total();
@@ -654,15 +638,14 @@ impl LineForceModel {
     /// velocity and span lines. E.g., if the velocity is in the positive x direction, and the span 
     /// lines points in the positive z direction, a positive circulation strength will give a force 
     /// in the negative y-direction.
+    ///
+    /// The velocity must be in body axes, and the forces are in body axes.
     pub fn sectional_circulatory_forces(
         &self, 
         strength: &[Float], 
         velocity: &[SpatialVector]
     ) -> Vec<SpatialVector> {
-        let span_line_vectors = match self.output_coordinate_system {
-            CoordinateSystem::Global => span_line_relative_vectors(&self.world_geometry),
-            CoordinateSystem::Body => span_line_relative_vectors(&self.body_geometry),
-        };
+        let span_line_vectors = self.body_span_line_vectors();
 
         (0..self.nr_span_lines()).map(
             |index| {
@@ -678,7 +661,8 @@ impl LineForceModel {
     }
 
     /// Computes the viscous lift forces on each line element, i.e., the post-stall lift. Zero if the
-    /// viscous lift is included in the circulation.
+    /// viscous lift is included in the circulation. The velocity must be in body axes, and the
+    /// forces are in body axes.
     pub fn viscous_lift_forces(
         &self, 
         angles_of_attack: &[Float],
@@ -694,11 +678,7 @@ impl LineForceModel {
                 velocity
             );
     
-            // The span lines must be in the same coordinate system as the velocity
-            let span_line_vectors = match self.output_coordinate_system {
-                CoordinateSystem::Global => span_line_relative_vectors(&self.world_geometry),
-                CoordinateSystem::Body => span_line_relative_vectors(&self.body_geometry),
-            };
+            let span_line_vectors = self.body_span_line_vectors();
 
             (0..self.nr_span_lines()).map(
                 |index| {
@@ -749,31 +729,15 @@ impl LineForceModel {
     /// more information about the motion of the wing to be included as arguments.
     ///
     /// # Argument
-    /// * `acceleration` - the acceleration of the flow at each control point. That is, if the only
-    ///   velocity is due to the motion of the wings, the acceleration will be opposite to the motion
-    ///   of the wings.
+    /// * `acceleration` - the acceleration of the flow at each control point, in body axes. That is,
+    ///   if the only velocity is due to the motion of the wings, the acceleration will be opposite
+    ///   to the motion of the wings.
     pub fn sectional_added_mass_force(
         &self, 
         acceleration: &[SpatialVector],
     ) -> Vec<SpatialVector> {
-        match self.output_coordinate_system {
-            CoordinateSystem::Global => self.sectional_added_mass_force_in_frame(
-                &self.world_geometry, acceleration
-            ),
-            CoordinateSystem::Body => self.sectional_added_mass_force_in_frame(
-                &self.body_geometry, acceleration
-            ),
-        }
-    }
+        let geometry = &self.body_geometry;
 
-    /// Calculates the added mass force on each line element, with the acceleration given in the
-    /// same frame as the geometry. See
-    /// [`sectional_added_mass_force`](LineForceModel::sectional_added_mass_force).
-    fn sectional_added_mass_force_in_frame<F: Frame>(
-        &self,
-        geometry: &LineGeometry<F>,
-        acceleration: &[SpatialVector],
-    ) -> Vec<SpatialVector> {
         let mut forces = vec![SpatialVector::default(); self.nr_span_lines()];
 
         for (wing_index, wing_indices) in self.wing_indices.iter().enumerate() {
@@ -810,15 +774,13 @@ impl LineForceModel {
     /// length. Virtual line elements get no moment.
     ///
     /// # Arguments
-    /// * `rotation_velocity` - the rotational velocity of the whole line force model
+    /// * `rotation_velocity` - the angular velocity of the body, in body axes. The moments are in
+    ///   body axes.
     pub fn sectional_gyroscopic_moments(
         &self, 
         rotation_velocity: SpatialVector
     ) -> Vec<SpatialVector> {
-        let span_line_vectors = match self.output_coordinate_system {
-            CoordinateSystem::Global => span_line_relative_vectors(&self.world_geometry),
-            CoordinateSystem::Body => span_line_relative_vectors(&self.body_geometry),
-        };
+        let span_line_vectors = self.body_span_line_vectors();
 
         let mut moments = vec![SpatialVector::default(); self.nr_span_lines()];
 
@@ -857,9 +819,7 @@ impl LineForceModel {
     /// Calculates the lift coefficient on each line element based on the given circulation and
     /// velocity.
     ///
-    /// The velocity must be in the global coordinate system, as it is in all the solvers. The
-    /// circulatory force is therefore computed with the global span lines here, independently of
-    /// the output coordinate system of the model, which is only used for the results.
+    /// The velocity must be in body axes, as it is in all the solvers.
     pub fn lift_coefficient_from_circulation(
         &self,
         strength: &[Float],
@@ -868,7 +828,7 @@ impl LineForceModel {
         (0..self.nr_span_lines()).map(|i_span| {
             // The magnitude of the circulatory force, as in `sectional_circulatory_forces`
             let force = strength[i_span] * self.density *
-                velocity[i_span].cross(self.world_geometry.span_lines[i_span].relative_vector().raw()).length();
+                velocity[i_span].cross(self.body_geometry.span_lines[i_span].relative_vector().raw()).length();
 
             let sign = -strength[i_span].signum();
 
@@ -980,31 +940,35 @@ impl LineForceModel {
     }
 
     /// Computes the full simulation result, including sectional and integrated forces and moments,
-    /// from the result of a solver
+    /// from the result of a solver.
+    ///
+    /// The result is computed in the body frame, with the moments about the body origin. If the
+    /// output coordinate system of the model is `Global`, it is converted to the world frame with
+    /// [`SimulationResult::to_world`] before it is returned.
     ///
     /// # Arguments
-    /// * `solver_result` - the result of the solver
-    /// * `ctrl_point_acceleration` - the acceleration of the flow at the control points, in world
+    /// * `solver_result` - the result of the solver, with the velocities in body axes
+    /// * `ctrl_point_acceleration` - the acceleration of the flow at the control points, in body
     ///   axes
     /// * `time` - the time of the result
     /// * `motion` - the motion of the body in the time step
     pub fn calculate_simulation_result(
         &self, 
         solver_result: &SolverResult,
-        ctrl_point_acceleration: &[SpatialVector],
+        ctrl_point_acceleration: &[FrameVector<Body>],
         time: Float,
         motion: &AppliedMotion,
     ) -> SimulationResult {
         let force_input = self.sectional_force_input(solver_result, ctrl_point_acceleration, motion);
 
-        let ctrl_points = FramePoint::slice_as_raw(&self.world_geometry.ctrl_points).to_vec();
+        let ctrl_points = FramePoint::slice_as_raw(&self.body_geometry.ctrl_points).to_vec();
         let sectional_forces   = self.sectional_forces(&force_input);
         let integrated_forces = sectional_forces.integrate_forces(self);
         let integrated_moments = sectional_forces.integrate_moments(self);
 
         let input_power = self.input_power(&force_input);
 
-        SimulationResult {
+        let result = SimulationResult {
             time,
             ctrl_points,
             solver_input_ctrl_points_velocity: solver_result.input_ctrl_points_velocity.clone(),
@@ -1017,7 +981,18 @@ impl LineForceModel {
             residual: solver_result.residual,
             wing_indices: self.wing_indices.clone(),
             motion: *motion,
+        };
+
+        match self.output_coordinate_system {
+            CoordinateSystem::Body => result,
+            CoordinateSystem::Global => result.to_world(),
         }
+    }
+
+    /// The vector from the start to the end point of each span line in the body frame, as raw
+    /// vectors, for the force calculations
+    fn body_span_line_vectors(&self) -> Vec<SpatialVector> {
+        self.body_geometry.span_lines.iter().map(|line| line.relative_vector().raw()).collect()
     }
 }
 
@@ -1047,10 +1022,4 @@ fn angles_of_attack_in_frame<F: Frame>(
             0.0
         }
     }).collect()
-}
-
-/// Returns the vector from the start to the end point of each span line, as raw vectors, for force
-/// calculations where the velocity is given as raw vectors in the same frame as the geometry.
-fn span_line_relative_vectors<F: Frame>(geometry: &LineGeometry<F>) -> Vec<SpatialVector> {
-    geometry.span_lines.iter().map(|line| line.relative_vector().raw()).collect()
 }

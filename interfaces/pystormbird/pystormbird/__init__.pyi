@@ -69,9 +69,22 @@ class SimulationResult:
     @property
     def wing_indices(self) -> list[list[int]]: ...
 
+    @property
+    def frame(self) -> str:
+        """The frame of the result: "Body" or "Global" (the world frame)."""
+        ...
+
     def integrated_forces_sum(self) -> list[float]: ...
     def integrated_moments_sum(self) -> list[float]: ...
     def input_power_sum(self) -> float: ...
+    def to_world(self) -> "SimulationResult":
+        """The result converted to the world frame, with the pose of the body in the result.
+
+        Vectors are rotated, the control points are transformed, and the moments are moved from
+        the body origin to the world origin. A result that is already in the world frame is
+        returned unchanged.
+        """
+        ...
 
 
 class SingleSailResult:

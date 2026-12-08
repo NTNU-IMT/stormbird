@@ -224,6 +224,20 @@ impl SimulationResult {
     pub fn input_power_sum(&self) -> f64 {
         self.data.input_power.iter().sum()
     }
+
+    /// The result converted to the world frame, with the pose of the body in the result: vectors
+    /// are rotated, the control points are transformed, and the moments are moved from the body
+    /// origin to the world origin. A result that is already in the world frame is returned
+    /// unchanged.
+    pub fn to_world(&self) -> SimulationResult {
+        SimulationResult { data: self.data.to_world() }
+    }
+
+    #[getter]
+    /// The frame of the result: "Body" or "Global" (the world frame)
+    pub fn frame(&self) -> String {
+        format!("{:?}", self.data.frame())
+    }
 }
 
 impl SimulationResult {

@@ -5,6 +5,7 @@
 //! Implementation of actuator line functionality.
 
 use stormath::frame::{FramePoint, FrameVector};
+use crate::common_utils::frames::{Body, World};
 use std::fs;
 use std::path::Path;
 
@@ -168,7 +169,7 @@ impl ActuatorLine {
             let solver_result = self.solve(time, time_step);
 
             let ctrl_point_acceleration = vec![
-                SpatialVector::default();
+                FrameVector::<Body>::zero();
                 self.line_force_model.nr_span_lines()
             ];
 
@@ -451,14 +452,20 @@ impl ActuatorLine {
 
     /// Takes the estimated velocity at the control points as input and calculates a simulation
     /// result from the line force model.
+    ///
+    /// The sampled velocities are in the world frame (the frame of the CFD solver), while the
+    /// circulation and the forces are computed in the body frame of the line force model, so the
+    /// velocities are rotated to body axes first. The velocities in the result are in body axes.
     pub fn solve(&mut self, time: Float, time_step: Float) -> SolverResult {
         self.update_lifting_line_correction(time, time_step);
 
-        let corrected_ctrl_points_velocity = self.corrected_ctrl_points_velocity(time);
+        let corrected_ctrl_points_velocity = self.vectors_in_body_axes(
+            &self.corrected_ctrl_points_velocity(time)
+        );
 
         let angles_of_attack = self.line_force_model.angles_of_attack(
             &corrected_ctrl_points_velocity,
-            CoordinateSystem::Global
+            CoordinateSystem::Body
         );
 
         let internal_states = self.line_force_model.section_models_internal_state(
@@ -513,12 +520,21 @@ impl ActuatorLine {
         );
 
         SolverResult {
-            input_ctrl_points_velocity: self.ctrl_points_velocity.clone(),
+            input_ctrl_points_velocity: self.vectors_in_body_axes(&self.ctrl_points_velocity),
             circulation_strength,
             output_ctrl_points_velocity: corrected_ctrl_points_velocity,
             iterations: 1,
             residual,
         }
+    }
+
+    /// Rotates vectors from world axes, i.e., the axes of the CFD solver, to the body axes of the
+    /// line force model
+    fn vectors_in_body_axes(&self, vectors: &[SpatialVector]) -> Vec<SpatialVector> {
+        let body_vectors = self.line_force_model.pose.inverse()
+            .apply_vectors(FrameVector::<World>::slice_from_raw(vectors));
+
+        FrameVector::slice_as_raw(&body_vectors).to_vec()
     }
 
     /// Writes the resulting values from the line force model to a file. Does nothing if there are
@@ -567,11 +583,28 @@ impl ActuatorLine {
         
         if let Some(simulation_result) = &self.simulation_result {
             // Same as the circulatory forces in the simulation result, but computed from the
-            // projected circulation
+            // projected circulation. The forces are computed in the body frame, and are given in
+            // the same frame as the simulation result.
+            let pose = simulation_result.motion.pose;
+
+            let body_velocity = match simulation_result.frame() {
+                CoordinateSystem::Body => simulation_result.force_input.velocity.clone(),
+                CoordinateSystem::Global => self.vectors_in_body_axes(
+                    &simulation_result.force_input.velocity
+                ),
+            };
+
             let circulatory_forces = self.line_force_model.sectional_circulatory_forces(
                 &self.projected_circulation_strength,
-                &simulation_result.force_input.velocity
+                &body_velocity
             );
+
+            let circulatory_forces: Vec<SpatialVector> = match simulation_result.frame() {
+                CoordinateSystem::Body => circulatory_forces,
+                CoordinateSystem::Global => FrameVector::slice_as_raw(&pose.apply_vectors(
+                    FrameVector::<Body>::slice_from_raw(&circulatory_forces)
+                )).to_vec(),
+            };
 
             for (line_index, &circulatory_force) in circulatory_forces.iter().enumerate().take(nr_span_lines) {
                 let mut lift_force = circulatory_force;

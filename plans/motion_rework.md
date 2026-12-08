@@ -1684,6 +1684,71 @@ Notes for the later steps:
   - Editing files with Python on Windows: write with `newline=''`, otherwise the files get CRLF
     line endings.
 
+### Step 5 decisions
+
+Settled with the user at the start of step 5 (2026-12-08):
+
+1. **`output_coordinate_system` until step 6.** The core (solvers, force calculations, moments)
+   always works in the body frame, and `calculate_simulation_result` always computes a body-frame
+   result. With the `Global` setting, the result is converted with the new
+   `SimulationResult::to_world()` before it is returned, so the FMU, the interfaces and both outputs
+   of the reference harness keep their values. With the `Body` setting, `ctrl_points` and
+   `solver_input_ctrl_points_velocity` in the result become body-frame (today they are world-frame
+   in both outputs); this is a breaking change for the change logs, and the harness adapter and the
+   controller helpers are adjusted.
+2. **Results stay untyped.** `SimulationResult`, `SectionalForces` and `SectionalForcesInput` keep
+   `SpatialVector` fields (same JSON), documented as body-frame. `to_world()` returns a
+   `SimulationResult` as well. Until step 6, the existing `coordinate_system` tags show which frame
+   a result is in. (A deliberate exception to level 2 typing, to keep the interfaces simple.)
+3. **Bug fix 3: split storage of the wake convection velocity.** The freestream part is taken from
+   the samples given to `do_step` and stored *before* the wake points are moved, so that each
+   sample advances the point it was taken at. The induced part is computed at the end of the step,
+   as today. Uniform wind gives identical results, so only the bug 3 case should change.
+4. **Bug fix 4: reference mass from the full chord length.** The chord is projected into the
+   section plane only for the split of the acceleration into normal and chordwise parts. The
+   reference mass keeps `chord_lengths` (the length of the full chord vector), as the lift and drag
+   areas do.
+5. **Commit order** (as in step 4): (1) restructuring, behaviour-preserving; (2) bug fix 3; (3) bug
+   fix 4.
+
+### Step 5 progress
+
+- [x] Commit 1, behaviour-preserving (2026-12-08):
+  - Solvers (`Iterative`, `Linearized`) take the felt freestream velocity as `&[FrameVector<Body>]`
+    and work with the body geometry (`CoordinateSystem::Body` in the remaining calls of
+    `angles_of_attack` and `remove_span_velocity`); the `SolverResult` is in body axes.
+  - `FrozenWake::rotate_to_body_axes`: the frozen wake is built in the world frame from the world
+    snapshot, and its fixed velocities and velocity factors are rotated to body axes once per time
+    step in `do_step`.
+  - Force calculations always in the body frame (the `match output_coordinate_system` blocks in
+    `force_calculations.rs` are gone, as is `sectional_added_mass_force_in_frame`);
+    `section_models_internal_state` and `lift_coefficient_from_circulation` use the body geometry.
+    `calculate_simulation_result` builds the body result and converts it with
+    `SimulationResult::to_world` for the `Global` setting (decision 1).
+  - The flow history stays in world axes (definition A): `Simulation::flow_acceleration` rotates the
+    total felt velocity to world axes, and the acceleration back to body axes. The tracker API is
+    typed (`FrameVector<World>`).
+  - The wakes take the felt velocity as `&[FrameVector<World>]` (the body felt velocity rotated with
+    the pose, which is also the shedding direction); `body_vectors_in_world_axes` is removed. The
+    wakes still get the `LineForceModel` and read its `world_geometry` (the snapshot), which was
+    judged enough for "world snapshot as input".
+  - **Actuator line, ahead of step 10:** as the force functions are now body-only, `ActuatorLine::
+    solve` rotates the sampled world velocities to body axes before the circulation and forces,
+    and `update_sectional_forces_to_project` computes the projected circulatory forces in the body
+    frame and rotates them to the frame of the result. This keeps the results unchanged for any
+    builder pose. The projection itself (bug 10) is not changed.
+  - `SimulationResult::to_world`, `frame`, `IntegratedValues::map`; the controller helpers
+    (`felt_velocity_minus_rotational_motion`, `felt_input_velocity_minus_rotational_motion`) work
+    for both frames and return world axes, as before. pystormbird: `SimulationResult.to_world()` and
+    `frame`. cstormbird: documentation of `simulation_result_ctrl_points`.
+  - Harness adapters (stormbird and Python): `ctrl_points_world` and `solver_input_velocity_world`
+    come from `to_world()`. All 26 stormbird cases, the 8 FMU cases and the 22 Python cases match.
+    `bug8_optimal_loading_with_rotated_pose` did **not** change in step 5 (the `Global` output is
+    unchanged), so it stays with step 8.
+  - New tests in `lifting_line/tests/body_frame_results.rs`: `Global` output equals the body result
+    converted with `to_world` (both wake types, added mass), moments about the body and the world
+    origin, and rotating the whole setup (pose and wind) gives the same body-frame results.
+
 ### Step 9 end state
 
 Decided with the user after step 1 (2026-12-08). Goal: one way to define and apply a rotation,
