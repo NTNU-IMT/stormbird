@@ -230,10 +230,6 @@ impl Simulation {
                 )
             );
 
-            for i in 0..wake.velocity_at_points.len() {
-                wake.velocity_at_points[i] = wake_building_velocity;
-            }
-
             wake.initialize_with_velocity_and_time_step(
                 &self.line_force_model,
                 wake_building_velocity,
@@ -286,7 +282,9 @@ impl Simulation {
             &freestream_velocity[0..nr_ctrl_points]
         );
 
-        if !self.first_time_step_completed {
+        let first_time_step = !self.first_time_step_completed;
+
+        if first_time_step {
             self.initialize(ctrl_points_air_velocity, time_step, &motion);
         }
 
@@ -306,6 +304,21 @@ impl Simulation {
 
         match &mut self.wake_data {
             WakeData::Dynamic(wake) => {
+                // The freestream is sampled at the wake points as they were before the time step,
+                // so it is stored before the points are moved, and each sample moves the point it
+                // was taken at. In the first time step, the wake is built by the initialization
+                // instead, with the velocity at the control points, as the samples belong to the
+                // wake from before the initialization.
+                if !first_time_step {
+                    // The wake points move with the air, relative to the reference frame
+                    let wake_points_freestream: Vec<SpatialVector> = freestream_velocity[nr_ctrl_points..]
+                        .iter()
+                        .map(|velocity| *velocity - motion.reference_frame_velocity.raw())
+                        .collect();
+
+                    wake.set_freestream_velocity_at_points(&wake_points_freestream);
+                }
+
                 // Update the full wake model based on the current state
                 wake.update_before_solving(
                     time_step, 
@@ -350,16 +363,7 @@ impl Simulation {
         // Update the wake model after solving
         match &mut self.wake_data {
             WakeData::Dynamic(wake) => {
-                // The wake points move with the air, relative to the reference frame
-                let wake_points_velocity: Vec<SpatialVector> = freestream_velocity[nr_ctrl_points..]
-                    .iter()
-                    .map(|velocity| *velocity - motion.reference_frame_velocity.raw())
-                    .collect();
-
-                wake.update_after_solving(
-                    &solver_result.circulation_strength,
-                    &wake_points_velocity,
-                );
+                wake.update_after_solving(&solver_result.circulation_strength);
             },
             WakeData::QuasiSteady(wake) => {
                 wake.update_strengths(&solver_result.circulation_strength);

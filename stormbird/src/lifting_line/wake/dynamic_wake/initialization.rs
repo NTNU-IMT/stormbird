@@ -33,6 +33,8 @@ impl DynamicWake {
         
         self.strengths = vec![0.0; nr_panels];
 
+        self.freestream_velocity_at_points = vec![wake_building_velocity; self.points.len()];
+        self.induced_velocity_at_points = vec![SpatialVector::default(); self.points.len()];
         self.velocity_at_points = vec![wake_building_velocity; self.points.len()];
 
         self.synchronize_first_points_to_wing_geometry(line_force_model);

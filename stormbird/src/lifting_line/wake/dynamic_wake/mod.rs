@@ -55,8 +55,19 @@ pub struct DynamicWake {
     pub indices: WakeIndices,
     /// The points making up the vortex wake
     pub points: Vec<SpatialVector>,
-    /// The velocity at each point in the wake
+    /// The velocity at each point in the wake, relative to the reference frame, which the points
+    /// are moved with. The sum of the
+    /// [`freestream_velocity_at_points`](DynamicWake::freestream_velocity_at_points) and the
+    /// [`induced_velocity_at_points`](DynamicWake::induced_velocity_at_points).
     pub velocity_at_points: Vec<SpatialVector>,
+    /// The freestream part of the velocity at each point in the wake, i.e., the air velocity
+    /// relative to the reference frame, sampled at the current position of the point. Set with
+    /// [`set_freestream_velocity_at_points`](DynamicWake::set_freestream_velocity_at_points)
+    /// before the points are moved.
+    pub freestream_velocity_at_points: Vec<SpatialVector>,
+    /// The induced part of the velocity at each point in the wake, computed at the end of each
+    /// time step, at the points where the induced velocities are used. Zero at the other points.
+    pub induced_velocity_at_points: Vec<SpatialVector>,
     /// The strengths of the panels
     pub strengths: Vec<Float>,
     /// The viscous core length of each panel

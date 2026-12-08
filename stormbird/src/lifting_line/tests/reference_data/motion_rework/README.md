@@ -134,6 +134,7 @@ Checks of the cases and the adapter that were done when the reference was made:
 | `bug1_rotation_close_to_half_turn` | 1 | 4 |
 | `bug2_added_mass_non_uniform_time_steps` | 2 | 4 |
 | `bug3_height_varying_wind_heave_dynamic` | 3 | 5 |
+| `dyn_yaw_rate_zyx_given_body` | 3 | 5 |
 | `bug4_added_mass_chord_not_orthogonal_to_span` | 4 | 5 |
 | `bug5_kinked_wing_with_wing_angle` | 5 | 7 |
 | `bug6_corrections_with_ship_velocity_as_translation` | 6 | 8 |
@@ -146,6 +147,16 @@ Checks of the cases and the adapter that were done when the reference was made:
 time step is π − 1e-3, while the old function only got the sign wrong within about 1e-6 of π. The
 case still checks a rotation of almost a half turn in each step, with angles that are not wrapped.
 Bug fix 1 is tested with rotations of π − 5e-7 in the unit tests of `lifting_line::kinematics`.
+
+`dyn_yaw_rate_zyx_given_body` changed with bug fix 3 (step 5), although the wind is uniform: the
+reference frame velocity `U_ref` of the case varies in time (the ship speed is given in the
+rotating body axes), and the old code moved the wake points with the freestream (wind − `U_ref`)
+of the previous time step. The wake points are now moved with the freestream of the current time
+step, which is the same time level as the finite difference velocity, so that a time-varying
+`U_ref` is equivalent to the same motion given as translation (tested in
+`lifting_line::tests::wake_convection`). The largest change is about `7e-4` of the scale of the
+forces. The FMU case `fmu_given_body_velocity_as_freestream_degrees` changed for the same reason
+(the ship velocity is in the freestream).
 
 All other cases must reproduce the reference in all steps. Each bug-fix commit may only regenerate
 the cases of its bug, unless the plan is updated with the reason.

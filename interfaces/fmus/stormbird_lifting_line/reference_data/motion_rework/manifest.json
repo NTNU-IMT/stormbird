@@ -6,6 +6,11 @@
       "file": "fmu_added_mass_variable_time_steps.json",
       "bug": 2,
       "step": 4
+    },
+    {
+      "file": "fmu_given_body_velocity_as_freestream_degrees.json",
+      "bug": 3,
+      "step": 5
     }
   ]
 }

@@ -1023,7 +1023,7 @@ step must still reproduce the reference results.
 |---|---|---|---|---|
 | 1 | Angular-velocity sign close to a half turn | log map of the relative rotation | 4 | constant rotation close to π, with signed axes, gives the exact angular velocity |
 | 2 | Flow acceleration assumes a constant time step | tracker with time-step history | 4 | non-uniform time steps against an analytical acceleration |
-| 3 | Dynamic-wake freestream samples refer to the old geometry | step ordering, world snapshot | 5 | height-varying wind with heave: samples equal the wind at the current positions |
+| 3 | Dynamic-wake freestream samples refer to the old geometry (and, found in step 5, to the freestream of the previous time step, which matters with a time-varying `U_ref` or ship velocity in the freestream) | step ordering, world snapshot; freestream and induced parts of the wake velocity stored separately | 5 | height-varying wind with heave: wake points move with the wind at their own positions; a time-varying `U_ref` gives the same forces as the same motion given as translation |
 | 4 | Added-mass decomposition for nonorthogonal chord and span | chord projected into the section plane | 5 | chord not orthogonal to the span, against an analytical force |
 | 5 | Wing angle only rotates the chords, not the span lines (found during planning) | whole wing rotated around the stored axis | 7 | kinked wing with a wing angle, against analytical geometry |
 | 6 | Inflow corrections depend on how ship motion is supplied | single felt velocity, corrections on the felt velocity | 8 | ship speed as apparent wind, as `U_ref`, and as pose change give the same forces |
@@ -1748,6 +1748,22 @@ Settled with the user at the start of step 5 (2026-12-08):
   - New tests in `lifting_line/tests/body_frame_results.rs`: `Global` output equals the body result
     converted with `to_world` (both wake types, added mass), moments about the body and the world
     origin, and rotating the whole setup (pose and wind) gives the same body-frame results.
+- [x] Commit 2, bug fix 3 (2026-12-08):
+  - `DynamicWake` stores the velocity of the wake points in two parts (decision 3):
+    `freestream_velocity_at_points`, set with `set_freestream_velocity_at_points` before
+    `update_before_solving`, and `induced_velocity_at_points`, computed in `update_after_solving`
+    (which no longer takes the freestream). `do_step` samples the freestream at the current wake
+    points (minus `U_ref` of the same step) after the motion is advanced and before the wake is
+    moved, so the points move with the wind at their own positions. The actuator line correction
+    sets the freestream from its own samples.
+  - Found while doing this: the old code also used the freestream (and `U_ref`) of the previous
+    time step, so a time-varying `U_ref` or ship velocity in the freestream lagged one step. This is
+    part of the same fix (added to the bug 3 row). Shown by
+    `time_varying_reference_frame_velocity_is_equivalent_to_translation`.
+  - Regenerated: stormbird and Python `bug3_height_varying_wind_heave_dynamic` (up to 5e-5 of the
+    force scale) and `dyn_yaw_rate_zyx_given_body` (up to 7e-4, U_ref rotates with the heading); FMU
+    `fmu_given_body_velocity_as_freestream_degrees` (a few 1e-6). All others match.
+  - New tests in `lifting_line/tests/wake_convection.rs` (both fail on the old code).
 
 ### Step 9 end state
 

@@ -48,15 +48,33 @@ impl DynamicWake {
         self.stream_strength_values_downstream();
     }
 
-    /// Update the wake geometry and strength based on the final solution at a time step.
+    /// Sets the freestream part of the velocity that the wake points are moved with, i.e., the air
+    /// velocity relative to the reference frame at each wake point.
     ///
-    /// This will:
-    /// 1) stream the wake points downstream
-    /// 2) stream the strength downstream
+    /// Must be called *before* the points are moved in
+    /// [`update_before_solving`](DynamicWake::update_before_solving), with the velocity sampled at
+    /// the current positions of the points (as returned by the simulation before the time step),
+    /// so that each velocity moves the point it was sampled at. The induced part, from the end of
+    /// the previous time step, is kept.
+    ///
+    /// # Argument
+    /// * `wake_points_freestream` - the freestream velocity at each wake point
+    pub fn set_freestream_velocity_at_points(&mut self, wake_points_freestream: &[SpatialVector]) {
+        let nr_points = self.points.len();
+
+        self.freestream_velocity_at_points[..nr_points]
+            .copy_from_slice(&wake_points_freestream[..nr_points]);
+
+        self.update_total_velocity_at_points();
+    }
+
+    /// Update the strength of the wake based on the final solution at a time step, and compute the
+    /// induced velocities at the wake points, which are used to move the points in the next time
+    /// step, together with the freestream velocity set with
+    /// [`set_freestream_velocity_at_points`](DynamicWake::set_freestream_velocity_at_points).
     pub fn update_after_solving(
         &mut self,
         new_circulation_strength: &[Float],
-        wake_points_freestream: &[SpatialVector],
     ) {
         self.update_wing_strength(new_circulation_strength);
 
@@ -68,7 +86,7 @@ impl DynamicWake {
             self.stream_strength_values_downstream();
         }
 
-        self.update_velocity_at_points(wake_points_freestream);
+        self.update_induced_velocity_at_points();
 
         self.number_of_time_steps_completed += 1;
     }
@@ -133,28 +151,36 @@ impl DynamicWake {
         }
     }
 
-    /// Computes the velocity at all the wake points.
+    /// Computes the induced part of the velocity at the wake points, at their current positions.
     ///
-    /// The velocity is the freestream velocity, plus the induced velocity at the points in
+    /// The induced velocity is only computed at the points in
     /// [`WakeSettings::points_with_induced_velocities`], which are the points where the induced
-    /// velocity is used. The induced velocities are first included at the end of the fourth time step,
-    /// so that they are used to move the wake points from the fifth time step.
-    ///
-    /// # Argument
-    /// * `wake_points_freestream` - A vector containing the freestream velocity at the wake points
-    pub fn update_velocity_at_points(&mut self, wake_points_freestream: &[SpatialVector]) {
-        let nr_points = self.points.len();
-
-        self.velocity_at_points[..nr_points].copy_from_slice(&wake_points_freestream[..nr_points]);
+    /// velocity is used, and is zero at the other points. The induced velocities are first included
+    /// at the end of the fourth time step, so that they are used to move the wake points from the
+    /// fifth time step.
+    pub fn update_induced_velocity_at_points(&mut self) {
+        for velocity in self.induced_velocity_at_points.iter_mut() {
+            *velocity = SpatialVector::default();
+        }
 
         let range = self.settings.points_with_induced_velocities.clone();
 
         if !range.is_empty() && self.number_of_time_steps_completed > 2 {
             let u_i_calc: Vec<SpatialVector> = self.induced_velocities(&self.points[range.clone()]);
 
-            for (velocity, &u_i) in self.velocity_at_points[range].iter_mut().zip(&u_i_calc) {
-                *velocity += u_i;
-            }
+            self.induced_velocity_at_points[range].copy_from_slice(&u_i_calc);
+        }
+
+        self.update_total_velocity_at_points();
+    }
+
+    /// The velocity at the wake points is the sum of the freestream and the induced parts
+    fn update_total_velocity_at_points(&mut self) {
+        for ((velocity, freestream), induced) in self.velocity_at_points.iter_mut()
+            .zip(&self.freestream_velocity_at_points)
+            .zip(&self.induced_velocity_at_points)
+        {
+            *velocity = *freestream + *induced;
         }
     }
 

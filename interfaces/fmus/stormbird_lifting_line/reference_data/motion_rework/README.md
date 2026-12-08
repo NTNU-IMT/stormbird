@@ -57,4 +57,10 @@ step 11.
 | Case | Bug | Step |
 |---|---|---|
 | `fmu_added_mass_variable_time_steps` | 2 | 4 |
+| `fmu_given_body_velocity_as_freestream_degrees` | 3 | 5 |
 | `fmu_steady_state_optimize_loading_rotated_pose` | 8 | 8 |
+
+`fmu_given_body_velocity_as_freestream_degrees` changed with bug fix 3 (step 5): the ship velocity
+is in the freestream and varies in time, and the wake points are now moved with the freestream of
+the current time step instead of the previous one. The largest change is a few `1e-6` of the scale
+of the forces.

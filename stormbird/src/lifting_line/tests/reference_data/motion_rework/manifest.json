@@ -6,6 +6,16 @@
       "file": "bug2_added_mass_non_uniform_time_steps.json",
       "bug": 2,
       "step": 4
+    },
+    {
+      "file": "bug3_height_varying_wind_heave_dynamic.json",
+      "bug": 3,
+      "step": 5
+    },
+    {
+      "file": "dyn_yaw_rate_zyx_given_body.json",
+      "bug": 3,
+      "step": 5
     }
   ]
 }

@@ -159,10 +159,10 @@ impl DynamicCorrectionWake {
                 ];
 
                 for (wake, previous_circulation_strength) in wakes_and_strengths {
-                    wake.update_after_solving(
-                        previous_circulation_strength,
-                        &self.wake_points_velocity
-                    );
+                    // The velocity is sampled at the current wake points, before they are moved
+                    wake.set_freestream_velocity_at_points(&self.wake_points_velocity);
+
+                    wake.update_after_solving(previous_circulation_strength);
 
                     wake.update_wake_points_before_solving(
                         time_step,

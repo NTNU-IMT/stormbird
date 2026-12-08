@@ -209,6 +209,8 @@ impl DynamicWakeBuilder {
         let mut wake = DynamicWake {
             indices,
             points,
+            freestream_velocity_at_points: velocity_at_points.clone(),
+            induced_velocity_at_points: velocity_at_points.clone(),
             velocity_at_points,
             strengths,
             panels_viscous_core_length,
