@@ -2,6 +2,10 @@
 
 This file contains an overview of the changes made to cstormbird, the C interface to the Stormbird library. The version number of cstormbird follows the version number of the Stormbird Rust library. See the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the underlying models.
 
+## 0.15.0 - unreleased
+### Other changes
+- Depends on Stormbird 0.15.0 and Stormath 0.6.0.
+
 ## 0.14.0 - 2026-11-27
 ### Breaking changes
 - Depends on the published versions of Stormbird 0.14.0 and Stormath 0.5.1. See the [Stormbird change log](../../stormbird/CHANGELOG.md) for details. The changes that matter most for the setup strings and the results are:

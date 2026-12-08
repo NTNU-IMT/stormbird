@@ -2,6 +2,10 @@
 
 This file contains an overview of the changes made to stormbird_setup, the Python library for setting up Stormbird models. See the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the underlying models.
 
+## 0.15.0 - unreleased
+### Other changes
+- The `force-tuning` extra requires pystormbird 0.15.0 or newer.
+
 ## 0.14.0 - 2026-12-07
 ### Breaking changes
 - `VelocityCorrections` and `VelocityCorrectionType` are replaced by `InducedVelocitySettings`, following the new settings in Stormbird 0.14.0. The `velocity_corrections` field in `Linearized` and `Iterative` is replaced by `induced_velocities`. The old corrections are now set as the `total_correction`, with the new `TotalVelocityCorrection` class, e.g., `InducedVelocitySettings(total_correction = TotalVelocityCorrection.new_max_induced_velocity_magnitude(2.0))`. Requires Stormbird 0.14.0 or newer.

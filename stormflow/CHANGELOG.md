@@ -2,6 +2,10 @@
 
 This file contains an overview of the changes made to Stormflow, the CFD solver specialized for actuator line simulations with Stormbird.
 
+## 0.6.0 - unreleased
+### Other changes
+- Depends on Stormbird 0.15.0 and Stormath 0.6.0.
+
 ## 0.5.0 - 2026-11-27
 ### Breaking changes
 - Stormflow now depends on version 0.14.0 of Stormbird and version 0.5.1 of Stormath, which change the input to the actuator line model. See the [Stormbird change log](../stormbird/CHANGELOG.md) for details. The most important changes for Stormflow setup files are:

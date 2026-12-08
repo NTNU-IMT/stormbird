@@ -2,6 +2,8 @@
 
 This file contains an overview of the changes made to the Stormbird Rust library. The other crates and packages in the repository have their own change logs.
 
+## 0.15.0 - unreleased
+
 ## 0.14.0 - 2026-11-27
 ### Breaking changes
 - The lift-induced velocities at the control points are now always computed in two parts: the velocities induced by the wake of the same wing (self-induced) and by the wakes of the other wings (other-induced). The `FrozenWake` stores both parts in the new `InducedVelocities` struct, for the `fixed_velocities` and the `induced_velocities_at_control_points`, and `FrozenWake::initialize` takes the `wing_indices` of the line force model instead of the number of line elements. The total is given by `InducedVelocities::total`.
