@@ -4,6 +4,7 @@ This file contains an overview of the changes made to pystormflow, the Python in
 
 ## 0.6.0 - unreleased
 ### Other changes
+- `Simulation.get_stormbird_simulation_result` gives the result of the actuator line in the world frame, i.e., the frame of the CFD solver, with the moments about the world origin. The values are unchanged, as the output coordinate system of the line force model, which is removed in Stormbird 0.15.0, was `Global` by default. The `coordinate_system` fields are no longer in the result.
 - Depends on Stormflow 0.6.0, Stormbird 0.15.0 and Stormath 0.6.0.
 
 ## 0.5.0 - 2026-12-07

@@ -91,19 +91,11 @@ impl Simulation {
         self.data.correction_wake_as_vtk(binary).map(|content| PyBytes::new(py, &content))
     }
 
+    /// The last result of the actuator line, in the world frame, i.e., the frame of the CFD
+    /// solver, with the moments about the world origin
     pub fn get_stormbird_simulation_result(&self) -> Option<SimulationResult> {
-        if let Some(actuator_line) = &self.data.actuator_line {
-            if let Some(result) = &actuator_line.model.simulation_result {
-                Some(
-                    SimulationResult{
-                        data: result.clone()
-                    }
-                )
-            } else {
-                None
-            }
-        } else {
-            None
-        }
+        let actuator_line = self.data.actuator_line.as_ref()?;
+
+        actuator_line.model.world_simulation_result().map(|data| SimulationResult { data })
     }
 }

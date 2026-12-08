@@ -4,9 +4,10 @@
 
 use pyo3::prelude::*;
 use crate::error::to_py_err;
-use stormbird::common_utils::prelude::CoordinateSystem;
+use stormbird::common_utils::frames::World;
 
 use stormath::spatial_vector::SpatialVector;
+use stormath::frame::FrameVector;
 use stormbird::line_force_model::builder::LineForceModelBuilder;
 
 use stormbird::line_force_model::LineForceModel as LineForceModelRust;
@@ -16,6 +17,19 @@ use stormbird::line_force_model::LineForceModel as LineForceModelRust;
 #[derive(Clone)]
 pub struct LineForceModel {
     pub data: LineForceModelRust,
+}
+
+impl LineForceModel {
+    /// Rotates velocities from world axes to the body axes of the line force model, with the pose
+    /// of the model
+    fn body_velocity(&self, velocity: &[[f64; 3]]) -> Vec<SpatialVector> {
+        let world_velocity: Vec<SpatialVector> = velocity.iter().map(|v| SpatialVector::from(*v)).collect();
+
+        let body_velocity = self.data.pose.inverse()
+            .apply_vectors(FrameVector::<World>::slice_from_raw(&world_velocity));
+
+        FrameVector::slice_as_raw(&body_velocity).to_vec()
+    }
 }
 
 #[pymethods]
@@ -33,28 +47,26 @@ impl LineForceModel {
         Ok(Self { data })
     }
 
+    /// The circulation strength from the angles of attack and the velocity at the control points,
+    /// in world axes
     pub fn circulation_strength(
         &self, 
         angles_of_attack: Vec<f64>, 
         velocity: Vec<[f64; 3]>
     ) -> Vec<f64> {
-        let rust_velocity: Vec<SpatialVector> = velocity
-            .iter()
-            .map(|v| SpatialVector::from(*v))
-            .collect();
+        let rust_velocity = self.body_velocity(&velocity);
         
         let internal_states = self.data.section_models_internal_state(&rust_velocity);
 
         self.data.circulation_strength(&angles_of_attack, &internal_states, &rust_velocity)
     }
 
+    /// The angle of attack at each control point, from the velocity at the control points, in
+    /// world axes
     pub fn angles_of_attack(&self, velocity: Vec<[f64; 3]>) -> Vec<f64> {
-        let rust_velocity: Vec<SpatialVector> = velocity
-            .iter()
-            .map(|v| SpatialVector::from(*v))
-            .collect();
+        let rust_velocity = self.body_velocity(&velocity);
         
-        self.data.angles_of_attack(&rust_velocity, CoordinateSystem::Global)
+        self.data.angles_of_attack(&rust_velocity)
     }
 
     #[getter]

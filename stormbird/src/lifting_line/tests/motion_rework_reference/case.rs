@@ -28,8 +28,8 @@ pub struct Case {
     /// The reference frame velocity before the first step (world axes)
     pub initial_reference_frame_velocity: Vec3,
     /// The builder of the model, as JSON: a `SimulationBuilder` for `Simulation` cases and a
-    /// `CompleteSailModelBuilder` for `CompleteSailModel` cases. The rotation type and the output
-    /// coordinate system are not given here, but set by the adapter.
+    /// `CompleteSailModelBuilder` for `CompleteSailModel` cases. The rotation type is not given
+    /// here, but set by the adapter.
     pub setup: Value,
     pub steps: Vec<Step>,
     /// The bug fixes that are expected to change the results of this case. Documentation only.

@@ -39,9 +39,6 @@ pub struct LineForceModelBuilder {
     /// Optional correction of the angle of attack
     #[serde(default)]
     pub angle_of_attack_correction: AngleOfAttackCorrection,
-    /// The coordinate system for the output forces
-    #[serde(default)]
-    pub output_coordinate_system: CoordinateSystem,
     /// The order in which the rotation angles of the rigid body motion are applied, around the
     /// fixed x, y and z axes. The default is `XYZ`, which is the same as yaw, pitch and roll around
     /// the rotated axes. Used both for the initial `rotation` and for all later rotations of the
@@ -83,7 +80,6 @@ impl LineForceModelBuilder {
             density: LineForceModel::default_density(),
             circulation_correction: Default::default(),
             angle_of_attack_correction: Default::default(),
-            output_coordinate_system: CoordinateSystem::Global,
             rotation_type: RotationType::XYZ,
             local_wing_angles: Vec::new(),
             internal_states: Vec::new(),
@@ -177,8 +173,6 @@ impl LineForceModelBuilder {
 
         line_force_model.circulation_correction = circulation_correction;
         line_force_model.angle_of_attack_correction = self.angle_of_attack_correction.clone();
-        
-        line_force_model.output_coordinate_system = self.output_coordinate_system;
 
         if !self.local_wing_angles.is_empty() {
             line_force_model.local_wing_angles = self.local_wing_angles.clone();

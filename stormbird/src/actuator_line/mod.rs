@@ -72,7 +72,9 @@ pub struct ActuatorLine {
     pub write_iterations_full_result: usize,
     /// Vector to store interpolated velocity values for each control point
     pub ctrl_points_velocity: Vec<SpatialVector>,
-    /// Results from the model
+    /// Results from the model, in the body frame of the line force model. See
+    /// [`world_simulation_result`](ActuatorLine::world_simulation_result) for the result in the
+    /// world frame, i.e., the frame of the CFD solver.
     pub simulation_result: Option<SimulationResult>,
     /// The circulation strength that the projected forces are computed from. Equal to the
     /// circulation in the simulation result, unless the tip loss correction is only applied to the
@@ -392,10 +394,11 @@ impl ActuatorLine {
     /// be updated first, see [`update_lifting_line_correction`](Self::update_lifting_line_correction).
     pub fn corrected_ctrl_points_velocity(&self, time: Float) -> Vec<SpatialVector> {
         let mut corrected_velocity = if self.sampling_settings.remove_span_velocity {
-            self.line_force_model.remove_span_velocity(
-                &self.ctrl_points_velocity,
-                CoordinateSystem::Global
-            )
+            let velocity = self.line_force_model.world_geometry.remove_span_velocity(
+                FrameVector::<World>::slice_from_raw(&self.ctrl_points_velocity)
+            );
+
+            FrameVector::slice_as_raw(&velocity).to_vec()
         } else {
             self.ctrl_points_velocity.clone()
         };
@@ -464,8 +467,7 @@ impl ActuatorLine {
         );
 
         let angles_of_attack = self.line_force_model.angles_of_attack(
-            &corrected_ctrl_points_velocity,
-            CoordinateSystem::Body
+            &corrected_ctrl_points_velocity
         );
 
         let internal_states = self.line_force_model.section_models_internal_state(
@@ -537,13 +539,20 @@ impl ActuatorLine {
         FrameVector::slice_as_raw(&body_vectors).to_vec()
     }
 
-    /// Writes the resulting values from the line force model to a file. Does nothing if there are
-    /// no results yet.
+    /// The last simulation result converted to the world frame, i.e., the frame of the CFD solver,
+    /// with the moments about the world origin. None if there are no results yet.
+    pub fn world_simulation_result(&self) -> Option<SimulationResult> {
+        self.simulation_result.as_ref().map(|result| result.to_world())
+    }
+
+    /// Writes the resulting values from the line force model to a file, in the world frame, see
+    /// [`world_simulation_result`](ActuatorLine::world_simulation_result). Does nothing if there
+    /// are no results yet.
     ///
     /// # Errors
     /// If the folders or files can not be created or written to.
     pub fn write_results(&self, folder_path: &str) -> Result<(), Error> {
-        if let Some(simulation_result) = &self.simulation_result {
+        if let Some(simulation_result) = &self.world_simulation_result() {
             let overall_folder_path = Path::new(folder_path);
 
             io_utils::folder_management::ensure_folder_exists(overall_folder_path)?;
@@ -583,35 +592,32 @@ impl ActuatorLine {
         
         if let Some(simulation_result) = &self.simulation_result {
             // Same as the circulatory forces in the simulation result, but computed from the
-            // projected circulation. The forces are computed in the body frame, and are given in
-            // the same frame as the simulation result.
+            // projected circulation. The forces are computed in the body frame, as the simulation
+            // result, and are rotated to the world frame, i.e., the frame of the CFD solver, before
+            // they are projected.
             let pose = simulation_result.motion.pose;
 
-            let body_velocity = match simulation_result.frame() {
-                CoordinateSystem::Body => simulation_result.force_input.velocity.clone(),
-                CoordinateSystem::Global => self.vectors_in_body_axes(
-                    &simulation_result.force_input.velocity
-                ),
-            };
-
-            let circulatory_forces = self.line_force_model.sectional_circulatory_forces(
+            let body_circulatory_forces = self.line_force_model.sectional_circulatory_forces(
                 &self.projected_circulation_strength,
-                &body_velocity
+                &simulation_result.force_input.velocity
             );
 
-            let circulatory_forces: Vec<SpatialVector> = match simulation_result.frame() {
-                CoordinateSystem::Body => circulatory_forces,
-                CoordinateSystem::Global => FrameVector::slice_as_raw(&pose.apply_vectors(
-                    FrameVector::<Body>::slice_from_raw(&circulatory_forces)
-                )).to_vec(),
-            };
+            let circulatory_forces = pose.apply_vectors(
+                FrameVector::<Body>::slice_from_raw(&body_circulatory_forces)
+            );
+
+            let sectional_drag_forces = pose.apply_vectors(
+                FrameVector::<Body>::slice_from_raw(&simulation_result.sectional_forces.sectional_drag)
+            );
+
+            let circulatory_forces = FrameVector::slice_as_raw(&circulatory_forces);
 
             for (line_index, &circulatory_force) in circulatory_forces.iter().enumerate().take(nr_span_lines) {
                 let mut lift_force = circulatory_force;
                 let mut drag_force = SpatialVector::default();
                 
                 if self.projection_settings.project_sectional_drag {
-                    drag_force = simulation_result.sectional_forces.sectional_drag[line_index];
+                    drag_force = sectional_drag_forces[line_index].raw();
                 }
                 
                 if self.projection_settings.realign_sectional_forces {

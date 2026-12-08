@@ -5,7 +5,7 @@
 
 use super::*;
 
-use crate::{common_utils::forces_and_moments::CoordinateSystem, line_force_model::LineForceModel};
+use crate::line_force_model::LineForceModel;
 use crate::common_utils::frames::World;
 use crate::common_utils::motion::AppliedMotion;
 
@@ -208,12 +208,14 @@ impl DynamicWake {
         line_force_model: &LineForceModel,
         ctrl_points_velocity: &[FrameVector<World>]
     ) -> Vec<SpatialVector> {
-        let ctrl_points_velocity = line_force_model.remove_span_velocity(
-            FrameVector::slice_as_raw(ctrl_points_velocity), 
-            CoordinateSystem::Global
+        let ctrl_points_velocity = line_force_model.world_geometry.remove_span_velocity(
+            ctrl_points_velocity
         );
     
-        line_force_model.span_point_values_from_ctrl_point_values(&ctrl_points_velocity, false)
+        line_force_model.span_point_values_from_ctrl_point_values(
+            FrameVector::slice_as_raw(&ctrl_points_velocity),
+            false
+        )
             .iter()
             .map(|v| v.normalize())
             .collect()

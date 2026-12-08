@@ -10,7 +10,7 @@ use super::*;
 use stormath::type_aliases::Float;
 use stormath::consts::PI;
 
-use crate::common_utils::forces_and_moments::{CoordinateSystem, SectionalForcesInput};
+use crate::common_utils::forces_and_moments::SectionalForcesInput;
 use crate::line_force_model::corrections::force::ForceCorrection;
 use crate::line_force_model::added_mass::AddedMass;
 use crate::line_force_model::gyroscopic_moment::GyroscopicMoment;
@@ -66,9 +66,8 @@ fn force_input(
         section_models_internal_state: vec![0.0; nr_span_lines],
         amount_of_stall: vec![0.0; nr_span_lines],
         acceleration: vec![acceleration; nr_span_lines],
-        rotation_velocity,
         // The sectional forces are computed in the body frame. The pose is the identity here.
-        coordinate_system: CoordinateSystem::Body,
+        rotation_velocity,
     }
 }
 
@@ -300,11 +299,11 @@ fn the_span_velocity_does_not_change_the_angle_of_attack() {
         let with_span_component = in_plane + SpatialVector::new(0.0, 0.0, 5.0);
 
         let expected = line_force_model.angles_of_attack(
-            &vec![in_plane; nr_span_lines], CoordinateSystem::Global
+            &vec![in_plane; nr_span_lines]
         );
 
         let calculated = line_force_model.angles_of_attack(
-            &vec![with_span_component; nr_span_lines], CoordinateSystem::Global
+            &vec![with_span_component; nr_span_lines]
         );
 
         for i in 0..nr_span_lines {
@@ -323,7 +322,7 @@ fn the_span_velocity_does_not_change_the_angle_of_attack() {
 
     // A velocity along the span only has no angle of attack
     let along_span = line_force_model.angles_of_attack(
-        &vec![SpatialVector::new(0.0, 0.0, 3.0); nr_span_lines], CoordinateSystem::Global
+        &vec![SpatialVector::new(0.0, 0.0, 3.0); nr_span_lines]
     );
 
     assert!(along_span.iter().all(|angle| *angle == 0.0), "{:?}", along_span);
@@ -354,7 +353,7 @@ fn a_chord_along_the_span_does_not_change_the_angle_of_attack() {
         let velocity = SpatialVector::new(angle_rad.cos(), angle_rad.sin(), 0.0) * 8.0;
 
         let calculated = line_force_model.angles_of_attack(
-            &vec![velocity; nr_span_lines], CoordinateSystem::Global
+            &vec![velocity; nr_span_lines]
         );
 
         // The in-plane angle. The projected chord is along (cos(rake), 0, -sin(rake)), and the

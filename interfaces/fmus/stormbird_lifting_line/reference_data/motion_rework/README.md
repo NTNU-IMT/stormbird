@@ -7,8 +7,8 @@ rework. The reference is generated from the commit tagged `motion-rework-referen
 
 ## Contents
 
-- `cases/`: one JSON file per case: the FMU parameters file (`parameters`, without `rotation_type`
-  and `output_coordinate_system`, which the harness sets in every sail model), the
+- `cases/`: one JSON file per case: the FMU parameters file (`parameters`, without `rotation_type`,
+  which the harness sets in every sail model), the
   `rotation_type`, and the FMU inputs that are set before each time step (`steps`; an input keeps
   its value until it is set again, as in an FMU importer). The inputs of the first step are also
   set before the initialization.
@@ -18,7 +18,11 @@ rework. The reference is generated from the commit tagged `motion-rework-referen
   reference (series: `force`, `moment`, `force_sail`, `moment_sail`, `input_power`, the
   measurements, `controller_section_models_internal_state`, the calculated motion velocities,
   `error_code` and `active_sail_model_index`), for both output coordinate systems of the sail
-  models (`Body` and `Global`).
+  models (`Body` and `Global`). The output coordinate system was removed from the sail models in
+  step 6 of the rework, and the FMU then always gives the world-frame (`Global`) forces and
+  moments. The harness compares them with the `Global` reference directly, and converts them to the
+  body frame with the pose of the active sail model for the `Body` reference
+  (`F_B = Rᵀ F_W`, `M_B = Rᵀ (M_W − t × F_W)`).
 - `manifest.json`: reference files regenerated in bug-fix commits, as in the stormbird harness.
 
 The harness is `src/motion_rework_reference.rs`, which drives the FMU struct directly, as the other

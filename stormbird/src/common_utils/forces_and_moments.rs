@@ -3,6 +3,10 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 //! Various sectional forces from simulations.
+//!
+//! All vectors are in the body frame, and the moments are about the body origin, see
+//! [`SimulationResult`](crate::common_utils::results::simulation::SimulationResult) for how they
+//! are converted to the world frame.
 
 use crate::line_force_model::LineForceModel;
 
@@ -11,17 +15,6 @@ use stormath::frame::FramePoint;
 use stormath::type_aliases::Float;
 
 use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-/// The coordinate system that forces, moments and other vector quantities are given in
-pub enum CoordinateSystem {
-    /// The global, or earth-fixed, coordinate system
-    #[default]
-    Global,
-    /// The body-fixed coordinate system, which follows the rigid body motion of the line force model
-    Body,
-}
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 /// Integrated values representing either forces or moments.
@@ -67,8 +60,6 @@ pub struct SectionalForcesInput {
     pub acceleration: Vec<SpatialVector>,
     /// The rotational velocity of the entire system. Primarily relevant for gyroscopic effects.
     pub rotation_velocity: SpatialVector,
-    /// The coordinate system of the input data.
-    pub coordinate_system: CoordinateSystem,
 }
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
@@ -93,8 +84,6 @@ pub struct SectionalForces {
     pub gyroscopic_moment: Vec<SpatialVector>,
     /// Total forces
     pub total: Vec<SpatialVector>,
-    /// The coordinate system of the forces data.
-    pub coordinate_system: CoordinateSystem,
 }
 
 impl IntegratedValues {
@@ -124,22 +113,15 @@ impl SectionalForces {
         }
     }
 
-    /// Calculates the moment contribution from each line element.
+    /// Calculates the moment contribution from each line element, about the body origin.
     /// 
-    /// The moments are calculated as the cross product of the control point and the sectional force.
+    /// The moments are calculated as the cross product of the control point in the body frame and
+    /// the sectional force, which must be in body axes.
     pub fn sectional_moments(
         line_force_model: &LineForceModel, 
         sectional_forces: &[SpatialVector], 
-        coordinate_system: CoordinateSystem
     ) -> Vec<SpatialVector> {
-        let ctrl_points = match coordinate_system {
-            CoordinateSystem::Global => FramePoint::slice_as_raw(
-                &line_force_model.world_geometry.ctrl_points
-            ),
-            CoordinateSystem::Body => FramePoint::slice_as_raw(
-                &line_force_model.body_geometry.ctrl_points
-            ),
-        };
+        let ctrl_points = FramePoint::slice_as_raw(&line_force_model.body_geometry.ctrl_points);
 
         (0..ctrl_points.len()).map(
             |index| {
@@ -174,12 +156,12 @@ impl SectionalForces {
     /// Integrates the moments from the sectional forces over each wing, including the gyroscopic
     /// moments.
     pub fn integrate_moments(&self, line_force_model: &LineForceModel) -> Vec<IntegratedValues> {
-        let sectional_circulatory_moments = Self::sectional_moments(line_force_model, &self.circulatory, self.coordinate_system);
-        let sectional_viscous_lift_moments = Self::sectional_moments(line_force_model, &self.viscous_lift, self.coordinate_system);
-        let sectional_drag_moments = Self::sectional_moments(line_force_model, &self.sectional_drag, self.coordinate_system);
-        let sectional_added_mass_moments = Self::sectional_moments(line_force_model, &self.added_mass, self.coordinate_system);
+        let sectional_circulatory_moments = Self::sectional_moments(line_force_model, &self.circulatory);
+        let sectional_viscous_lift_moments = Self::sectional_moments(line_force_model, &self.viscous_lift);
+        let sectional_drag_moments = Self::sectional_moments(line_force_model, &self.sectional_drag);
+        let sectional_added_mass_moments = Self::sectional_moments(line_force_model, &self.added_mass);
 
-        let sectional_total_moments = Self::sectional_moments(line_force_model, &self.total, self.coordinate_system);
+        let sectional_total_moments = Self::sectional_moments(line_force_model, &self.total);
 
         let mut integrated_values: Vec<IntegratedValues> = Vec::new();
 

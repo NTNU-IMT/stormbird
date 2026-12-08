@@ -14,11 +14,11 @@ at the start of step 4. Step 4 done (2026-12-08): motion input, tracker, felt ve
 and all interfaces, and bug fixes 1 and 2, see [Step 4 progress](#step-4-progress). Step 5 done
 (2026-12-08): solvers and force calculations in the body frame, frozen wake rotated to body axes,
 `SimulationResult::to_world`, and bug fixes 3 and 4, see [Step 5 decisions](#step-5-decisions) and
-[Step 5 progress](#step-5-progress). Next is step 6, with the decisions in
-[Step 6 decisions](#step-6-decisions). New
-open
-decisions found during the implementation are listed at the end, and should be settled before the
-affected steps are started.
+[Step 5 progress](#step-5-progress). Step 6 done (2026-12-08): removal of
+`output_coordinate_system`, results always in the body frame, see
+[Step 6 decisions](#step-6-decisions) and [Step 6 progress](#step-6-progress). Next is step 7. New
+open decisions found during the implementation are listed at the end, and should be settled before
+the affected steps are started.
 
 ## Before starting a step
 
@@ -848,13 +848,13 @@ that moving wings later only need the motion input and an update of the affected
 - `common_utils`
   - [x] New frames module: the `Body` and `World` marker types and the `Pose` alias, using the
     stormath `frame` module.
-  - [ ] `forces_and_moments.rs`: remove `CoordinateSystem`, moments always about the body origin.
+  - [x] `forces_and_moments.rs`: remove `CoordinateSystem`, moments always about the body origin.
   - [x] `flow_derivatives.rs`: replaced by the kinematics tracker, which stores the history of the
     total felt velocity (including induced velocities) as world-axis vectors (definition A).
-  - [~] `results/simulation.rs`: body-frame results, `to_world()`, simplified
+  - [x] `results/simulation.rs`: body-frame results, `to_world()`, simplified
     `felt_velocity_minus_rotational_motion` helpers (used by the controller measurements).
-    (Step 5: body-frame results and `to_world()`; the helpers work for both frames until the
-    `Global` output goes in step 6.)
+    (Step 5: body-frame results and `to_world()`; step 6: the helpers only take body-frame
+    results.)
 - `line_force_model`
   - [~] `mod.rs`, `data_update.rs`, `data_access.rs`: body geometry (reference geometry rotated by
     the wing angles around the stored axes) replaces `*_local`/`*_global`; the world snapshot is
@@ -866,7 +866,7 @@ that moving wings later only need the motion input and an update of the affected
     `wing_rotation_data` return the stored value.
   - [x] `builder/single_wing.rs`: optional rotation axis (point and direction) with the default from
     the first span line, and validation.
-  - [ ] `builder/mod.rs`: remove `output_coordinate_system`; the initial pose (translation,
+  - [x] `builder/mod.rs`: remove `output_coordinate_system`; the initial pose (translation,
     rotation and `rotation_type`) stays in the builder, and is the pose used until motion is set.
   - [x] `force_calculations.rs`: one felt-velocity function; remove all `match
     output_coordinate_system` blocks; added-mass force from the acceleration of definition A,
@@ -875,9 +875,8 @@ that moving wings later only need the motion input and an update of the affected
 - `lifting_line`
   - [x] `simulation.rs`: motion input, tracker, world snapshot, explicit step ordering; current
     reference frame velocity as persistent state, with the initial value in the simulation builder.
-  - [~] `solvers/iterative.rs`, `solvers/linearized.rs`: body frame only, remove the
-    `CoordinateSystem::Global` arguments. (Step 5: body frame only, the arguments are
-    `CoordinateSystem::Body`; they go with `CoordinateSystem` in step 6.)
+  - [x] `solvers/iterative.rs`, `solvers/linearized.rs`: body frame only, remove the
+    `CoordinateSystem::Global` arguments.
   - [x] `wake/*`, `frozen_wake`: world snapshot as input, frozen wake rotated to the body frame;
     align freestream samples with the points they advance (known bug).
   - [ ] `complete_sail_model`: ship velocity through the reference frame velocity; corrections on
@@ -940,8 +939,9 @@ that moving wings later only need the motion input and an update of the affected
   .from_simulation_result` and the tuning from measured forces) must use the body-frame reference
   direction of the corrections and the ship velocity along `thrust_direction`, instead of
   `zero_direction_vector`; add the new reference direction and axis to the corrections setup.
-- [ ] stormbird_setup: remove `output_coordinate_system`, add the optional wing rotation axis to
-  the wing builder (done in step 3, decided with the user as it is small), update FMU setup, and update the result classes to the new `SimulationResult`
+- [ ] stormbird_setup: remove `output_coordinate_system` (done in step 6), add the optional wing
+  rotation axis to the wing builder (done in step 3, decided with the user as it is small), update
+  FMU setup, and update the result classes to the new `SimulationResult`
   format (pose as quaternion and Euler angles, body velocities, reference frame velocity,
   consistency residual, no coordinate system), with the `to_world()` helper.
 - [ ] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose.
@@ -1164,7 +1164,7 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
 5. [x] Solvers and force calculations in the body frame; frozen wake rotated; wakes on the world
    snapshot; body-frame results and `to_world()`, so that both the body and the global reference
    outputs can be checked from this step on. Check against the reference. Bug fixes 3 and 4.
-6. [ ] Removal of `output_coordinate_system` (builder, `CoordinateSystem` in the force input and
+6. [x] Removal of `output_coordinate_system` (builder, `CoordinateSystem` in the force input and
    output, and the remaining code paths), with an error for setup files that still contain it
    (a normal serde error is enough, see [Step 6 decisions](#step-6-decisions)). Check against the
    reference.
@@ -1824,6 +1824,88 @@ Settled with the user after step 5 (2026-12-08):
    values, not the removed fields: the harness adapters and the comparison must not depend on the
    tag, and the change is stated in the change logs (stormbird, pystormbird, cstormbird if
    affected), so it is known when results are compared.
+
+### Step 6 progress
+
+- [x] Done in one commit (2026-12-08), behaviour-preserving: no reference file changed.
+  - Settled with the user at the start of the step: between step 6 and step 11, the FMU **always**
+    gives world-frame outputs (the old default, `Global`), by converting the result with
+    `to_world()`. Sail models with `output_coordinate_system` give the normal serde error. A
+    temporary FMU parameter for the output frame was rejected.
+  - `CoordinateSystem`, `output_coordinate_system` (builder and model), the `coordinate_system`
+    fields of `SectionalForcesInput` and `SectionalForces`, and `SimulationResult::frame` are
+    removed. `calculate_simulation_result` returns the body result. `to_world()` no longer checks
+    the frame, and is documented as only valid on a body-frame result; a converted result is only
+    for output (the controller helpers and the other methods expect the body frame).
+  - The temporary per-frame functions from step 3 are removed (`angles_of_attack_in_frame`,
+    `remove_span_velocity_in_frame`; `sectional_added_mass_force_in_frame` and
+    `span_line_relative_vectors` were already gone in step 5). `LineForceModel::angles_of_attack`
+    and `remove_span_velocity` are body-only (raw `SpatialVector`, as the solver internals are
+    untyped). The world-frame users get a typed, frame-generic
+    `LineGeometry<F>::remove_span_velocity(&[FrameVector<F>])` on the world snapshot (dynamic wake
+    shedding direction, actuator line sampling), so the frame of the velocity and the geometry
+    must match at compile time.
+  - `ControllerInput::new_from_velocity` keeps taking world axes, and rotates to body axes for the
+    angles of attack (moved to the body felt velocity in step 8).
+  - The loading optimization of the complete sail model computes the thrust from the integrated
+    force rotated to world axes (the old `Global` default), with a `NOTE` for bug 8 in step 8. The
+    `bug8_optimal_loading_with_rotated_pose` reference was checked first: its `Body` and `Global`
+    references have the same optimal loading, so this choice does not affect the references.
+  - Actuator line (decision 2): `simulation_result` is stored in the body frame (it feeds the
+    controller and the dynamic stall). The new `ActuatorLine::world_simulation_result` is used by
+    `write_results` and by pystormflow `get_stormbird_simulation_result`, so these outputs are
+    unchanged. `update_sectional_forces_to_project` computes the circulatory forces from the body
+    velocity and rotates them, and the sectional drag, to the world frame with the pose. This also
+    removes the cause of bug 10 (the projected forces can no longer be body-frame vectors); the
+    test of bug 10 and the rest of the boundary work stay in step 10.
+  - Interfaces: FMU (`set_force_output(&result.to_world())`); pystormbird (`frame` removed,
+    `LineForceModel.angles_of_attack` and `circulation_strength` take world axes and rotate with the
+    model pose; before, `circulation_strength` mixed world velocity and body geometry for a builder
+    pose that is not the identity); cstormbird (new `simulation_result_to_world`, as C users lose
+    the `Global` default and otherwise had no way to convert; README and test); pystormflow;
+    stormbird_setup (`CoordinateSystem` and the field removed); stormflow example JSON files.
+  - Harnesses: the stormbird, Python and FMU adapters run each case **once** and record `Body`
+    from the result and `Global` from `to_world()` (FMU: `Global` directly from the outputs, and
+    `Body` converted back with the pose of the active sail model, `F_B = Rᵀ F_W`,
+    `M_B = Rᵀ (M_W − t × F_W)`). All 26 stormbird cases, the 8 FMU cases and the 22 Python cases
+    match in both outputs.
+  - Tests: the tests that compared the two outputs (`coordinate_systems.rs`, `motion.rs`,
+    `body_frame_results.rs`, `added_mass_steady_turn.rs`) now compare the body result with
+    `to_world()` (and, in `coordinate_systems.rs`, with the independent Euler angle functions of
+    `SpatialVector`). The residual test that compared the two outputs is removed, as it is
+    trivially true with one output. New: `world_result_has_the_control_points_of_the_world_snapshot`
+    (replaces the `Global` = `to_world` test) and the cstormbird test
+    `results_are_converted_to_the_world_frame`. `a_pitched_wing_gives_the_same_angles_of_attack_with_both_solvers`
+    compared the result velocity with the world span lines (it relied on the old default); it now
+    uses the body span lines.
+  - Change logs: stormbird, pystormbird, cstormbird, the FMU, stormbird_setup, stormflow and
+    pystormflow. The step 5 entries about the two outputs and `SimulationResult::frame` were
+    rewritten to the end state.
+  - Tests run (2026-12-08), all pass: stormbird `cargo test --release` (270 passed, including the
+    reference harness), also with `--features parallel`, `--features single_precision` and
+    `--features padded_spatial_vectors`; the FMU (38, including its reference harness); cstormbird
+    (including the new test); tabulated_motion; cpp_actuator_line; stormflow; pystormbird and
+    pystormflow build; the Python reference (`run_reference.py compare`, 22 cases match). No new
+    clippy warnings in stormbird, cstormbird and the FMU.
+
+Notes for the later steps:
+
+- **Book (step 12):** `building_line_model.md` (the builder still lists `output_coordinate_system`
+  and describes `Global`/`Body`), `line_model_intro.md` (the struct listing),
+  `force_calculations.md` (the `coordinate_system` field of `SectionalForces`), and the FMU, Python
+  and C chapters: results are always in the body frame, `to_world()` /
+  `simulation_result_to_world` for the world frame, and the FMU outputs are world-frame until step
+  11.
+- **Step 8:** the `NOTE` in `simulate_optimal_steady_state_condition_with_ship_velocity_vector`
+  (thrust from world forces) is where bug 8 is fixed; `ControllerInput::new_from_velocity` should
+  take the body felt velocity.
+- **Step 10:** bug 10 can no longer occur (see above); add its test (projected forces equal the
+  world-frame forces, with a rotated builder pose) and the identity pose.
+- **Step 11:** the FMU switches to body-frame outputs; remove the `to_world()` in the FMU
+  `step` and swap the conversion in the FMU harness (`Global` converted from the body outputs).
+- **Working practice:** Python on Windows opens files as cp1252 by default; always pass
+  `encoding='utf-8'` (and `newline=''`) when editing files with Python. A failed write truncates
+  the file (happened once in this step, restored from git).
 
 ### Step 9 end state
 

@@ -31,7 +31,7 @@
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
 use stormath::consts::PI;
-use stormath::frame::{FramePoint, FrameVector, RigidBodyVelocity};
+use stormath::frame::{FrameVector, RigidBodyVelocity};
 use stormath::rotation::RotationType;
 
 use crate::lifting_line::simulation_builder::{
@@ -44,8 +44,6 @@ use crate::line_force_model::builder::single_wing::WingBuilder;
 use crate::line_force_model::added_mass::AddedMass;
 use crate::section_models::SectionModel;
 use crate::section_models::rotating_cylinder::RotatingCylinder;
-use crate::common_utils::forces_and_moments::CoordinateSystem;
-use crate::common_utils::frames::World;
 use crate::common_utils::motion::{MotionInput, PoseInput, VelocityInput};
 use crate::test_utils::tolerance;
 
@@ -84,10 +82,7 @@ struct StepResult {
 }
 
 /// Runs the steady turn with the given rotational speed of the rotor
-fn run_steady_turn(
-    revolutions_per_second: Float,
-    output_coordinate_system: CoordinateSystem,
-) -> Vec<StepResult> {
+fn run_steady_turn(revolutions_per_second: Float) -> Vec<StepResult> {
     let base = rotor_base();
 
     let mut line_force_model = LineForceModelBuilder::new(NR_SECTIONS);
@@ -103,7 +98,6 @@ fn run_steady_turn(
         ..Default::default()
     });
 
-    line_force_model.output_coordinate_system = output_coordinate_system;
     line_force_model.internal_states = vec![revolutions_per_second];
 
     let mut simulation = SimulationBuilder::new(
@@ -143,28 +137,11 @@ fn run_steady_turn(
 
         let result = simulation.do_step(time, TIME_STEP, &freestream_velocity);
 
-        let to_body_frame = result.motion.pose.inverse();
-
-        let to_body = |vectors: &[SpatialVector]| -> Vec<SpatialVector> {
-            vectors.iter().map(|v| match output_coordinate_system {
-                CoordinateSystem::Body => *v,
-                CoordinateSystem::Global => to_body_frame
-                    .apply_vector(FrameVector::<World>::from_raw(*v)).raw(),
-            }).collect()
-        };
-
-        let ctrl_points: Vec<SpatialVector> = result.ctrl_points.iter()
-            .map(|point| match output_coordinate_system {
-                CoordinateSystem::Body => *point,
-                CoordinateSystem::Global => to_body_frame
-                    .apply_point(FramePoint::<World>::from_raw(*point)).raw(),
-            })
-            .collect();
-
+        // The result is in the body frame
         results.push(StepResult {
-            ctrl_points,
-            felt_velocity: to_body(&result.force_input.velocity),
-            added_mass: to_body(&result.sectional_forces.added_mass),
+            ctrl_points: result.ctrl_points.clone(),
+            felt_velocity: result.force_input.velocity.clone(),
+            added_mass: result.sectional_forces.added_mass.clone(),
         });
     }
 
@@ -195,40 +172,37 @@ fn check(revolutions_per_second: Float, analytical_velocity: bool) {
     let truncation_error_estimate = (YAW_RATE * TIME_STEP).powi(2) / 3.0;
     let relative_tolerance = tolerance(2.0 * truncation_error_estimate, 1e-2);
 
-    for output_coordinate_system in [CoordinateSystem::Body, CoordinateSystem::Global] {
-        let results = run_steady_turn(revolutions_per_second, output_coordinate_system);
+    let results = run_steady_turn(revolutions_per_second);
 
-        for (i_step, step) in results.iter().enumerate().skip(FIRST_CHECKED_STEP) {
-            for i in 0..step.ctrl_points.len() {
-                let section_velocity = section_velocity(step.ctrl_points[i]);
+    for (i_step, step) in results.iter().enumerate().skip(FIRST_CHECKED_STEP) {
+        for i in 0..step.ctrl_points.len() {
+            let section_velocity = section_velocity(step.ctrl_points[i]);
 
-                let velocity = if analytical_velocity {
-                    // No circulation, so the felt velocity is the section velocity, reversed
-                    let error = (step.felt_velocity[i] + section_velocity).length();
-
-                    assert!(
-                        error < tolerance(1e-9, 1e-5) * section_velocity.length(),
-                        "Felt velocity {:?} is not equal to minus the section velocity {:?}",
-                        step.felt_velocity[i], section_velocity
-                    );
-
-                    -section_velocity
-                } else {
-                    step.felt_velocity[i]
-                };
-
-                let expected = ADDED_MASS_COEFFICIENT * reference_mass() *
-                    yaw_rate_vector().cross(velocity);
-
-                let error = (step.added_mass[i] - expected).length() / expected.length();
+            let velocity = if analytical_velocity {
+                // No circulation, so the felt velocity is the section velocity, reversed
+                let error = (step.felt_velocity[i] + section_velocity).length();
 
                 assert!(
-                    error < relative_tolerance,
-                    "{:?} output, step {}, element {}: added mass force {:?}, expected {:?}, \
-                    relative error {:e}",
-                    output_coordinate_system, i_step, i, step.added_mass[i], expected, error
+                    error < tolerance(1e-9, 1e-5) * section_velocity.length(),
+                    "Felt velocity {:?} is not equal to minus the section velocity {:?}",
+                    step.felt_velocity[i], section_velocity
                 );
-            }
+
+                -section_velocity
+            } else {
+                step.felt_velocity[i]
+            };
+
+            let expected = ADDED_MASS_COEFFICIENT * reference_mass() *
+                yaw_rate_vector().cross(velocity);
+
+            let error = (step.added_mass[i] - expected).length() / expected.length();
+
+            assert!(
+                error < relative_tolerance,
+                "Step {}, element {}: added mass force {:?}, expected {:?}, relative error {:e}",
+                i_step, i, step.added_mass[i], expected, error
+            );
         }
     }
 }
@@ -244,7 +218,7 @@ fn added_mass_steady_turn_non_lifting() {
 /// With spin: the added mass force must equal `C m_ref (Ω × u_B)`, with `u_B` the total felt
 /// velocity from the result, including the induced velocities
 fn added_mass_steady_turn_lifting() {
-    let results = run_steady_turn(1.0, CoordinateSystem::Body);
+    let results = run_steady_turn(1.0);
 
     // The rotor must actually lift, so that the induced velocities are part of the test
     let last = results.last().unwrap();

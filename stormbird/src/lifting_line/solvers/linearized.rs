@@ -9,7 +9,6 @@ use stormath::consts::MIN_POSITIVE;
 use crate::lifting_line::prelude::SolverResult;
 use crate::line_force_model::LineForceModel;
 use crate::lifting_line::wake::frozen_wake::FrozenWake;
-use crate::common_utils::forces_and_moments::CoordinateSystem;
 use crate::common_utils::frames::Body;
 
 use stormath::spatial_vector::SpatialVector;
@@ -81,10 +80,7 @@ impl Linearized {
             );
         }
 
-        ctrl_points_velocity = line_force_model.remove_span_velocity(
-            &ctrl_points_velocity,
-            CoordinateSystem::Body
-        );
+        ctrl_points_velocity = line_force_model.remove_span_velocity(&ctrl_points_velocity);
 
         // Compute relevant directions
         let mut velocity_dir = Vec::with_capacity(nr_unknowns);
@@ -102,10 +98,7 @@ impl Linearized {
         }
 
         // Compute lift coefficients
-        let angles_of_attack = line_force_model.angles_of_attack(
-            &ctrl_points_velocity,
-            CoordinateSystem::Body
-        );
+        let angles_of_attack = line_force_model.angles_of_attack(&ctrl_points_velocity);
 
         let internal_states = line_force_model.section_models_internal_state(&ctrl_points_velocity);
 
@@ -185,10 +178,7 @@ impl Linearized {
 
         // Calculate corrections on the circulation due to viscous effects
         if !self.disable_viscous_corrections {
-            let angles_of_attack = line_force_model.angles_of_attack(
-                &ctrl_points_velocity,
-                CoordinateSystem::Body
-            );
+            let angles_of_attack = line_force_model.angles_of_attack(&ctrl_points_velocity);
 
             let internal_states = line_force_model.section_models_internal_state(&ctrl_points_velocity);
 
@@ -231,10 +221,7 @@ impl Linearized {
             );
         }
 
-        let angles_of_attack = line_force_model.angles_of_attack(
-            &ctrl_points_velocity,
-            CoordinateSystem::Body
-        );
+        let angles_of_attack = line_force_model.angles_of_attack(&ctrl_points_velocity);
 
         let internal_states = line_force_model.section_models_internal_state(&ctrl_points_velocity);
 
@@ -268,6 +255,6 @@ impl Linearized {
             &frozen_wake.induced_velocities_at_control_points
         );
 
-        line_force_model.remove_span_velocity(&ctrl_points_velocity, CoordinateSystem::Body)
+        line_force_model.remove_span_velocity(&ctrl_points_velocity)
     }
 }

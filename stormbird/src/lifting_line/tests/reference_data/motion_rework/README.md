@@ -13,7 +13,9 @@ rework. The commit that the reference is generated from is tagged `motion-rework
 - `generate_cases.py`: the script that made the case files (plain Python 3, no packages). Only
   documentation of how the cases were made; it is not needed to run the tests.
 - `reference/`: the reference output of each case, in the neutral output format, for both output
-  coordinate systems (`Body` and `Global`).
+  coordinate systems (`Body` and `Global`). The output coordinate system was removed from the line
+  force model in step 6 of the rework; since then, the adapter records `Body` from the result,
+  which is always in the body frame, and `Global` from the result converted with `to_world`.
 - `manifest.json`: records every reference file that is regenerated in a bug-fix commit, with the
   bug number from the table in the plan.
 
@@ -50,8 +52,8 @@ is given with the semantics of the new motion input in the plan, and the test ad
 - `kind`: `Simulation` (a lifting line `Simulation`, with the freestream from `freestream`) or
   `CompleteSailModel` (with the freestream from the wind environment, and an `action` per step).
 - `rotation_type`: the `RotationType` of the Euler angles in the poses. It is set in the line force
-  model builder by the adapter, together with the output coordinate system. The `setup` must
-  therefore not contain `rotation_type` or `output_coordinate_system`.
+  model builder by the adapter. The `setup` must therefore not contain `rotation_type`. (Before
+  step 6 of the rework, the adapter also set the output coordinate system.)
 - `setup`: the JSON of the `SimulationBuilder` or the `CompleteSailModelBuilder`. The initial pose
   of the builder is the pose before the first step. In most cases with finite difference velocities,
   it is the pose one time step before the first step, so that the first step has no velocity spike.

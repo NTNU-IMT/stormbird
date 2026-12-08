@@ -158,6 +158,7 @@ A `SimulationResult` is returned by the simulation functions, and can also be re
 - `simulation_result_as_simplified`: the total force, moment and input power of each sail, as an array of `SingleSailResult`.
 - `simulation_result_ctrl_points` and `simulation_result_sectional_forces`: the control points and the forces on each line element. The forces are written as a `SectionalForces` struct for each line element, with the same contributions as above.
 - `simulation_result_force_input_*`: the input used to compute the forces on each line element, i.e., the circulation strength, the velocity, the angle of attack, the internal state of the section models, the amount of stall and the acceleration, as well as the angular velocity of the sails.
+- `simulation_result_to_world`: a new result, converted to the world frame. The results from the simulations are always in the body frame of the sails, with the moments about the origin of the body. The conversion rotates the vectors and the control points with the pose of the sails, and moves the moments to the world origin. The new result must be released with `simulation_result_drop`, and must not be converted again.
 
 ## Not available in the C interface
 

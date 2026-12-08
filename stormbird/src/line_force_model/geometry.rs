@@ -133,6 +133,16 @@ impl<F: Frame> LineGeometry<F> {
     pub fn is_empty(&self) -> bool {
         self.span_lines.is_empty()
     }
+
+    /// Removes the component along the span line of each line element from the velocity at the
+    /// control points, with the velocity in the same frame as the geometry
+    pub fn remove_span_velocity(&self, velocity: &[FrameVector<F>]) -> Vec<FrameVector<F>> {
+        velocity.iter().zip(&self.span_lines).map(|(velocity, line)| {
+            let velocity = velocity.raw();
+
+            FrameVector::from_raw(velocity - velocity.project(line.relative_vector().raw()))
+        }).collect()
+    }
 }
 
 /// Maps the values at the control points to the values at the span points using linear

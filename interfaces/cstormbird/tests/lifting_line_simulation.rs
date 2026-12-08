@@ -847,3 +847,96 @@ fn span_varying_internal_states_can_be_set() {
 
     lifting_line_simulation_drop(simulation);
 }
+
+#[test]
+/// The results are in the body frame, and `simulation_result_to_world` converts them to the world
+/// frame: forces rotated with the pose, and moments moved to the world origin. With a heading of 90
+/// degrees, the body x-axis points along the world y-axis.
+fn results_are_converted_to_the_world_frame() {
+    let simulation = new_simulation(QUASI_STEADY_SETUP);
+
+    let translation = [3.0, -2.0, 1.0];
+    let rotation = [0.0, 0.0, 90.0_f64.to_radians()];
+
+    assert_eq!(
+        lifting_line_simulation_set_motion(
+            simulation,
+            translation.as_ptr(),
+            rotation.as_ptr(),
+            STORMBIRD_BODY_VELOCITY_STATIC,
+            std::ptr::null(),
+            std::ptr::null(),
+            true,
+            false,
+            std::ptr::null(),
+        ),
+        0
+    );
+
+    // Wind mainly along the body x-axis, i.e., the world y-axis, with an angle of attack
+    let freestream = uniform_freestream(simulation, [-1.5, 10.0, 0.0]);
+    let nr_points = freestream.len() / 3;
+
+    let result = lifting_line_simulation_do_step(
+        simulation, 0.0, 1.0, freestream.as_ptr(), nr_points
+    );
+
+    assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
+
+    let world_result = simulation_result_to_world(result);
+
+    assert!(!world_result.is_null());
+
+    let read = |result: *const SimulationResult| {
+        let mut force = [0.0; 3];
+        let mut moment = [0.0; 3];
+
+        assert_eq!(simulation_result_integrated_forces_sum(result, force.as_mut_ptr()), 0);
+        assert_eq!(simulation_result_integrated_moments_sum(result, moment.as_mut_ptr()), 0);
+
+        (force, moment)
+    };
+
+    let (body_force, body_moment) = read(result);
+    let (world_force, world_moment) = read(world_result);
+
+    // Rotation of 90 degrees around the z-axis
+    let rotate = |v: [f64; 3]| [-v[1], v[0], v[2]];
+    let cross = |a: [f64; 3], b: [f64; 3]| [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+
+    let expected_force = rotate(body_force);
+    let rotated_moment = rotate(body_moment);
+    let moment_from_translation = cross(translation, expected_force);
+
+    let scale = body_force.iter().map(|v| v.abs()).fold(1.0, f64::max);
+
+    for i in 0..3 {
+        assert!(
+            (world_force[i] - expected_force[i]).abs() < 1e-9 * scale,
+            "force: {:?}, expected {:?}", world_force, expected_force
+        );
+
+        let expected_moment = rotated_moment[i] + moment_from_translation[i];
+
+        assert!(
+            (world_moment[i] - expected_moment).abs() < 1e-9 * scale * 30.0,
+            "moment: {:?}, body moment {:?}", world_moment, body_moment
+        );
+    }
+
+    // The lift is mainly normal to the wind, i.e., along the body y-axis, which is the world
+    // x-axis, so the conversion is not trivial
+    assert!(body_force[1].abs() > 1.0, "{:?}", body_force);
+    assert!(world_force[0].abs() > 1.0, "{:?}", world_force);
+
+    // A null pointer gives a null result
+    assert!(simulation_result_to_world(std::ptr::null()).is_null());
+
+    simulation_result_drop(world_result);
+    simulation_result_drop(result);
+    lifting_line_simulation_drop(simulation);
+}

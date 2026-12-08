@@ -14,7 +14,7 @@ use stormath::{
     rotation::RotationType,
     statistics::mean, 
     interpolation::linear_interpolation,
-    frame::{Frame, FramePoint, FrameVector, RigidBodyVelocity},
+    frame::{FramePoint, FrameVector, RigidBodyVelocity},
 };
 
 pub mod builder;
@@ -104,8 +104,6 @@ pub struct LineForceModel {
     pub circulation_correction: CirculationCorrection,
     /// Optional correction for the angle of attack
     pub angle_of_attack_correction: AngleOfAttackCorrection,
-    /// The coordinate system to generate the output in. Variants consists of Global and Body.
-    pub output_coordinate_system: CoordinateSystem,
     /// The current pose of the body, i.e., the transform from the body frame to the world frame.
     /// Changed with [`set_pose`](LineForceModel::set_pose), which also updates the world snapshot.
     pub pose: Pose,
@@ -181,7 +179,6 @@ impl LineForceModel {
             density,
             circulation_correction: Default::default(),
             angle_of_attack_correction: Default::default(),
-            output_coordinate_system: CoordinateSystem::Global,
             body_geometry: LineGeometry::default(),
             world_geometry: LineGeometry::default(),
             ctrl_point_spanwise_distance: Vec::new(),
@@ -300,20 +297,15 @@ impl LineForceModel {
         panic!("Local index not found. The global index is not part of any wing")
     }
 
-    /// Removes the velocity in the span direction from the input velocity vector.
-    pub fn remove_span_velocity(
-        &self,
-        velocity: &[SpatialVector],
-        input_coordinate_system: CoordinateSystem,
-    ) -> Vec<SpatialVector> {
-        match input_coordinate_system {
-            CoordinateSystem::Global => remove_span_velocity_in_frame(
-                &self.world_geometry.span_lines, velocity
-            ),
-            CoordinateSystem::Body => remove_span_velocity_in_frame(
-                &self.body_geometry.span_lines, velocity
-            ),
-        }
+    /// Removes the velocity in the span direction from the velocity at each control point, in body
+    /// axes. For velocities in world axes, use
+    /// [`LineGeometry::remove_span_velocity`] on the world snapshot.
+    pub fn remove_span_velocity(&self, velocity: &[SpatialVector]) -> Vec<SpatialVector> {
+        let velocity = self.body_geometry.remove_span_velocity(
+            FrameVector::<Body>::slice_from_raw(velocity)
+        );
+
+        FrameVector::slice_as_raw(&velocity).to_vec()
     }
 
     /// Removes the velocity in the span direction from velocity vectors at the span points. The
@@ -343,21 +335,4 @@ impl LineForceModel {
     pub fn total_force_factor(&self, freestream_velocity: Float) -> Float {
         0.5 * self.density * freestream_velocity.powi(2) * self.total_projected_area()
     }
-}
-
-/// Removes the velocity in the span direction from the velocity at each control point, with the
-/// span lines and the velocity in the same frame.
-fn remove_span_velocity_in_frame<F: Frame>(
-    span_lines: &[SpanLine<F>],
-    velocity: &[SpatialVector],
-) -> Vec<SpatialVector> {
-    velocity
-        .iter()
-        .zip(span_lines.iter())
-        .map(|(vel, line)| {
-            let span_velocity = vel.project(line.relative_vector().raw());
-
-            *vel - span_velocity
-        })
-        .collect()
 }

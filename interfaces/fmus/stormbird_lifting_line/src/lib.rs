@@ -508,7 +508,10 @@ impl StormbirdLiftingLine {
 
         self.model_steps_completed += 1;
 
-        self.set_force_output(&result);
+        // The result is in the body frame. The outputs stay in the world frame, as with the old
+        // default output coordinate system, until the FMU outputs are moved to the body frame in
+        // step 11 of plans/motion_rework.md
+        self.set_force_output(&result.to_world());
         self.set_measurement_output(&flow_measurements);
 
         Ok(())
@@ -871,7 +874,7 @@ impl StormbirdLiftingLine {
         self.set_input_power_output(0.0, &[0.0; MAX_NR_SAILS]);
     }
 
-    /// Sets the forces, moments and input power from the result
+    /// Sets the forces, moments and input power from the result, in the frame of the result
     fn set_force_output(&mut self, result: &SimulationResult) {
         let mut sail_forces = [SpatialVector::default(); MAX_NR_SAILS];
         let mut sail_moments = [SpatialVector::default(); MAX_NR_SAILS];

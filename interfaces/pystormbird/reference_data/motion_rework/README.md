@@ -16,7 +16,9 @@ rework. The reference is generated from the commit tagged `motion-rework-referen
   coordinate systems (`Body` and `Global`). Only the series that pystormbird exposes are recorded
   (`force_*` except viscous lift, `moment_total`, `moment_gyroscopic`, `sectional_force_total`,
   `circulation`, `angles_of_attack`, `felt_velocity`, `acceleration`, `ctrl_points_world`,
-  `input_power`, and for the complete sail model `local_wing_angles` and `internal_state`).
+  `input_power`, and for the complete sail model `local_wing_angles` and `internal_state`). Since
+  step 6 of the rework, `Body` is recorded from the result and `Global` from `result.to_world()`,
+  as in the stormbird harness.
 - `manifest.json`: reference files regenerated in bug-fix commits, as in the stormbird harness.
 
 All `Simulation` cases are run. The complete sail model in pystormbird has no motion setters, so

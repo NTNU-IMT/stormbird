@@ -165,8 +165,9 @@ def steps_from(times, motions, extra=None):
     return steps
 
 # ------------------------------------------------------------------------------------------------
-# Model building blocks (JSON of the builders in the current code; `rotation_type` and
-# `output_coordinate_system` are set by the adapter and must not be given here)
+# Model building blocks (JSON of the builders in the current code; `rotation_type` is set by the
+# adapter and must not be given here. The adapter at the tagged commit also set
+# `output_coordinate_system`, which was removed in step 6 of the rework)
 # ------------------------------------------------------------------------------------------------
 
 def vec(v):

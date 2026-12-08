@@ -45,11 +45,10 @@ def runs_in_python(case):
     return all(step["motion"] is None and "local_wing_angles" not in step for step in case["steps"])
 
 
-def prepare_setup(case, output_system):
+def prepare_setup(case):
     setup = json.loads(json.dumps(case["setup"]))
     lfm = setup["line_force_model"] if case["kind"] == "Simulation" else setup["lifting_line_simulation"]["line_force_model"]
     lfm["rotation_type"] = case["rotation_type"]
-    lfm["output_coordinate_system"] = output_system
     if case["kind"] == "Simulation":
         # The initial velocity of the reference frame is given to the simulation builder
         setup["reference_frame_velocity"] = case["initial_reference_frame_velocity"]
@@ -101,7 +100,17 @@ def apply_motion(simulation, step):
     )
 
 
-def record(result, time, model=None):
+def record(body_result, time, model=None):
+    """The outputs of a time step for both output coordinate systems: `Body` from the result, which
+    is always in the body frame, and `Global` from the result converted with `to_world`"""
+    world_result = body_result.to_world()
+    return {
+        "Body": record_in_frame(body_result, world_result, time, model),
+        "Global": record_in_frame(world_result, world_result, time, model),
+    }
+
+
+def record_in_frame(result, world_result, time, model):
     values = {}
     values["force_total"] = [list(v.total) for v in result.integrated_forces]
     values["force_circulatory"] = [list(v.circulatory) for v in result.integrated_forces]
@@ -114,8 +123,8 @@ def record(result, time, model=None):
     values["angles_of_attack"] = [[v] for v in result.force_input.angles_of_attack]
     values["felt_velocity"] = [list(v) for v in result.force_input.velocity]
     values["acceleration"] = [list(v) for v in result.force_input.acceleration]
-    # The control points are in the frame of the result, so they are converted to the world frame
-    values["ctrl_points_world"] = [list(v) for v in result.to_world().ctrl_points]
+    # The control points are in world axes in both outputs
+    values["ctrl_points_world"] = [list(v) for v in world_result.ctrl_points]
     values["input_power"] = [[v] for v in result.input_power]
     if model is not None:
         values["local_wing_angles"] = [[v] for v in model.local_wing_angles()]
@@ -123,8 +132,8 @@ def record(result, time, model=None):
     return {"time": time, "values": values}
 
 
-def run_simulation_case(case, output_system):
-    simulation = Simulation(prepare_setup(case, output_system))
+def run_simulation_case(case):
+    simulation = Simulation(prepare_setup(case))
     outputs = []
 
     for step in case["steps"]:
@@ -143,8 +152,8 @@ def run_simulation_case(case, output_system):
     return outputs
 
 
-def run_complete_sail_model_case(case, output_system):
-    model = CompleteSailModel(prepare_setup(case, output_system))
+def run_complete_sail_model_case(case):
+    model = CompleteSailModel(prepare_setup(case))
     u_ref = case["initial_reference_frame_velocity"]
     outputs = []
 
@@ -201,10 +210,11 @@ def run_complete_sail_model_case(case, output_system):
 
 def run_case(case):
     run = run_simulation_case if case["kind"] == "Simulation" else run_complete_sail_model_case
+    steps = run(case)
     return {
         "case": case["name"],
         "format_version": FORMAT_VERSION,
-        "outputs": {system: run(case, system) for system in OUTPUT_SYSTEMS},
+        "outputs": {system: [step[system] for step in steps] for system in OUTPUT_SYSTEMS},
     }
 
 # ------------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@ This file contains an overview of the changes made to Stormflow, the CFD solver 
 
 ## 0.6.0 - unreleased
 ### Other changes
+- The rotor sail examples no longer set `output_coordinate_system` in the line force model, which is removed in Stormbird 0.15.0. The results of the actuator line are unchanged, see the Stormbird change log.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
 
 ## 0.5.0 - 2026-11-27

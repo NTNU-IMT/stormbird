@@ -10,7 +10,8 @@ pub mod builder;
 /// Settings for the complete sail model
 pub mod settings;
 
-use stormath::frame::FramePoint;
+use stormath::frame::{FramePoint, FrameVector};
+use crate::common_utils::frames::Body;
 use crate::lifting_line::simulation::Simulation as LiftingLineSimulation;
 use crate::common_utils::forces_and_moments::IntegratedValues;
 
@@ -168,7 +169,14 @@ impl CompleteSailModel {
                 loadings_to_test[i]
             );
 
-            let thrust = result.integrated_forces_sum().dot(self.settings.thrust_direction.normalize());
+            // NOTE: the thrust is computed from the forces in world axes, as with the old default
+            // output coordinate system, until the thrust direction is moved to the body frame
+            // (bug 8, step 8 of plans/motion_rework.md)
+            let world_force = result.motion.pose.apply_vector(
+                FrameVector::<Body>::from_raw(result.integrated_forces_sum())
+            );
+
+            let thrust = world_force.raw().dot(self.settings.thrust_direction.normalize());
             let delivered_power = thrust * ship_speed;
             let input_power = result.input_power_sum();
 

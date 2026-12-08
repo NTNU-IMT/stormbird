@@ -163,10 +163,7 @@ impl Iterative {
             &circulation_strength
         );
         
-        let mut angles_of_attack = line_force_model.angles_of_attack(
-            &ctrl_points_velocity,
-            CoordinateSystem::Body
-        );
+        let mut angles_of_attack = line_force_model.angles_of_attack(&ctrl_points_velocity);
 
         let mut iterations = 0;
         let mut converged = false;
@@ -220,10 +217,7 @@ impl Iterative {
     ) -> (bool, Float) {
         let nr_ctrl_points = line_force_model.nr_span_lines();
 
-        let new_angles_of_attack = line_force_model.angles_of_attack(
-            ctrl_points_velocity,
-            CoordinateSystem::Body
-        );
+        let new_angles_of_attack = line_force_model.angles_of_attack(ctrl_points_velocity);
 
         let nr_angles = angles_of_attack.len();
 
@@ -288,10 +282,7 @@ impl Iterative {
     ) -> (bool, Float) {
         let nr_ctrl_points = line_force_model.nr_span_lines();
 
-        let new_angles_of_attack = line_force_model.angles_of_attack(
-            ctrl_points_velocity,
-            CoordinateSystem::Body
-        );
+        let new_angles_of_attack = line_force_model.angles_of_attack(ctrl_points_velocity);
 
         for i in 0..nr_ctrl_points {
             let angle_difference = new_angles_of_attack[i] - angles_of_attack[i];
@@ -408,10 +399,7 @@ impl Iterative {
             &frozen_wake.induced_velocities_at_control_points
         );
 
-        line_force_model.remove_span_velocity(
-            &ctrl_points_velocity,
-            CoordinateSystem::Body
-        )
+        line_force_model.remove_span_velocity(&ctrl_points_velocity)
     }
 
     

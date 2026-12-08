@@ -3,14 +3,13 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 //! Tests of the body-frame solvers and results, and of the conversion of the results to the world
-//! frame (see `plans/motion_rework.md`, step 5).
+//! frame (see `plans/motion_rework.md`, steps 5 and 6).
 
-use stormath::frame::{FrameVector, RigidTransform};
+use stormath::frame::{FramePoint, FrameVector, RigidTransform};
 use stormath::rotation::{Quaternion, RotationType};
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
 
-use crate::common_utils::forces_and_moments::CoordinateSystem;
 use crate::common_utils::frames::{Pose, World};
 use crate::common_utils::motion::*;
 use crate::common_utils::results::simulation::SimulationResult;
@@ -35,7 +34,7 @@ enum WakeType {
 const WAKE_TYPES: [WakeType; 2] = [WakeType::QuasiSteady, WakeType::Dynamic];
 
 /// A single wing with added mass, so that the acceleration is also checked
-fn builder(wake_type: WakeType, output: CoordinateSystem, initial_pose: &[Float; 6]) -> SimulationBuilder {
+fn builder(wake_type: WakeType, initial_pose: &[Float; 6]) -> SimulationBuilder {
     let mut line_force_model = RectangularWing {
         nr_strips: 6,
         ..Default::default()
@@ -46,7 +45,6 @@ fn builder(wake_type: WakeType, output: CoordinateSystem, initial_pose: &[Float;
         chordwise_coefficient: 0.3,
     };
 
-    line_force_model.output_coordinate_system = output;
     line_force_model.rotation_type = ROTATION_TYPE;
     line_force_model.translation = SpatialVector::new(initial_pose[0], initial_pose[1], initial_pose[2]);
     line_force_model.rotation = SpatialVector::new(initial_pose[3], initial_pose[4], initial_pose[5]);
@@ -73,13 +71,23 @@ fn pose_at(time: Float) -> Pose {
     )
 }
 
+/// The result of a time step, and the control points of the world snapshot of the line force model
+/// after the step
+struct StepResult {
+    result: SimulationResult,
+    world_ctrl_points: Vec<SpatialVector>,
+}
+
 /// Runs the case, with the pose of each time step transformed with `setup_rotation`, and the wind
 /// rotated with the same rotation
-fn run(
+fn run(wake_type: WakeType, setup_rotation: &RigidTransform<World, World>) -> Vec<SimulationResult> {
+    run_with_snapshots(wake_type, setup_rotation).into_iter().map(|step| step.result).collect()
+}
+
+fn run_with_snapshots(
     wake_type: WakeType,
-    output: CoordinateSystem,
     setup_rotation: &RigidTransform<World, World>,
-) -> Vec<SimulationResult> {
+) -> Vec<StepResult> {
     let initial_pose = pose_at(-TIME_STEP).then(setup_rotation);
 
     let translation = initial_pose.translation().raw();
@@ -87,7 +95,6 @@ fn run(
 
     let mut simulation = builder(
         wake_type,
-        output,
         &[translation[0], translation[1], translation[2], angles[0], angles[1], angles[2]],
     ).build().unwrap();
 
@@ -102,7 +109,13 @@ fn run(
 
         let freestream = vec![wind; simulation.get_freestream_velocity_points().len()];
 
-        simulation.do_step(time, TIME_STEP, &freestream)
+        let result = simulation.do_step(time, TIME_STEP, &freestream);
+
+        let world_ctrl_points = FramePoint::slice_as_raw(
+            &simulation.line_force_model.world_geometry.ctrl_points
+        ).to_vec();
+
+        StepResult { result, world_ctrl_points }
     }).collect()
 }
 
@@ -135,8 +148,6 @@ fn assert_scalars_close(actual: &[Float], expected: &[Float], name: &str) {
 /// Compares all the fields of two results that depend on the frame, and the scalars
 fn assert_results_close(actual: &SimulationResult, expected: &SimulationResult, case: &str) {
     let name = |field: &str| format!("{}: {}", case, field);
-
-    assert_eq!(actual.frame(), expected.frame(), "{}: different frames", case);
 
     assert_vectors_close(&actual.ctrl_points, &expected.ctrl_points, &name("ctrl_points"));
     assert_vectors_close(
@@ -192,30 +203,36 @@ fn assert_results_close(actual: &SimulationResult, expected: &SimulationResult, 
 }
 
 #[test]
-/// The results are computed in the body frame, and the `Global` output is the body-frame result
-/// converted with `to_world`
-fn global_output_equals_the_body_result_converted_to_the_world_frame() {
-    let no_rotation = RigidTransform::identity();
-
+/// The results are in the body frame, and `to_world` transforms the control points with the pose
+/// of the result, which gives the world snapshot of the line force model (built from the body
+/// geometry in another place, with `LineGeometry::transformed`)
+fn world_result_has_the_control_points_of_the_world_snapshot() {
     for wake_type in WAKE_TYPES {
-        let body_results = run(wake_type, CoordinateSystem::Body, &no_rotation);
-        let global_results = run(wake_type, CoordinateSystem::Global, &no_rotation);
+        let steps = run_with_snapshots(wake_type, &RigidTransform::identity());
 
-        for (i_step, (body, global)) in body_results.iter().zip(&global_results).enumerate() {
+        for (i_step, step) in steps.iter().enumerate() {
             let case = format!("{:?}, step {}", wake_type, i_step);
 
-            assert_eq!(body.frame(), CoordinateSystem::Body);
-            assert_eq!(global.frame(), CoordinateSystem::Global);
+            let body_ctrl_points = FramePoint::slice_as_raw(
+                &step.result.motion.pose.inverse().apply_points(
+                    FramePoint::<World>::slice_from_raw(&step.world_ctrl_points)
+                )
+            ).to_vec();
 
-            assert_results_close(&body.to_world(), global, &case);
+            assert_vectors_close(
+                &step.result.ctrl_points, &body_ctrl_points, &format!("{}: body", case)
+            );
 
-            // A result in the world frame is not changed by the conversion
-            assert_results_close(&global.to_world(), global, &case);
+            assert_vectors_close(
+                &step.result.to_world().ctrl_points,
+                &step.world_ctrl_points,
+                &format!("{}: world", case)
+            );
         }
 
         // The acceleration is only non-zero after the history is filled, so check that the case
         // actually has added mass forces
-        let last = body_results.last().unwrap();
+        let last = &steps.last().unwrap().result;
         assert!(last.integrated_forces[0].added_mass.length() > 0.0);
     }
 }
@@ -225,7 +242,7 @@ fn global_output_equals_the_body_result_converted_to_the_world_frame() {
 /// the world frame crossed with the forces in the world frame
 fn world_moments_are_about_the_world_origin() {
     for wake_type in WAKE_TYPES {
-        let results = run(wake_type, CoordinateSystem::Body, &RigidTransform::identity());
+        let results = run(wake_type, &RigidTransform::identity());
 
         for result in &results {
             let world = result.to_world();
@@ -267,8 +284,8 @@ fn rotating_the_whole_setup_gives_the_same_body_results() {
     );
 
     for wake_type in WAKE_TYPES {
-        let reference = run(wake_type, CoordinateSystem::Body, &RigidTransform::identity());
-        let rotated = run(wake_type, CoordinateSystem::Body, &setup_rotation);
+        let reference = run(wake_type, &RigidTransform::identity());
+        let rotated = run(wake_type, &setup_rotation);
 
         for (i_step, (rotated, reference)) in rotated.iter().zip(&reference).enumerate() {
             assert_results_close(rotated, reference, &format!("{:?}, step {}", wake_type, i_step));

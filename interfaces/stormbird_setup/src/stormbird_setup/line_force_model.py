@@ -21,10 +21,6 @@ from enum import Enum
 from pydantic import Field, model_validator
 from typing import Iterator
 
-class CoordinateSystem(Enum):
-    Global = "Global"
-    Body = "Body"
-
 class RotationType(Enum):
     '''
     The order in which the rotation angles around the x, y and z axes are applied, as rotations
@@ -251,7 +247,6 @@ class LineForceModelBuilder(StormbirdSetupBaseModel):
     translation: SpatialVector = SpatialVector()
     rotation_type: RotationType = RotationType.XYZ
     circulation_correction: CirculationCorrectionBuilder = CirculationCorrectionBuilder()
-    output_coordinate_system: CoordinateSystem = CoordinateSystem.Global
     force_calculation_settings: ForceCalculationSettings = ForceCalculationSettings()
 
     @model_validator(mode='after')

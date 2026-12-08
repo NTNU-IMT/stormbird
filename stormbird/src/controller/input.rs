@@ -8,12 +8,12 @@ use crate::{
     wind::environment::WindEnvironment,
     line_force_model::LineForceModel,
     common_utils::results::simulation::SimulationResult,
-    common_utils::forces_and_moments::CoordinateSystem,
+    common_utils::frames::World,
 };
 
 use super::measurements::SpanwiseMeasurement;
 
-use stormath::{spatial_vector::SpatialVector, type_aliases::Float};
+use stormath::{spatial_vector::SpatialVector, type_aliases::Float, frame::FrameVector};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +80,9 @@ impl ControllerInput {
     /// Method for creating controller input based on a supplied velocity vector. The intended use 
     /// case is mostly to be able to create controller input based only on the freestream conditions,
     /// which then do not include induced velocities.
+    ///
+    /// The velocity at the control points is in world axes. It is rotated to body axes with the
+    /// current pose of the line force model for the angles of attack.
     pub fn new_from_velocity(
         loading: Float,
         line_force_model: &LineForceModel,
@@ -91,8 +94,11 @@ impl ControllerInput {
         let wing_indices = line_force_model.wing_indices.clone();
         
         let velocities_all_sections: Vec<Float> = velocity.iter().map(|v| v.length()).collect();
+        let body_velocity = line_force_model.pose.inverse()
+            .apply_vectors(FrameVector::<World>::slice_from_raw(velocity));
+
         let angles_of_attack_all_sections = line_force_model.angles_of_attack(
-            velocity, CoordinateSystem::Global
+            FrameVector::slice_as_raw(&body_velocity)
         );
         
         let angles_of_attack = spanwise_measurement.measure_float_values(

@@ -227,16 +227,10 @@ impl SimulationResult {
 
     /// The result converted to the world frame, with the pose of the body in the result: vectors
     /// are rotated, the control points are transformed, and the moments are moved from the body
-    /// origin to the world origin. A result that is already in the world frame is returned
-    /// unchanged.
+    /// origin to the world origin. The result must be in the body frame, as all results from the
+    /// simulations are; a converted result must not be converted again.
     pub fn to_world(&self) -> SimulationResult {
         SimulationResult { data: self.data.to_world() }
-    }
-
-    #[getter]
-    /// The frame of the result: "Body" or "Global" (the world frame)
-    pub fn frame(&self) -> String {
-        format!("{:?}", self.data.frame())
     }
 }
 

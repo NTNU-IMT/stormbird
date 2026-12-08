@@ -197,9 +197,9 @@ fn a_pitched_wing_gives_the_same_angles_of_attack_with_both_solvers() {
             result = simulation.do_step(0.0, 0.1, &freestream);
         }
 
-        // The velocity in the result has no component along the span
+        // The velocity in the result, in body axes, has no component along the span
         for (i, velocity) in result.force_input.velocity.iter().enumerate() {
-            let span_direction = simulation.line_force_model.world_geometry.span_lines[i].direction().raw();
+            let span_direction = simulation.line_force_model.body_geometry.span_lines[i].direction().raw();
 
             assert!(
                 velocity.dot(span_direction).abs() < tolerance(1e-9, 1e-6) * velocity.length(),

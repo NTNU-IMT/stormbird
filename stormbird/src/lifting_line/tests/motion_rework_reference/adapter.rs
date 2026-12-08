@@ -49,12 +49,11 @@ fn scalars(values: &[Float]) -> Vec<Vec<f64>> {
     values.iter().map(|v| vec![*v as f64]).collect()
 }
 
-/// Sets the rotation type and the output coordinate system in the line force model builder
-fn prepare_line_force_model_setup(line_force_model: &mut Value, case: &Case, output_system: &str) {
+/// Sets the rotation type in the line force model builder
+fn prepare_line_force_model_setup(line_force_model: &mut Value, case: &Case) {
     let object = line_force_model.as_object_mut().expect("The line force model must be an object");
 
     object.insert("rotation_type".to_string(), Value::String(case.rotation_type.clone()));
-    object.insert("output_coordinate_system".to_string(), Value::String(output_system.to_string()));
 }
 
 fn rotation_type(case: &Case) -> RotationType {
@@ -172,8 +171,35 @@ fn closest_equivalent_angle(angle: Float, reference: Float) -> Float {
     angle + 2.0 * PI * ((reference - angle) / (2.0 * PI)).round()
 }
 
-/// Converts a result to the neutral output format
-fn record(result: &SimulationResult, simulation: &Simulation, state: &CaseState) -> StepOutput {
+/// The outputs of one time step, for each output coordinate system
+type StepOutputs = [StepOutput; 2];
+
+/// Converts a result, in the body frame, to the neutral output format, for both output coordinate
+/// systems: `Body` directly, and `Global` from the result converted with `to_world` (step 6 of the
+/// motion rework removed the output coordinate system of the line force model)
+fn record(body_result: &SimulationResult, simulation: &Simulation, state: &CaseState) -> StepOutputs {
+    let world_result = body_result.to_world();
+
+    OUTPUT_SYSTEMS.map(|system| {
+        let result = match system {
+            "Body" => body_result,
+            "Global" => &world_result,
+            _ => unreachable!(),
+        };
+
+        record_in_frame(result, &world_result, simulation, state)
+    })
+}
+
+/// Converts a result in the frame of the output coordinate system to the neutral output format.
+/// `world_result` is the same result in the world frame, for the series that are in world axes in
+/// both outputs.
+fn record_in_frame(
+    result: &SimulationResult,
+    world_result: &SimulationResult,
+    simulation: &Simulation,
+    state: &CaseState,
+) -> StepOutput {
     let line_force_model = &simulation.line_force_model;
 
     let mut output = StepOutput::new(result.time as f64);
@@ -202,10 +228,7 @@ fn record(result: &SimulationResult, simulation: &Simulation, state: &CaseState)
     output.insert("angles_of_attack", scalars(&result.force_input.angles_of_attack));
     output.insert("felt_velocity", vectors(&result.force_input.velocity));
     output.insert("acceleration", vectors(&result.force_input.acceleration));
-    // The control points and the solver input velocity are in the frame of the result, so they are
-    // converted to the world frame for the series that are in world axes in both outputs
-    let world_result = result.to_world();
-
+    // The control points and the solver input velocity are in world axes in both outputs
     output.insert(
         "solver_input_velocity_world",
         vectors(&world_result.solver_input_ctrl_points_velocity)
@@ -237,19 +260,19 @@ fn record(result: &SimulationResult, simulation: &Simulation, state: &CaseState)
     output
 }
 
-/// Runs a case with the given output coordinate system ("Body" or "Global")
-pub fn run_case(case: &Case, output_system: &str) -> Vec<StepOutput> {
+/// Runs a case, and returns the outputs of each time step for both output coordinate systems
+fn run_case(case: &Case) -> Vec<StepOutputs> {
     let _ = rotation_type(case); // Checks that the rotation type is valid
 
     match case.kind {
-        CaseKind::Simulation => run_simulation_case(case, output_system),
-        CaseKind::CompleteSailModel => run_complete_sail_model_case(case, output_system),
+        CaseKind::Simulation => run_simulation_case(case),
+        CaseKind::CompleteSailModel => run_complete_sail_model_case(case),
     }
 }
 
-fn run_simulation_case(case: &Case, output_system: &str) -> Vec<StepOutput> {
+fn run_simulation_case(case: &Case) -> Vec<StepOutputs> {
     let mut setup = case.setup.clone();
-    prepare_line_force_model_setup(&mut setup["line_force_model"], case, output_system);
+    prepare_line_force_model_setup(&mut setup["line_force_model"], case);
 
     setup.as_object_mut().unwrap().insert(
         "reference_frame_velocity".to_string(),
@@ -294,11 +317,9 @@ fn run_simulation_case(case: &Case, output_system: &str) -> Vec<StepOutput> {
     outputs
 }
 
-fn run_complete_sail_model_case(case: &Case, output_system: &str) -> Vec<StepOutput> {
+fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
     let mut setup = case.setup.clone();
-    prepare_line_force_model_setup(
-        &mut setup["lifting_line_simulation"]["line_force_model"], case, output_system
-    );
+    prepare_line_force_model_setup(&mut setup["lifting_line_simulation"]["line_force_model"], case);
 
     let mut model = CompleteSailModel::new_from_string(&setup.to_string())
         .unwrap_or_else(|e| panic!("Could not build the case {}: {:?}", case.name, e));
@@ -389,7 +410,7 @@ fn run_complete_sail_model_case(case: &Case, output_system: &str) -> Vec<StepOut
     outputs
 }
 
-/// Runs a case with both output coordinate systems
+/// Runs a case, with the outputs for both output coordinate systems
 pub fn run_case_all_outputs(case: &Case) -> CaseOutput {
     let mut output = CaseOutput {
         case: case.name.clone(),
@@ -397,8 +418,13 @@ pub fn run_case_all_outputs(case: &Case) -> CaseOutput {
         ..Default::default()
     };
 
-    for system in OUTPUT_SYSTEMS {
-        output.outputs.insert(system.to_string(), run_case(case, system));
+    let steps = run_case(case);
+
+    for (i_system, system) in OUTPUT_SYSTEMS.iter().enumerate() {
+        output.outputs.insert(
+            system.to_string(),
+            steps.iter().map(|outputs| outputs[i_system].clone()).collect()
+        );
     }
 
     output

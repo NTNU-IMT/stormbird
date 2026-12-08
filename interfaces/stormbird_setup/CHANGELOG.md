@@ -3,6 +3,9 @@
 This file contains an overview of the changes made to stormbird_setup, the Python library for setting up Stormbird models. See the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the underlying models.
 
 ## 0.15.0 - unreleased
+### Breaking changes
+- `output_coordinate_system` and the `CoordinateSystem` enum are removed from the `LineForceModelBuilder`, as in Stormbird 0.15.0, where the results are always in the body frame and are converted to the world frame with `to_world`.
+
 ### Features
 - New optional `rotation_axis` in the `WingBuilder`, with the new `WingRotationAxis` class (`point` and `direction`), for the axis that the local wing angle rotates the wing around. The default is the span axis of a straight wing, as before. Requires Stormbird 0.15.0 or newer.
 

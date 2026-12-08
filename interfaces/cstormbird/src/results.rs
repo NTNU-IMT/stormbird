@@ -56,6 +56,30 @@ pub extern "C" fn simulation_result_drop(result: *mut SimulationResult) {
     }
 }
 
+/// Converts a result to the world frame, and returns the converted result as a new handle, which
+/// must be released with `simulation_result_drop`. The input result is not changed.
+///
+/// The results from the simulations are always in the body frame, with the moments about the body
+/// origin. The conversion uses the pose of the body in the result: vectors (velocities, forces) are
+/// rotated, the control points are transformed, and the moments are moved to the world origin.
+/// The converted result must not be converted again, and must not be given back to the simulation
+/// functions (e.g., as controller input), as these expect a result in the body frame.
+///
+/// Returns a null pointer if the input pointer is null.
+///
+/// # Safety
+/// - `result` must be a valid pointer returned by this library.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_to_world(result: *const SimulationResult) -> *mut SimulationResult {
+    if result.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "simulation_result_to_world: the input pointer is null");
+
+        return std::ptr::null_mut();
+    }
+
+    box_simulation_result(unsafe { result_ref(result) }.to_world())
+}
+
 /// The simulation time the result belongs to. Returns NaN if the input pointer is null.
 #[unsafe(no_mangle)]
 pub extern "C" fn simulation_result_time(result: *const SimulationResult) -> f64 {
@@ -382,8 +406,8 @@ fn check_output(function_name: &str, result: *const SimulationResult, out_is_nul
 
 /// The control points of the line elements, written as 3 doubles per point to `points_out`.
 ///
-/// The points are in the frame of the result, like the forces: the body frame with the `Body`
-/// output coordinate system, and the world frame with `Global`.
+/// The points are in the frame of the result, like the forces: the body frame for the results from
+/// the simulations, and the world frame for a result converted with `simulation_result_to_world`.
 ///
 /// Returns the number of points written, or a negative error code: -20 if a pointer is null, -3 if
 /// `nr_points` is zero.

@@ -25,10 +25,9 @@ struct FmuCase {
     name: String,
     #[allow(dead_code)]
     description: String,
-    /// Set in all sail models by the adapter, together with the output coordinate system
+    /// Set in all sail models by the adapter
     rotation_type: String,
-    /// The FMU parameters file, without `rotation_type` and `output_coordinate_system` in the
-    /// line force models
+    /// The FMU parameters file, without `rotation_type` in the line force models
     parameters: Value,
     steps: Vec<FmuStep>,
     #[allow(dead_code)]
@@ -117,8 +116,8 @@ fn set_input(fmu: &mut StormbirdLiftingLine, name: &str, value: f64) {
     }
 }
 
-/// Sets the rotation type and the output coordinate system in all sail models
-fn prepare_parameters(case: &FmuCase, output_system: &str) -> Value {
+/// Sets the rotation type in all sail models
+fn prepare_parameters(case: &FmuCase) -> Value {
     let mut parameters = case.parameters.clone();
 
     let set = |model: &mut Value| {
@@ -127,7 +126,6 @@ fn prepare_parameters(case: &FmuCase, output_system: &str) -> Value {
             .unwrap();
 
         line_force_model.insert("rotation_type".into(), Value::String(case.rotation_type.clone()));
-        line_force_model.insert("output_coordinate_system".into(), Value::String(output_system.into()));
     };
 
     match &mut parameters["sail_model"] {
@@ -138,7 +136,55 @@ fn prepare_parameters(case: &FmuCase, output_system: &str) -> Value {
     parameters
 }
 
-fn record(fmu: &StormbirdLiftingLine, time: f64) -> StepOutput {
+/// The outputs of one time step, for each output coordinate system in `OUTPUT_SYSTEMS`
+type StepOutputs = [StepOutput; 2];
+
+/// Records the outputs of the FMU for both output coordinate systems of the reference. Since step 6
+/// of the motion rework, the FMU always gives the forces and moments in the world frame (the old
+/// default, `Global`). The `Body` outputs are converted from them with the pose of the active sail
+/// model: `F_B = Rᵀ F_W` and `M_B = Rᵀ (M_W − t × F_W)`. The other outputs do not depend on the
+/// output coordinate system.
+fn record(fmu: &StormbirdLiftingLine, time: f64) -> StepOutputs {
+    let world = record_outputs(fmu, time);
+
+    let pose = fmu.sail_model.as_ref()
+        .map(|model| model.lifting_line_simulation.line_force_model.pose)
+        .unwrap_or_else(stormbird::common_utils::frames::Pose::identity);
+
+    let to_body = |v: &[f64]| -> SpatialVector {
+        pose.inverse().apply_vector(FrameVector::from_raw(SpatialVector::from([v[0], v[1], v[2]]))).raw()
+    };
+
+    let translation = pose.translation().raw();
+
+    let mut body = world.clone();
+
+    for (force_name, moment_name) in [("force", "moment"), ("force_sail", "moment_sail")] {
+        let forces = &world.values[force_name];
+        let moments = &world.values[moment_name];
+
+        let body_forces: Vec<Vec<f64>> = forces.iter().map(|force| to_body(force).0.to_vec()).collect();
+
+        let body_moments: Vec<Vec<f64>> = moments.iter().zip(forces).map(|(moment, force)| {
+            let force = SpatialVector::from([force[0], force[1], force[2]]);
+            let moment = SpatialVector::from([moment[0], moment[1], moment[2]]);
+
+            to_body(&(moment - translation.cross(force)).0).0.to_vec()
+        }).collect();
+
+        body.values.insert(force_name.to_string(), body_forces);
+        body.values.insert(moment_name.to_string(), body_moments);
+    }
+
+    OUTPUT_SYSTEMS.map(|system| match system {
+        "Body" => body.clone(),
+        "Global" => world.clone(),
+        _ => unreachable!(),
+    })
+}
+
+/// Records the outputs of the FMU, as they are given by the FMU
+fn record_outputs(fmu: &StormbirdLiftingLine, time: f64) -> StepOutput {
     let mut values = BTreeMap::new();
 
     let mut insert = |name: &str, entries: Vec<Vec<f64>>| {
@@ -188,16 +234,17 @@ fn record(fmu: &StormbirdLiftingLine, time: f64) -> StepOutput {
     StepOutput { time, values }
 }
 
-fn run_case(case: &FmuCase, output_system: &str) -> Vec<StepOutput> {
+/// Runs a case, and returns the outputs of each time step for both output coordinate systems
+fn run_case(case: &FmuCase) -> Vec<StepOutputs> {
     let folder = std::env::temp_dir()
         .join("stormbird_lifting_line_fmu_motion_rework")
-        .join(format!("{}_{}", case.name, output_system));
+        .join(&case.name);
 
     std::fs::create_dir_all(&folder).unwrap();
 
     let parameters_path = folder.join("parameters.json");
 
-    std::fs::write(&parameters_path, prepare_parameters(case, output_system).to_string()).unwrap();
+    std::fs::write(&parameters_path, prepare_parameters(case).to_string()).unwrap();
 
     let mut fmu = StormbirdLiftingLine {
         parameters_path: parameters_path.to_string_lossy().to_string(),
@@ -235,8 +282,13 @@ fn run_case_all_outputs(case: &FmuCase) -> CaseOutput {
         ..Default::default()
     };
 
-    for system in OUTPUT_SYSTEMS {
-        output.outputs.insert(system.to_string(), run_case(case, system));
+    let steps = run_case(case);
+
+    for (i_system, system) in OUTPUT_SYSTEMS.iter().enumerate() {
+        output.outputs.insert(
+            system.to_string(),
+            steps.iter().map(|outputs| outputs[i_system].clone()).collect()
+        );
     }
 
     output

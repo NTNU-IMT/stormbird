@@ -121,18 +121,30 @@ impl LineForceModel {
     /// line.
     ///
     /// # Arguments
-    /// * `velocity` - the velocity vector at each control point
-    /// * `input_coordinate_system` - the coordinate system of the input velocity, which decides
-    ///   which geometry the velocity is compared with
-    pub fn angles_of_attack(
-        &self,
-        velocity: &[SpatialVector],
-        input_coordinate_system: CoordinateSystem
-    ) -> Vec<Float> {
-        let angles_of_attack = match input_coordinate_system {
-            CoordinateSystem::Global => angles_of_attack_in_frame(&self.world_geometry, velocity),
-            CoordinateSystem::Body => angles_of_attack_in_frame(&self.body_geometry, velocity),
-        };
+    /// * `velocity` - the velocity vector at each control point, in body axes
+    pub fn angles_of_attack(&self, velocity: &[SpatialVector]) -> Vec<Float> {
+        let geometry = &self.body_geometry;
+
+        let angles_of_attack = (0..velocity.len()).map(|index| {
+            let span_direction = geometry.span_lines[index].direction().raw();
+
+            let velocity_in_section_plane = velocity[index].project_on_plane(span_direction);
+
+            // The chord vector is projected as well, so that a chord that is not normal to the
+            // span line, e.g., a horizontal chord on a raked span line, is measured in the same
+            // plane as the velocity
+            let chord_in_section_plane = geometry.chord_vectors[index].raw()
+                .project_on_plane(span_direction);
+
+            if velocity_in_section_plane.length() > MIN_POSITIVE {
+                chord_in_section_plane.signed_angle_between(
+                    velocity_in_section_plane,
+                    span_direction
+                )
+            } else {
+                0.0
+            }
+        }).collect();
 
         match &self.angle_of_attack_correction {
             AngleOfAttackCorrection::None => angles_of_attack,
@@ -146,7 +158,7 @@ impl LineForceModel {
     /// # Arguments
     /// * `velocity` - the velocity at each control point, in body axes
     pub fn section_models_internal_state(&self, velocity: &[SpatialVector]) -> Vec<Float> {
-        let angles_of_attack = self.angles_of_attack(velocity, CoordinateSystem::Body);
+        let angles_of_attack = self.angles_of_attack(velocity);
 
         let velocity_magnitudes: Vec<Float> = velocity.iter().map(|velocity| velocity.length()).collect();
 
@@ -560,7 +572,7 @@ impl LineForceModel {
     ) -> SectionalForcesInput {
         let velocity = solver_result.output_ctrl_points_velocity.clone();
 
-        let angles_of_attack = self.angles_of_attack(&velocity, CoordinateSystem::Body);
+        let angles_of_attack = self.angles_of_attack(&velocity);
 
         let section_models_internal_state = self.section_models_internal_state(&velocity);
 
@@ -578,7 +590,6 @@ impl LineForceModel {
             amount_of_stall,
             acceleration: FrameVector::slice_as_raw(ctrl_point_acceleration).to_vec(),
             rotation_velocity: motion.body_velocity.angular.raw(),
-            coordinate_system: CoordinateSystem::Body,
         }
     }
 
@@ -586,11 +597,6 @@ impl LineForceModel {
     /// body frame. The input must be in the body frame, see
     /// [`sectional_force_input`](LineForceModel::sectional_force_input).
     pub fn sectional_forces(&self, input: &SectionalForcesInput) -> SectionalForces {
-        assert!(
-            matches!(input.coordinate_system, CoordinateSystem::Body),
-            "The sectional forces must be computed from input in the body frame"
-        );
-
         let circulatory = self.sectional_circulatory_forces(
             &input.circulation_strength, 
             &input.velocity
@@ -622,7 +628,6 @@ impl LineForceModel {
             added_mass: self.sectional_added_mass_force(&input.acceleration),
             gyroscopic_moment: self.sectional_gyroscopic_moments(input.rotation_velocity),
             total: vec![SpatialVector::default(); self.nr_span_lines()],
-            coordinate_system: CoordinateSystem::Body
         };
 
         sectional_forces.compute_total();
@@ -939,9 +944,8 @@ impl LineForceModel {
     /// Computes the full simulation result, including sectional and integrated forces and moments,
     /// from the result of a solver.
     ///
-    /// The result is computed in the body frame, with the moments about the body origin. If the
-    /// output coordinate system of the model is `Global`, it is converted to the world frame with
-    /// [`SimulationResult::to_world`] before it is returned.
+    /// The result is in the body frame, with the moments about the body origin. It can be converted
+    /// to the world frame with [`SimulationResult::to_world`].
     ///
     /// # Arguments
     /// * `solver_result` - the result of the solver, with the velocities in body axes
@@ -965,7 +969,7 @@ impl LineForceModel {
 
         let input_power = self.input_power(&force_input);
 
-        let result = SimulationResult {
+        SimulationResult {
             time,
             ctrl_points,
             solver_input_ctrl_points_velocity: solver_result.input_ctrl_points_velocity.clone(),
@@ -978,11 +982,6 @@ impl LineForceModel {
             residual: solver_result.residual,
             wing_indices: self.wing_indices.clone(),
             motion: *motion,
-        };
-
-        match self.output_coordinate_system {
-            CoordinateSystem::Body => result,
-            CoordinateSystem::Global => result.to_world(),
         }
     }
 
@@ -991,32 +990,4 @@ impl LineForceModel {
     fn body_span_line_vectors(&self) -> Vec<SpatialVector> {
         self.body_geometry.span_lines.iter().map(|line| line.relative_vector().raw()).collect()
     }
-}
-
-/// Returns the angle of attack at each control point, with the velocity given in the same frame as
-/// the geometry. See [`LineForceModel::angles_of_attack`] for the definition.
-fn angles_of_attack_in_frame<F: Frame>(
-    geometry: &LineGeometry<F>,
-    velocity: &[SpatialVector],
-) -> Vec<Float> {
-    (0..velocity.len()).map(|index| {
-        let span_direction = geometry.span_lines[index].direction().raw();
-
-        let velocity_in_section_plane = velocity[index].project_on_plane(span_direction);
-
-        // The chord vector is projected as well, so that a chord that is not normal to the
-        // span line, e.g., a horizontal chord on a raked span line, is measured in the same
-        // plane as the velocity
-        let chord_in_section_plane = geometry.chord_vectors[index].raw()
-            .project_on_plane(span_direction);
-
-        if velocity_in_section_plane.length() > MIN_POSITIVE {
-            chord_in_section_plane.signed_angle_between(
-                velocity_in_section_plane,
-                span_direction
-            )
-        } else {
-            0.0
-        }
-    }).collect()
 }

@@ -7,6 +7,9 @@ This file contains an overview of the changes made to the Stormbird lifting line
 - The added mass forces, if turned on, are correct with variable communication step sizes. The flow acceleration in Stormbird now uses the length of each time step, see the [Stormbird change log](../../../stormbird/CHANGELOG.md). This completes the fix of the time step in 0.14.1, where the added mass forces were the one remaining exception.
 - With the dynamic wake, the wake points are moved with the freestream velocity at their own positions in the current time step, see the [Stormbird change log](../../../stormbird/CHANGELOG.md). With `use_motion_velocity_linear_as_freestream`, where the velocity of the ship is part of the freestream, the forces change slightly (a few `1e-6` of their size in the reference case), as the wake is no longer moved with the freestream of the previous time step.
 
+### Breaking changes
+- The `output_coordinate_system` of the line force model is removed in Stormbird 0.15.0, and sail models in the parameters file that contain it give an error. The force and moment outputs are in the world frame, with the moments about the world origin, as with the old default (`Global`). The Stormbird results are converted to the world frame in the FMU.
+
 ### Other changes
 - The motion input is given to the lifting line simulation with the new motion input of Stormbird 0.15.0. The parameters, inputs and outputs, and the results, are unchanged. The motion is now also stored in time steps where the simulation is not run (the waiting iterations and time steps with zero felt velocity), so that the next finite differences are taken from the last input.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
