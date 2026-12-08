@@ -41,6 +41,42 @@ where T:
     (data[2] * 3.0 - data[1] * 4.0 + data[0]) / (2.0 * step_size)
 }
 
+/// Calculates the first order derivative at the newest data point with the second order backward
+/// finite difference scheme for data points that are *not* equally spaced.
+///
+/// The scheme is the derivative of the second order polynomial through the three points. With
+/// `h1 = t1 − t0` and `h2 = t2 − t1`:
+///
+/// ```text
+/// f'(t2) ≈ (2 h2 + h1) / (h2 (h1 + h2)) f2 − (h1 + h2) / (h1 h2) f1 + h2 / (h1 (h1 + h2)) f0
+/// ```
+///
+/// For equal step sizes, this is the same as [`first_derivative_second_order_backward`].
+///
+/// # Arguments
+/// * `data` - The data to calculate the derivative on, `[f0, f1, f2]`. The last element is the
+///   newest data point, while the first is the oldest data point.
+/// * `step_sizes` - The step sizes between the data points, `[h1, h2]`, ordered as the data, i.e.,
+///   the older step first. Both must be positive.
+pub fn first_derivative_second_order_backward_non_uniform<T>(
+    data: &[T; 3],
+    step_sizes: [Float; 2],
+) -> T
+where T:
+    std::ops::Mul<Float, Output = T> +
+    std::ops::Add<T, Output = T> +
+    std::ops::Sub<T, Output = T> +
+    Copy
+{
+    let [h1, h2] = step_sizes;
+
+    let coefficient_newest = (2.0 * h2 + h1) / (h2 * (h1 + h2));
+    let coefficient_middle = (h1 + h2) / (h1 * h2);
+    let coefficient_oldest = h2 / (h1 * (h1 + h2));
+
+    data[2] * coefficient_newest - data[1] * coefficient_middle + data[0] * coefficient_oldest
+}
+
 /// Calculates the double derivative based on the data using a backwards finite difference scheme.
 /// 
 /// Source: <https://en.wikipedia.org/wiki/Finite_difference>
@@ -156,5 +192,76 @@ mod tests {
         assert!(derivative_error_first_order < allowed_error);
         assert!(derivative_error_second_order < allowed_error);
         assert!(second_derivative_error < allowed_error);
+    }
+
+    #[test]
+    /// The non-uniform scheme is exact for second order polynomials, for any step sizes
+    fn non_uniform_is_exact_for_quadratics() {
+        let f = |t: Float| 1.5 - 2.0 * t + 0.7 * t * t;
+        let df = |t: Float| -2.0 + 1.4 * t;
+
+        for step_sizes in [[0.1, 0.1], [0.1, 0.03], [0.02, 0.5], [1.0, 2.0]] {
+            let t2 = 0.8;
+            let t1 = t2 - step_sizes[1];
+            let t0 = t1 - step_sizes[0];
+
+            let derivative = first_derivative_second_order_backward_non_uniform(
+                &[f(t0), f(t1), f(t2)],
+                step_sizes,
+            );
+
+            let tolerance = if cfg!(feature = "single_precision") { 1e-4 } else { 1e-12 };
+
+            assert!(
+                (derivative - df(t2)).abs() < tolerance,
+                "step sizes {:?}: {} vs {}", step_sizes, derivative, df(t2)
+            );
+        }
+    }
+
+    #[test]
+    /// With equal step sizes, the non-uniform scheme is the uniform scheme. It also works for
+    /// spatial vectors.
+    fn non_uniform_with_equal_steps_is_the_uniform_scheme() {
+        use crate::spatial_vector::SpatialVector;
+
+        let data = [
+            SpatialVector::new(1.0, 2.0, -0.5),
+            SpatialVector::new(1.3, 1.9, -0.1),
+            SpatialVector::new(1.4, 2.2, 0.6),
+        ];
+
+        let step_size = 0.05;
+
+        let uniform = first_derivative_second_order_backward(&data, step_size);
+        let non_uniform = first_derivative_second_order_backward_non_uniform(&data, [step_size, step_size]);
+
+        let tolerance = if cfg!(feature = "single_precision") { 1e-4 } else { 1e-12 };
+
+        assert!((uniform - non_uniform).length() < tolerance * uniform.length());
+    }
+
+    #[test]
+    /// The error should be of second order: halving both step sizes reduces the error by about a
+    /// factor four
+    fn non_uniform_is_second_order() {
+        let t2: Float = 0.85;
+
+        let error = |scale: Float| {
+            let step_sizes = [0.04 * scale, 0.1 * scale];
+            let t1 = t2 - step_sizes[1];
+            let t0 = t1 - step_sizes[0];
+
+            let estimate = first_derivative_second_order_backward_non_uniform(
+                &[function(t0), function(t1), function(t2)],
+                step_sizes,
+            );
+
+            (estimate - derivative(t2)).abs()
+        };
+
+        let ratio = error(1.0) / error(0.5);
+
+        assert!((ratio - 4.0).abs() < 0.3, "ratio: {}", ratio);
     }
 }

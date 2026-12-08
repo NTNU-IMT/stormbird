@@ -3,6 +3,19 @@
 This file contains an overview of the changes made to Stormath, the mathematical utilities used by Stormbird.
 
 ## 0.6.0 - unreleased
+### Features
+- New `rotation` module, with `Quaternion` as the canonical representation of rotations. A `Quaternion` is always a unit quaternion, uses the standard (Hamilton, active rotation) convention, and composes with `*` in the same order as rotation matrices (`q2 * q1` is `q1` followed by `q2`). It can be converted to and from:
+  - Euler angles, for all `RotationType` variants. `from_euler_angles` gives the same rotation as `SpatialVector::rotate`. `to_euler_angles` returns the middle angle in [−π/2, π/2] and the other angles in (−π, π], and sets the third angle to zero at gimbal lock. It uses the direct method of Bernardes and Viollet (2022), as in scipy, which reproduces the rotation accurately also close to gimbal lock.
+  - Rotation vectors (`from_rotation_vector` and `to_rotation_vector`, i.e., the exponential and logarithmic maps). The log map is accurate for all angles up to π, and gives the same result for `q` and `−q`.
+  - A new fixed-size `RotationMatrix`, for fast rotation of many vectors.
+- `Quaternion::body_angular_velocity` computes the angular velocity, in body axes, from the change in rotation during a time step, as `log(R_prevᵀ R_curr) / time_step`. It is exact for a constant angular velocity, also close to a half turn, where the sign of the axis is kept (unlike `angular_velocity_from_rotation_change`, which can flip the sign of the axis close to π).
+- Quaternions serialize as `{"w", "x", "y", "z"}`. On input, unknown fields are rejected, a norm that differs from one by more than `NORM_TOLERANCE` (`1e-3`) is an error, and smaller deviations are normalized.
+- New `frame` module with values that are tagged with the coordinate frame they are expressed in, so that values from different frames can not be mixed by mistake:
+  - The `Frame` marker trait. The frames themselves are declared by the code that uses the module.
+  - `FrameVector<F>` and `FramePoint<F>`, for vectors and points, with the usual arithmetic between points and vectors (e.g., point − point = vector, while point + point does not compile). They have the same memory layout as `SpatialVector` and serialize in the same way. `raw`/`from_raw` convert single values, and `slice_as_raw`/`slice_from_raw` convert slices without copying.
+  - `RigidTransform<From, To>` (unit quaternion and translation). It transforms points with the translation and vectors without it, and has `inverse`, composition with `then` (which only compiles when the frame in the middle matches), batch transforms that use the rotation matrix, constructors from Euler angles and quaternions, and the angular velocity from two transforms.
+  - `RigidBodyVelocity<F>`, with the linear and angular velocity and the velocity at a point.
+- New `first_derivative_second_order_backward_non_uniform` in `finite_difference`: the second order backward difference for data points that are not equally spaced.
 
 ## 0.5.1 - 2026-11-27
 ### Bug fixes

@@ -4,8 +4,9 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 
 **Current state:** plan written and all open decisions settled (2026-12-07), reviewed for unclear
 points and clarified (2026-12-08). Step 0 done (2026-12-08): reference data and tests from the
-current code, tagged `motion-rework-reference`, see [Step 0 progress](#step-0-progress). Next is
-step 1. New open
+current code, tagged `motion-rework-reference`, see [Step 0 progress](#step-0-progress). Step 1
+done (2026-12-08): rotations and typed frames in stormath, see
+[Step 1 progress](#step-1-progress). Next is step 2. New open
 decisions found during the implementation are listed at the end, and should be settled before the
 affected steps are started.
 
@@ -801,27 +802,27 @@ that moving wings later only need the motion input and an update of the affected
 
 ### stormath
 
-- [ ] New `Quaternion` (unit quaternion) rotation type, the canonical representation of rotations:
+- [x] New `Quaternion` (unit quaternion) rotation type, the canonical representation of rotations:
   conversion from and to Euler angles for all `RotationType` variants, composition, inverse,
   renormalization, and conversion to and from rotation vectors (exp/log map). The log map uses the
   sign convention with a non-negative scalar part, so that `q` and `−q` give the same rotation
   vector, and is robust for all angles up to π. Comparisons and tests must account for `q` and `−q`
   being the same rotation.
-- [ ] New fixed-size 3×3 rotation matrix type (the existing `Matrix<T>` is dynamically sized), used
+- [x] New fixed-size 3×3 rotation matrix type (the existing `Matrix<T>` is dynamically sized), used
   for fast transformation of many vectors. Computed from the quaternion, not stored as state.
-- [ ] Averaging of rotations with quaternions, for the moving average filter of the FMU (replaces
+- [ ] (Step 11.) Averaging of rotations with quaternions, for the moving average filter of the FMU (replaces
   the averaging of unwrapped Euler angles, see the FMU item below).
-- [ ] New `frame` module with the `Frame` trait, `FrameVector<F>`, `FramePoint<F>` (with
+- [x] New `frame` module with the `Frame` trait, `FrameVector<F>`, `FramePoint<F>` (with
   `#[repr(transparent)]`), their arithmetic, `.raw()`/`from_raw`, and zero-copy slice conversion,
   see [Typed frames](#typed-frames).
-- [ ] New `RigidTransform<From, To>` (unit quaternion + translation), with a method that returns
+- [x] New `RigidTransform<From, To>` (unit quaternion + translation), with a method that returns
   the rotation matrix. The hot loops (world snapshot, rotation of the frozen wake) compute the
   matrix once per time step and use it for all vectors. Typed `apply`, `inverse` and composition,
   and named constructors from Euler angles and quaternions.
-- [ ] New `RigidBodyVelocity<F>` type (linear + angular), with the velocity at a point.
-- [ ] Angular velocity from two poses via the log map of the relative rotation, giving the body
+- [x] New `RigidBodyVelocity<F>` type (linear + angular), with the velocity at a point.
+- [x] Angular velocity from two poses via the log map of the relative rotation, giving the body
   angular velocity directly. Fixes the sign bug close to π, tested with signed axes.
-- [ ] Non-uniform second-order backward difference in `finite_difference.rs`.
+- [x] Non-uniform second-order backward difference in `finite_difference.rs`.
 - [ ] Remove `RigidBodyMotion` and the Euler-angle-specific helpers that are no longer needed
   (`rigid_body_motion.rs`, parts of `spatial_vector/transformations.rs`). Breaking change; add to
   the unreleased change log entry.
@@ -1130,7 +1131,7 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
    [Flow acceleration for added mass](#flow-acceleration-for-added-mass)) against the current
    code: today's code uses definition A, so it should pass; if it does not, the problem is
    reported before the rework starts.
-1. [ ] stormath: quaternion, `frame` module (`FrameVector`, `FramePoint`, `RigidTransform`,
+1. [x] stormath: quaternion, `frame` module (`FrameVector`, `FramePoint`, `RigidTransform`,
    `RigidBodyVelocity`), log-map angular velocity, non-uniform finite difference (the old types
    kept until step 9).
 2. [ ] stormbird frames module: `Body`, `World` and the `Pose` alias.
@@ -1263,6 +1264,78 @@ Notes from step 0 for the later steps:
   `Global` output. Check which of the two changes it, and note it in the manifest.
 - **Steady-turn test.** `added_mass_steady_turn.rs` uses the old setters; in step 4 it is moved to
   `MotionInput` with a `Given` body velocity. The expected values and tolerance do not change.
+
+### Step 1 decisions
+
+Settled with the user before step 1 (2026-12-08):
+
+- **Guiding rule:** implement the rotation and frame functionality in the most standard way
+  (sguaba is one reference, other crates such as nalgebra/glam/Eigen can be too). Correctness
+  first, then simplicity: the code must be easy to understand and reason about, for agents and
+  humans.
+- **Scope:** everything stormath needs for the new types is in step 1, including the fixed 3×3
+  `RotationMatrix`. The quaternion averaging for the FMU input filter waits until step 11.
+- **Conventions:** `RigidTransform<From, To>` maps `x_To = R x_From + t`, where `t` is the origin
+  of `From` in `To` coordinates. The quaternion from Euler angles reproduces
+  `SpatialVector::rotate` (extrinsic, `R = R_k3 R_k2 R_k1` in `axis_order()`) to round-off for all
+  six `RotationType`s.
+- **Euler angles from a quaternion:** the middle angle in [−π/2, π/2], the other two in (−π, π];
+  at gimbal lock the *third* angle is set to zero. Angles outside these ranges therefore come back
+  in another, equivalent form (e.g., a heading of 270° as −90°). *Revised during step 1:* the
+  first proposal set the first angle to zero, but the standard (scipy, Shoemake) sets the third,
+  so that is used. The conversion uses the direct quaternion method of Bernardes and Viollet
+  (2022), as scipy, as the classic extraction from the rotation matrix loses accuracy in the
+  rotation close to gimbal lock.
+- **Quaternion:** named `Quaternion`, documented as a unit quaternion only. JSON as
+  `{"w", "x", "y", "z"}` with `deny_unknown_fields`; on input, a norm far from one is an error,
+  otherwise it is normalized. Stored quaternions are not canonicalized; only the log map uses
+  `w ≥ 0`. `PartialEq` is exact (derived), and a separate method compares rotations with a
+  tolerance, accounting for `q` and `−q`.
+- **Old function kept:** `angular_velocity_from_rotation_change` is left unchanged (with bug 1)
+  until step 9, so the reference still holds. The log-map function is a feature in the stormath
+  change log; bug 1 is recorded as fixed in step 4, when it is used.
+- **No separate typed `Rotation<From, To>`** for now; a `RigidTransform` with zero translation is
+  used where a pure rotation is needed.
+- **Hot loops:** an untyped `RotationMatrix` in stormath, plus typed batch methods on
+  `RigidTransform` (e.g., `apply_points(&[FramePoint<From>]) -> Vec<FramePoint<To>>`) that build
+  the matrix once.
+- **Points:** `FramePoint::origin()`, `point.vector_from_origin()` and `FramePoint::lerp(a, b, s)`;
+  point + point stays forbidden.
+- **Non-uniform finite difference:**
+  `first_derivative_second_order_backward_non_uniform(data: &[T; 3], step_sizes: [Float; 2])`,
+  with the step sizes ordered (older, newer). The uniform version stays.
+- Everything must also work with `single_precision` (stormflow always uses it), with tolerances
+  for both precisions in the tests.
+
+### Step 1 progress
+
+Done (2026-12-08), not yet committed:
+
+- stormath `rotation` module: `Quaternion` (`quaternion.rs`: components with validation, exp/log
+  maps, composition, inverse, `rotate_vector`, `same_rotation`, `body_angular_velocity`, serde),
+  Euler angle conversion (`euler_angles.rs`), `RotationMatrix` (`rotation_matrix.rs`).
+- stormath `frame` module: `Frame`, `FrameVector`, `FramePoint` (`vector_and_point.rs`), zero-copy
+  slice conversion (`slices.rs`, the only `unsafe` code), `RigidTransform` (`rigid_transform.rs`,
+  with `apply_point`/`apply_vector`, batch versions, `inverse`, `then`, `same_as`,
+  `angular_velocity`, `origin`, `euler_angles`), `RigidBodyVelocity` (`rigid_body_velocity.rs`,
+  with `velocity_at_point` and `rotated`). Doc tests with `compile_fail` show that frames can not
+  be mixed, points can not be added, and composition checks the middle frame.
+- `first_derivative_second_order_backward_non_uniform` in `finite_difference.rs`.
+- Shared test helpers in `stormath/src/test_utils.rs` (`tolerance`, `ROTATION_TYPES`,
+  `test_rotation_vectors`).
+- Tests: stormath (68 unit + 4 doc tests) pass with default features, `single_precision` and
+  `padded_spatial_vectors`; no clippy warnings. stormbird and stormflow still compile, and the
+  stormbird tests pass (nothing in stormbird uses the new code yet).
+- Stormath change log updated.
+
+Notes for step 2 and later:
+
+- The frames in stormbird implement `stormath::frame::Frame`; `Pose = RigidTransform<Body, World>`.
+- `RigidTransform::angular_velocity(previous, current, h)` gives the body angular velocity
+  (`log(R_prevᵀ R_curr)/h`, components in `From`), which is the `FiniteDifference` angular
+  velocity of the plan. The world-axes angular velocity is `pose.apply_vector(ω_B)`.
+- `RigidBodyVelocity::rotated` only rotates the components; the `ω × r` terms of a velocity
+  relative to a moving frame are the caller's responsibility, as documented.
 
 ### Local dependencies
 
