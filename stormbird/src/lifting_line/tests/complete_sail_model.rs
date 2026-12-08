@@ -8,7 +8,8 @@ use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
 use stormath::frame::FrameVector;
 
-use crate::common_utils::motion::{MotionInput, PoseInput};
+use crate::common_utils::motion::{BodyVelocityInput, MotionInput, PoseInput};
+use crate::controller::input::ControllerInput;
 
 use crate::controller::builder::ControllerBuilder;
 use crate::controller::measurements::SpanwiseMeasurementBuilder;
@@ -341,4 +342,76 @@ fn steady_state_result_matches_the_final_sail_settings() {
         relative_difference(result.integrated_forces_sum(), rerun.integrated_forces_sum()) < 1e-3,
         "result: {:?}, rerun: {:?}", result.integrated_forces_sum(), rerun.integrated_forces_sum()
     );
+}
+
+#[test]
+/// Bug 7: the controller input from the freestream, before a time step, uses the motion of the
+/// sails in that time step, so it is the same as the input measured on the felt freestream
+/// velocity of the result of the time step. Before, the motion relative to the reference frame
+/// (here, translation and rotation with finite differences) was left out of the freestream path.
+fn controller_inputs_from_freestream_and_from_the_result_agree_with_motion() {
+    let mut model = model(Some(controller_builder()));
+
+    let rotation_type = model.lifting_line_simulation.line_force_model.rotation_type;
+
+    let wind = beam_wind();
+    let time_step = 0.5;
+    let loading = 1.0;
+
+    let mut largest_body_velocity: Float = 0.0;
+
+    for step in 0..4 {
+        let time = step as Float * time_step;
+
+        model.set_motion(MotionInput {
+            pose: PoseInput::from_euler_angles(
+                SpatialVector::new(-2.0 * time, 1.0 * time, 0.3 * time),
+                SpatialVector::new(0.05 * time, 0.0, Float::to_radians(5.0) * time),
+                rotation_type,
+            ),
+            body_velocity: BodyVelocityInput::FiniteDifference,
+            reference_frame_velocity: None,
+        }).unwrap();
+
+        let freestream = model.freestream_velocity(&wind, time);
+
+        let from_freestream = model.controller_inputs_from_freestream(
+            time_step, loading, SHIP_VELOCITY, &freestream
+        );
+
+        let result = model.do_step(time, time_step, &wind, SHIP_VELOCITY);
+
+        let from_result = ControllerInput::new_from_velocity(
+            loading,
+            &model.lifting_line_simulation.line_force_model,
+            &result.solver_input_ctrl_points_velocity,
+            model.spanwise_measurement(),
+        );
+
+        let relative_body_velocity = result.motion.body_velocity.linear.raw() - model.lifting_line_simulation
+            .line_force_model.pose.inverse()
+            .apply_vector(result.motion.reference_frame_velocity).raw();
+
+        largest_body_velocity = largest_body_velocity.max(relative_body_velocity.length());
+
+        for (freestream_input, result_input) in from_freestream.iter().zip(from_result.iter()) {
+            for (name, a, b) in [
+                ("angle of attack", freestream_input.angle_of_attack, result_input.angle_of_attack),
+                ("velocity", freestream_input.velocity, result_input.velocity),
+                (
+                    "apparent wind direction",
+                    freestream_input.apparent_wind_direction,
+                    result_input.apparent_wind_direction
+                ),
+            ] {
+                assert!(
+                    (a - b).abs() < tolerance(1e-10, 1e-4) * a.abs().max(1.0),
+                    "step {}, {}: from freestream {}, from result {}", step, name, a, b
+                );
+            }
+        }
+    }
+
+    // The motion relative to the ship must be large enough to matter
+    assert!(largest_body_velocity > 1.0, "{}", largest_body_velocity);
 }

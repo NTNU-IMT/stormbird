@@ -23,6 +23,10 @@ This file contains an overview of the changes made to pystormbird, the Python in
 - New `CompleteSailModel.set_motion`, with the same arguments as `Simulation.set_motion`, but without the reference frame velocity, which follows the ship velocity. New `CompleteSailModel.reference_frame_velocity_from_ship_speed`.
 - New `Simulation.set_inflow_corrections`, which sets the inflow corrections of a simulation from a JSON string, e.g., for the force tuning in stormbird_setup.
 
+### Bug fixes
+- The inflow corrections of the `CompleteSailModel` give the same results for every way of giving the velocity of the ship, and are looked up relative to the heading of the ship. See the Stormbird change log.
+- The controller input from the freestream (`CompleteSailModel.apply_controller_based_on_freestream` and `apply_controller_based_on_wind_condition`) includes the motion of the sails set with `set_motion`. See the Stormbird change log.
+
 ### Changes
 - The `wing_sails/dynamic_wake_shape`, `wing_sails/interaction` and `wing_sails/moving_wing` examples use `set_motion`.
 

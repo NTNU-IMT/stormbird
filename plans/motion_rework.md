@@ -21,7 +21,7 @@ steps are done in the order 8 → 7 → 9** (decided 2026-12-08, see
 [Order of steps 7–9](#order-of-steps-79)), so the next step is **step 8**. Its open decisions are
 listed in [Step 8 hand-over](#step-8-hand-over), and all are settled in
 [Step 8 decisions](#step-8-decisions). Step 8 in progress (2026-12-08): the restructuring and
-bugs 6 and 11 are done (not yet committed); bugs 7, 8 and 9 remain, see
+bugs 6, 11 and 7 are done; bugs 8 and 9 remain, see
 [Step 8 progress](#step-8-progress). New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
@@ -2143,7 +2143,7 @@ Settled with the user at the start of step 8 (2026-12-08):
 
 ### Step 8 progress
 
-- [~] Commit 1 (not yet committed): restructuring, and bugs 6 and 11 (see item 14 of
+- [x] Commit 1 (2026-12-08): restructuring, and bugs 6 and 11 (see item 14 of
   [Step 8 decisions](#step-8-decisions)).
   - Inflow corrections in the body frame: new fields `reference_direction`, `rotation_axis` and
     `apparent_wind_reference_height` (serde defaults), `check()`, the apparent wind direction per
@@ -2202,7 +2202,20 @@ Settled with the user at the start of step 8 (2026-12-08):
     or the ship velocity in the freestream) are unchanged in this commit: they have no inflow
     corrections, and the controller measurements and `U_ref` give the same felt velocity as before.
     Some of them may still change with bugs 7–9.
-- [ ] Bug 7 (freestream controller path with `motion_preview_with_reference_frame_velocity`).
+- [x] Bug 7 (2026-12-08): the freestream controller path uses
+  `motion_preview_with_reference_frame_velocity(time_step, U_ref)`, i.e., the pending motion with
+  the reference frame velocity from the ship speed. The input is computed in the new public
+  `CompleteSailModel::controller_inputs_from_freestream`, so that it can be tested.
+  - Predicted before the run: only `bug7_controller_from_freestream_with_motion` changes, as it is
+    the only case with a freestream-based controller and motion relative to the ship (the Python
+    cases with a freestream controller have no motion, and the FMU uses the result-based
+    controller). Confirmed: only this case changed (forces by up to about 6 % of their scale), and
+    it was regenerated (manifest entry). The Python reference (22) and cstormbird are unchanged.
+  - Test: `controller_inputs_from_freestream_and_from_the_result_agree_with_motion` (translation
+    and rotation with finite differences and a ship speed; the freestream input is the same as the
+    input measured on `solver_input_ctrl_points_velocity` of the result). It fails with the old
+    at-rest motion (an angle of attack error of about 15 degrees).
+  - Tests run: stormbird (280, also with `single_precision`), cstormbird, the Python reference.
 - [ ] Bug 8 (thrust from the body force along the body `thrust_direction`).
 - [ ] Bug 9 (steady-state loop with `do_steady_state_step`).
 
