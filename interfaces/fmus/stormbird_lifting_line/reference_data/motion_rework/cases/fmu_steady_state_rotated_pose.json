@@ -1,0 +1,171 @@
+{
+ "name": "fmu_steady_state_rotated_pose",
+ "description": "Steady-state mode, quasi-steady, two foils with controller, a pose with roll and a heading of 20 degrees, ship velocity from the linear velocity input in world axes, three wind conditions.",
+ "rotation_type": "XYZ",
+ "parameters": {
+  "sail_model": {
+   "lifting_line_simulation": {
+    "line_force_model": {
+     "wing_builders": [
+      {
+       "section_points": [
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 12.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "SingleElementFoil": {}
+       }
+      },
+      {
+       "section_points": [
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 12.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "SingleElementFoil": {}
+       }
+      }
+     ],
+     "nr_sections": 6
+    },
+    "simulation_settings": {
+     "QuasiSteady": {
+      "solver": {
+       "Linearized": {}
+      },
+      "wake": {
+       "symmetry_condition": "NoSymmetry"
+      }
+     }
+    }
+   },
+   "wind_environment": {},
+   "controller": {
+    "set_points": [
+     {
+      "apparent_wind_directions_data": [
+       -3.141592653589793,
+       3.141592653589793
+      ],
+      "angle_of_attack_data": [
+       0.13962634015954636,
+       0.13962634015954636
+      ],
+      "max_local_wing_angle_change_rate": 0.3490658503988659
+     },
+     {
+      "apparent_wind_directions_data": [
+       -3.141592653589793,
+       3.141592653589793
+      ],
+      "angle_of_attack_data": [
+       0.13962634015954636,
+       0.13962634015954636
+      ],
+      "max_local_wing_angle_change_rate": 0.3490658503988659
+     }
+    ],
+    "time_steps_between_updates": 1,
+    "start_time": 0.0
+   }
+  },
+  "steady_state": true,
+  "steady_state_optimize_loading": false
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 1.0,
+   "inputs": {
+    "wind_velocity": 8.0,
+    "wind_direction_coming_from": 1.2217304763960306,
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 0.05235987755982989,
+    "rotation_y": 0.0,
+    "rotation_z": 0.3490658503988659,
+    "motion_velocity_linear_x": -5.638155724715451,
+    "motion_velocity_linear_y": -2.0521208599540124,
+    "motion_velocity_linear_z": 0.0
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 1.0,
+   "inputs": {
+    "wind_direction_coming_from": -1.0471975511965976,
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 0.05235987755982989,
+    "rotation_y": 0.0,
+    "rotation_z": 0.3490658503988659,
+    "motion_velocity_linear_x": -5.638155724715451,
+    "motion_velocity_linear_y": -2.0521208599540124,
+    "motion_velocity_linear_z": 0.0
+   }
+  },
+  {
+   "time": 2.0,
+   "time_step": 1.0,
+   "inputs": {
+    "wind_velocity": 11.0,
+    "wind_direction_coming_from": 2.443460952792061,
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 0.05235987755982989,
+    "rotation_y": 0.0,
+    "rotation_z": 0.3490658503988659,
+    "motion_velocity_linear_x": -5.638155724715451,
+    "motion_velocity_linear_y": -2.0521208599540124,
+    "motion_velocity_linear_z": 0.0
+   }
+  }
+ ],
+ "expected_changes": []
+}

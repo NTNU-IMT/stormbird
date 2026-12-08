@@ -1,0 +1,384 @@
+{
+ "name": "csm_steady_state_identity_pose",
+ "description": "Complete sail model, steady-state calls with a controller, quasi-steady, two foils, inflow corrections, identity pose, ship velocity as reference frame velocity, three wind conditions and two loadings (normal and optimal steady-state calls). Expected to be unchanged.",
+ "kind": "CompleteSailModel",
+ "rotation_type": "XYZ",
+ "initial_reference_frame_velocity": [
+  -6.0,
+  0.0,
+  0.0
+ ],
+ "setup": {
+  "lifting_line_simulation": {
+   "line_force_model": {
+    "wing_builders": [
+     {
+      "section_points": [
+       {
+        "x": -8.0,
+        "y": 0.0,
+        "z": 2.0
+       },
+       {
+        "x": -8.0,
+        "y": 0.0,
+        "z": 12.0
+       }
+      ],
+      "chord_vectors": [
+       {
+        "x": 3.0,
+        "y": 0.0,
+        "z": 0.0
+       },
+       {
+        "x": 3.0,
+        "y": 0.0,
+        "z": 0.0
+       }
+      ],
+      "section_model": {
+       "SingleElementFoil": {}
+      }
+     },
+     {
+      "section_points": [
+       {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 2.0
+       },
+       {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 12.0
+       }
+      ],
+      "chord_vectors": [
+       {
+        "x": 3.0,
+        "y": 0.0,
+        "z": 0.0
+       },
+       {
+        "x": 3.0,
+        "y": 0.0,
+        "z": 0.0
+       }
+      ],
+      "section_model": {
+       "SingleElementFoil": {}
+      }
+     }
+    ],
+    "nr_sections": 6
+   },
+   "simulation_settings": {
+    "QuasiSteady": {
+     "solver": {
+      "Linearized": {}
+     },
+     "wake": {
+      "symmetry_condition": "NoSymmetry"
+     }
+    }
+   }
+  },
+  "wind_environment": {
+   "inflow_corrections": {
+    "apparent_wind_directions": [
+     -3.141592653589793,
+     -1.5707963267948966,
+     0.0,
+     1.5707963267948966,
+     3.141592653589793
+    ],
+    "corrections": [
+     {
+      "height_values": [
+       2.0,
+       6.0,
+       10.0,
+       14.0,
+       2.0,
+       6.0,
+       10.0,
+       14.0
+      ],
+      "magnitude_corrections": [
+       0.918,
+       0.9540000000000001,
+       0.9900000000000001,
+       1.0260000000000002,
+       0.918,
+       0.9540000000000001,
+       0.9900000000000001,
+       1.0260000000000002
+      ],
+      "angle_corrections": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "wing_indices": [
+       {
+        "start": 0,
+        "end": 4
+       },
+       {
+        "start": 4,
+        "end": 8
+       }
+      ]
+     },
+     {
+      "height_values": [
+       2.0,
+       6.0,
+       10.0,
+       14.0,
+       2.0,
+       6.0,
+       10.0,
+       14.0
+      ],
+      "magnitude_corrections": [
+       0.8160000000000001,
+       0.8480000000000001,
+       0.8800000000000001,
+       0.9120000000000001,
+       0.8160000000000001,
+       0.8480000000000001,
+       0.8800000000000001,
+       0.9120000000000001
+      ],
+      "angle_corrections": [
+       0.05,
+       0.05,
+       0.05,
+       0.05,
+       0.05,
+       0.05,
+       0.05,
+       0.05
+      ],
+      "wing_indices": [
+       {
+        "start": 0,
+        "end": 4
+       },
+       {
+        "start": 4,
+        "end": 8
+       }
+      ]
+     },
+     {
+      "height_values": [
+       2.0,
+       6.0,
+       10.0,
+       14.0,
+       2.0,
+       6.0,
+       10.0,
+       14.0
+      ],
+      "magnitude_corrections": [
+       1.02,
+       1.06,
+       1.1,
+       1.1400000000000001,
+       1.02,
+       1.06,
+       1.1,
+       1.1400000000000001
+      ],
+      "angle_corrections": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "wing_indices": [
+       {
+        "start": 0,
+        "end": 4
+       },
+       {
+        "start": 4,
+        "end": 8
+       }
+      ]
+     },
+     {
+      "height_values": [
+       2.0,
+       6.0,
+       10.0,
+       14.0,
+       2.0,
+       6.0,
+       10.0,
+       14.0
+      ],
+      "magnitude_corrections": [
+       1.122,
+       1.1660000000000001,
+       1.2100000000000002,
+       1.2540000000000002,
+       1.122,
+       1.1660000000000001,
+       1.2100000000000002,
+       1.2540000000000002
+      ],
+      "angle_corrections": [
+       -0.04,
+       -0.04,
+       -0.04,
+       -0.04,
+       -0.04,
+       -0.04,
+       -0.04,
+       -0.04
+      ],
+      "wing_indices": [
+       {
+        "start": 0,
+        "end": 4
+       },
+       {
+        "start": 4,
+        "end": 8
+       }
+      ]
+     },
+     {
+      "height_values": [
+       2.0,
+       6.0,
+       10.0,
+       14.0,
+       2.0,
+       6.0,
+       10.0,
+       14.0
+      ],
+      "magnitude_corrections": [
+       0.918,
+       0.9540000000000001,
+       0.9900000000000001,
+       1.0260000000000002,
+       0.918,
+       0.9540000000000001,
+       0.9900000000000001,
+       1.0260000000000002
+      ],
+      "angle_corrections": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "wing_indices": [
+       {
+        "start": 0,
+        "end": 4
+       },
+       {
+        "start": 4,
+        "end": 8
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "controller": {
+   "set_points": [
+    {
+     "apparent_wind_directions_data": [
+      -3.141592653589793,
+      3.141592653589793
+     ],
+     "angle_of_attack_data": [
+      0.13962634015954636,
+      0.13962634015954636
+     ],
+     "max_local_wing_angle_change_rate": 0.3490658503988659
+    },
+    {
+     "apparent_wind_directions_data": [
+      -3.141592653589793,
+      3.141592653589793
+     ],
+     "angle_of_attack_data": [
+      0.13962634015954636,
+      0.13962634015954636
+     ],
+     "max_local_wing_angle_change_rate": 0.3490658503988659
+    }
+   ],
+   "time_steps_between_updates": 1,
+   "start_time": 0.0
+  }
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 1.0,
+   "motion": null,
+   "action": {
+    "SteadyState": {
+     "loading": 1.0
+    }
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 1.0,
+   "motion": null,
+   "action": {
+    "SteadyState": {
+     "loading": 0.5
+    }
+   },
+   "wind_condition": {
+    "direction_coming_from": 2.0943951023931953,
+    "velocity": 10.0
+   }
+  },
+  {
+   "time": 2.0,
+   "time_step": 1.0,
+   "motion": null,
+   "action": {
+    "OptimalSteadyState": {
+     "max_loading": 1.0
+    }
+   },
+   "wind_condition": {
+    "direction_coming_from": -0.7853981633974483,
+    "velocity": 7.0
+   }
+  }
+ ],
+ "expected_changes": [],
+ "wind_condition": {
+  "direction_coming_from": 1.2217304763960306,
+  "velocity": 8.0
+ }
+}

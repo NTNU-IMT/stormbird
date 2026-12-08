@@ -1,0 +1,380 @@
+{
+ "name": "fmu_finite_difference_ship_translation_controller",
+ "description": "Quasi-steady, two foils with controller, ship velocity as a translation along a 30 degree heading, roll, pitch and heave, finite difference velocities (first step Static, as always in the FMU), angles in radians.",
+ "rotation_type": "XYZ",
+ "parameters": {
+  "sail_model": {
+   "lifting_line_simulation": {
+    "line_force_model": {
+     "wing_builders": [
+      {
+       "section_points": [
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 12.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "SingleElementFoil": {}
+       }
+      },
+      {
+       "section_points": [
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 12.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "SingleElementFoil": {}
+       }
+      }
+     ],
+     "nr_sections": 6
+    },
+    "simulation_settings": {
+     "QuasiSteady": {
+      "solver": {
+       "Linearized": {}
+      },
+      "wake": {
+       "symmetry_condition": "NoSymmetry"
+      }
+     }
+    }
+   },
+   "wind_environment": {},
+   "controller": {
+    "set_points": [
+     {
+      "apparent_wind_directions_data": [
+       -3.141592653589793,
+       3.141592653589793
+      ],
+      "angle_of_attack_data": [
+       0.13962634015954636,
+       0.13962634015954636
+      ],
+      "max_local_wing_angle_change_rate": 0.3490658503988659
+     },
+     {
+      "apparent_wind_directions_data": [
+       -3.141592653589793,
+       3.141592653589793
+      ],
+      "angle_of_attack_data": [
+       0.13962634015954636,
+       0.13962634015954636
+      ],
+      "max_local_wing_angle_change_rate": 0.3490658503988659
+     }
+    ],
+    "time_steps_between_updates": 1,
+    "start_time": 0.0
+   }
+  }
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 0.1,
+   "inputs": {
+    "wind_velocity": 8.0,
+    "wind_direction_coming_from": 1.2217304763960306,
+    "local_wing_angle_1": 0.2,
+    "local_wing_angle_2": 0.2,
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 0.0,
+    "rotation_y": 0.012551331250185784,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.1,
+   "time_step": 0.1,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -0.4330127018922194,
+    "translation_y": -0.24999999999999997,
+    "translation_z": 0.04973797743297096,
+    "rotation_x": 0.021573455985838517,
+    "rotation_y": 0.017053837650702165,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.2,
+   "time_step": 0.1,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -0.8660254037844388,
+    "translation_y": -0.49999999999999994,
+    "translation_z": 0.09635073482034306,
+    "rotation_x": 0.04103515178867682,
+    "rotation_y": 0.02081100951249054,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.30000000000000004,
+   "time_step": 0.10000000000000003,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -1.2990381056766582,
+    "translation_y": -0.75,
+    "translation_z": 0.13690942118573776,
+    "rotation_x": 0.05648004102572511,
+    "rotation_y": 0.023658640396279896,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.4,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -1.7320508075688776,
+    "translation_y": -0.9999999999999999,
+    "translation_z": 0.16886558510040303,
+    "rotation_x": 0.06639627032759013,
+    "rotation_y": 0.025472275167999603,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.5,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -2.165063509461097,
+    "translation_y": -1.2499999999999998,
+    "translation_z": 0.1902113032590307,
+    "rotation_x": 0.06981317007977318,
+    "rotation_y": 0.02617264928534032,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.6000000000000001,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -2.5980762113533165,
+    "translation_y": -1.5,
+    "translation_z": 0.19960534568565433,
+    "rotation_x": 0.06639627032759013,
+    "rotation_y": 0.025729153038606373,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.7000000000000001,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -3.0310889132455356,
+    "translation_y": -1.7499999999999998,
+    "translation_z": 0.19645745014573773,
+    "rotation_x": 0.05648004102572511,
+    "rotation_y": 0.02416116934191113,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.8,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -3.4641016151377553,
+    "translation_y": -1.9999999999999998,
+    "translation_z": 0.18096541049320392,
+    "rotation_x": 0.041035151788676824,
+    "rotation_y": 0.021537226606820746,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.9,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -3.8971143170299745,
+    "translation_y": -2.2499999999999996,
+    "translation_z": 0.15410264855515787,
+    "rotation_x": 0.021573455985838524,
+    "rotation_y": 0.017972003721932847,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -4.330127018922194,
+    "translation_y": -2.4999999999999996,
+    "translation_z": 0.11755705045849466,
+    "rotation_x": 8.549365166017252e-18,
+    "rotation_y": 0.01362131803515454,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.1,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -4.763139720814413,
+    "translation_y": -2.7499999999999996,
+    "translation_z": 0.07362491053693555,
+    "rotation_x": -0.021573455985838538,
+    "rotation_y": 0.008675315387904203,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.2000000000000002,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -5.196152422706633,
+    "translation_y": -3.0,
+    "translation_z": 0.02506664671286082,
+    "rotation_x": -0.04103515178867683,
+    "rotation_y": 0.003350159829420591,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.3,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -5.629165124598852,
+    "translation_y": -3.2499999999999996,
+    "translation_z": -0.02506664671286086,
+    "rotation_x": -0.056480041025725104,
+    "rotation_y": -0.00212141378945915,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.4000000000000001,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -6.062177826491071,
+    "translation_y": -3.4999999999999996,
+    "translation_z": -0.07362491053693566,
+    "rotation_x": -0.06639627032759013,
+    "rotation_y": -0.007500271446066759,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.5,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -6.49519052838329,
+    "translation_y": -3.749999999999999,
+    "translation_z": -0.11755705045849461,
+    "rotation_x": -0.06981317007977318,
+    "rotation_y": -0.01255133125018578,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.6,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -6.9282032302755105,
+    "translation_y": -3.9999999999999996,
+    "translation_z": -0.15410264855515787,
+    "rotation_x": -0.06639627032759014,
+    "rotation_y": -0.01705383765070216,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.7000000000000002,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -7.36121593216773,
+    "translation_y": -4.25,
+    "translation_z": -0.18096541049320397,
+    "rotation_x": -0.056480041025725077,
+    "rotation_y": -0.020811009512490552,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.8,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -7.794228634059949,
+    "translation_y": -4.499999999999999,
+    "translation_z": -0.19645745014573776,
+    "rotation_x": -0.04103515178867683,
+    "rotation_y": -0.023658640396279896,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.9000000000000001,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": -8.227241335952169,
+    "translation_y": -4.749999999999999,
+    "translation_z": -0.19960534568565433,
+    "rotation_x": -0.02157345598583853,
+    "rotation_y": -0.0254722751679996,
+    "rotation_z": 0.5235987755982988
+   }
+  }
+ ],
+ "expected_changes": []
+}

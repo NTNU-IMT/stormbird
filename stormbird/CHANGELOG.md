@@ -3,6 +3,8 @@
 This file contains an overview of the changes made to the Stormbird Rust library. The other crates and packages in the repository have their own change logs.
 
 ## 0.15.0 - unreleased
+### Other changes
+- New test of the added-mass force in a steady turn, compared with the analytical result.
 
 ## 0.14.0 - 2026-11-27
 ### Breaking changes

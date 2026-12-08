@@ -1,0 +1,884 @@
+{
+ "name": "csm_time_domain_controller_roll_heading",
+ "description": "Complete sail model, time domain, quasi-steady, two foils, controller updated from the simulation result, no inflow corrections, roll and pitch with a heading, ship velocity along the heading as reference frame velocity, finite difference velocities.",
+ "kind": "CompleteSailModel",
+ "rotation_type": "XYZ",
+ "initial_reference_frame_velocity": [
+  -5.196152422706632,
+  -2.9999999999999996,
+  0.0
+ ],
+ "setup": {
+  "lifting_line_simulation": {
+   "line_force_model": {
+    "wing_builders": [
+     {
+      "section_points": [
+       {
+        "x": -8.0,
+        "y": 0.0,
+        "z": 2.0
+       },
+       {
+        "x": -8.0,
+        "y": 0.0,
+        "z": 12.0
+       }
+      ],
+      "chord_vectors": [
+       {
+        "x": 3.0,
+        "y": 0.0,
+        "z": 0.0
+       },
+       {
+        "x": 3.0,
+        "y": 0.0,
+        "z": 0.0
+       }
+      ],
+      "section_model": {
+       "SingleElementFoil": {}
+      }
+     },
+     {
+      "section_points": [
+       {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 2.0
+       },
+       {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 12.0
+       }
+      ],
+      "chord_vectors": [
+       {
+        "x": 3.0,
+        "y": 0.0,
+        "z": 0.0
+       },
+       {
+        "x": 3.0,
+        "y": 0.0,
+        "z": 0.0
+       }
+      ],
+      "section_model": {
+       "SingleElementFoil": {}
+      }
+     }
+    ],
+    "nr_sections": 6,
+    "translation": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": -0.07460696614945643
+    },
+    "rotation": {
+     "x": -0.021573455985838517,
+     "y": 0.010000361928089011,
+     "z": 0.5235987755982988
+    }
+   },
+   "simulation_settings": {
+    "QuasiSteady": {
+     "solver": {
+      "Linearized": {}
+     },
+     "wake": {
+      "symmetry_condition": "NoSymmetry"
+     }
+    }
+   }
+  },
+  "wind_environment": {},
+  "controller": {
+   "set_points": [
+    {
+     "apparent_wind_directions_data": [
+      -3.141592653589793,
+      3.141592653589793
+     ],
+     "angle_of_attack_data": [
+      0.13962634015954636,
+      0.13962634015954636
+     ],
+     "max_local_wing_angle_change_rate": 0.3490658503988659
+    },
+    {
+     "apparent_wind_directions_data": [
+      -3.141592653589793,
+      3.141592653589793
+     ],
+     "angle_of_attack_data": [
+      0.13962634015954636,
+      0.13962634015954636
+     ],
+     "max_local_wing_angle_change_rate": 0.3490658503988659
+    }
+   ],
+   "time_steps_between_updates": 1,
+   "start_time": 0.0
+  }
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 0.1,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.016735108333581043,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 0.1,
+   "time_step": 0.1,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.07460696614945643
+    ],
+    "rotation": [
+     0.021573455985838517,
+     0.022738450200936216,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 0.2,
+   "time_step": 0.1,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.1445261022305146
+    ],
+    "rotation": [
+     0.04103515178867682,
+     0.027748012683320722,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 0.30000000000000004,
+   "time_step": 0.10000000000000003,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.2053641317786066
+    ],
+    "rotation": [
+     0.05648004102572511,
+     0.03154485386170652,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 0.4,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.25329837765060453
+    ],
+    "rotation": [
+     0.06639627032759013,
+     0.0339630335573328,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 0.5,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.285316954888546
+    ],
+    "rotation": [
+     0.06981317007977318,
+     0.03489686571378709,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 0.6000000000000001,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.2994080185284815
+    ],
+    "rotation": [
+     0.06639627032759013,
+     0.034305537384808495,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 0.7000000000000001,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.29468617521860657
+    ],
+    "rotation": [
+     0.05648004102572511,
+     0.03221489245588151,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 0.8,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.2714481157398058
+    ],
+    "rotation": [
+     0.041035151788676824,
+     0.02871630214242766,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 0.9,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.23115397283273675
+    ],
+    "rotation": [
+     0.021573455985838524,
+     0.023962671629243797,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.17633557568774197
+    ],
+    "rotation": [
+     8.549365166017252e-18,
+     0.01816175738020605,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.1,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.11043736580540332
+    ],
+    "rotation": [
+     -0.021573455985838538,
+     0.01156708718387227,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.2000000000000002,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.03759997006929123
+    ],
+    "rotation": [
+     -0.04103515178867683,
+     0.004466879772560788,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.3,
+   "time_step": 0.09999999999999987,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.037599970069291284
+    ],
+    "rotation": [
+     -0.056480041025725104,
+     -0.0028285517192788664,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.4000000000000001,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.11043736580540349
+    ],
+    "rotation": [
+     -0.06639627032759013,
+     -0.010000361928089011,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.5,
+   "time_step": 0.09999999999999987,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.1763355756877419
+    ],
+    "rotation": [
+     -0.06981317007977318,
+     -0.01673510833358104,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.6,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.2311539728327368
+    ],
+    "rotation": [
+     -0.06639627032759014,
+     -0.022738450200936212,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.7000000000000002,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.27144811573980593
+    ],
+    "rotation": [
+     -0.056480041025725077,
+     -0.027748012683320732,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.8,
+   "time_step": 0.09999999999999987,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.2946861752186066
+    ],
+    "rotation": [
+     -0.04103515178867683,
+     -0.03154485386170652,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 1.9000000000000001,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.2994080185284815
+    ],
+    "rotation": [
+     -0.02157345598583853,
+     -0.033963033557332795,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 2.0,
+   "time_step": 0.09999999999999987,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.2853169548885461
+    ],
+    "rotation": [
+     -1.7098730332034505e-17,
+     -0.03489686571378709,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 2.1,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.2532983776506045
+    ],
+    "rotation": [
+     0.0215734559858385,
+     -0.034305537384808495,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 2.2,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.2053641317786065
+    ],
+    "rotation": [
+     0.041035151788676845,
+     -0.03221489245588151,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 2.3000000000000003,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.14452610223051435
+    ],
+    "rotation": [
+     0.05648004102572513,
+     -0.028716302142427645,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  },
+  {
+   "time": 2.4000000000000004,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     -0.07460696614945635
+    ],
+    "rotation": [
+     0.06639627032759014,
+     -0.023962671629243797,
+     0.5235987755982988
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": [
+     -5.196152422706632,
+     -2.9999999999999996,
+     0.0
+    ]
+   },
+   "action": {
+    "DoStep": {
+     "controller": {
+      "source": "SimulationResult",
+      "loading": 1.0
+     }
+    }
+   }
+  }
+ ],
+ "expected_changes": [],
+ "wind_condition": {
+  "direction_coming_from": 1.2217304763960306,
+  "velocity": 8.0
+ }
+}

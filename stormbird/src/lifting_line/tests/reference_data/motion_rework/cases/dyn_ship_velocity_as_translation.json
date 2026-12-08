@@ -1,0 +1,622 @@
+{
+ "name": "dyn_ship_velocity_as_translation",
+ "description": "Dynamic wake, one foil, constant ship velocity as a translation with finite difference velocities, zero reference frame velocity. Same physics as dyn_ship_velocity_as_reference_frame, with the wake given relative to the ground.",
+ "kind": "Simulation",
+ "rotation_type": "XYZ",
+ "initial_reference_frame_velocity": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "setup": {
+  "line_force_model": {
+   "wing_builders": [
+    {
+     "section_points": [
+      {
+       "x": 0.0,
+       "y": 0.0,
+       "z": 2.0
+      },
+      {
+       "x": 0.0,
+       "y": 0.0,
+       "z": 12.0
+      }
+     ],
+     "chord_vectors": [
+      {
+       "x": 3.0,
+       "y": 0.0,
+       "z": 0.0
+      },
+      {
+       "x": 3.0,
+       "y": 0.0,
+       "z": 0.0
+      }
+     ],
+     "section_model": {
+      "SingleElementFoil": {}
+     }
+    }
+   ],
+   "nr_sections": 6,
+   "local_wing_angles": [
+    0.1
+   ],
+   "translation": {
+    "x": 1.2000000000000002,
+    "y": 0.0,
+    "z": 0.0
+   },
+   "rotation": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.0
+   }
+  },
+  "simulation_settings": {
+   "Dynamic": {
+    "solver": {
+     "Linearized": {}
+    },
+    "wake": {
+     "nr_panels_per_line_element": 25,
+     "symmetry_condition": "NoSymmetry",
+     "ratio_of_wake_affected_by_induced_velocities": 0.5
+    }
+   }
+  }
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 0.2,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 0.2,
+   "time_step": 0.2,
+   "motion": {
+    "translation": [
+     -1.2000000000000002,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 0.4,
+   "time_step": 0.2,
+   "motion": {
+    "translation": [
+     -2.4000000000000004,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 0.6000000000000001,
+   "time_step": 0.20000000000000007,
+   "motion": {
+    "translation": [
+     -3.6000000000000005,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 0.8,
+   "time_step": 0.19999999999999996,
+   "motion": {
+    "translation": [
+     -4.800000000000001,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 0.19999999999999996,
+   "motion": {
+    "translation": [
+     -6.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 1.2000000000000002,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -7.200000000000001,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 1.4000000000000001,
+   "time_step": 0.19999999999999996,
+   "motion": {
+    "translation": [
+     -8.4,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 1.6,
+   "time_step": 0.19999999999999996,
+   "motion": {
+    "translation": [
+     -9.600000000000001,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 1.8,
+   "time_step": 0.19999999999999996,
+   "motion": {
+    "translation": [
+     -10.8,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 2.0,
+   "time_step": 0.19999999999999996,
+   "motion": {
+    "translation": [
+     -12.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 2.2,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -13.200000000000001,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 2.4000000000000004,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -14.400000000000002,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 2.6,
+   "time_step": 0.19999999999999973,
+   "motion": {
+    "translation": [
+     -15.600000000000001,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 2.8000000000000003,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -16.8,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 3.0,
+   "time_step": 0.19999999999999973,
+   "motion": {
+    "translation": [
+     -18.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 3.2,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -19.200000000000003,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 3.4000000000000004,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -20.400000000000002,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 3.6,
+   "time_step": 0.19999999999999973,
+   "motion": {
+    "translation": [
+     -21.6,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 3.8000000000000003,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -22.8,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 4.0,
+   "time_step": 0.19999999999999973,
+   "motion": {
+    "translation": [
+     -24.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 4.2,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -25.200000000000003,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 4.4,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -26.400000000000002,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 4.6000000000000005,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -27.6,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 4.800000000000001,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -28.800000000000004,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 5.0,
+   "time_step": 0.1999999999999993,
+   "motion": {
+    "translation": [
+     -30.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 5.2,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -31.200000000000003,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 5.4,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -32.400000000000006,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 5.6000000000000005,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -33.6,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 5.800000000000001,
+   "time_step": 0.20000000000000018,
+   "motion": {
+    "translation": [
+     -34.800000000000004,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  }
+ ],
+ "expected_changes": [],
+ "freestream": {
+  "Uniform": [
+   1.0,
+   4.0,
+   0.0
+  ]
+ }
+}

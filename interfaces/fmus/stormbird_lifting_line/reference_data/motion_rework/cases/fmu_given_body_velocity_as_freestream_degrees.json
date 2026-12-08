@@ -1,0 +1,506 @@
+{
+ "name": "fmu_given_body_velocity_as_freestream_degrees",
+ "description": "Dynamic wake, two foils with controller, use_motion_velocity with body-fixed velocities (u, v, w and p, q, r), the linear velocity as freestream (zero translation), roll and pitch with a heading, angles in degrees.",
+ "rotation_type": "XYZ",
+ "parameters": {
+  "sail_model": {
+   "lifting_line_simulation": {
+    "line_force_model": {
+     "wing_builders": [
+      {
+       "section_points": [
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 12.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "SingleElementFoil": {}
+       }
+      },
+      {
+       "section_points": [
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 12.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "SingleElementFoil": {}
+       }
+      }
+     ],
+     "nr_sections": 6
+    },
+    "simulation_settings": {
+     "Dynamic": {
+      "solver": {
+       "Linearized": {}
+      },
+      "wake": {
+       "nr_panels_per_line_element": 25,
+       "symmetry_condition": "NoSymmetry",
+       "ratio_of_wake_affected_by_induced_velocities": 0.5
+      }
+     }
+    }
+   },
+   "wind_environment": {},
+   "controller": {
+    "set_points": [
+     {
+      "apparent_wind_directions_data": [
+       -3.141592653589793,
+       3.141592653589793
+      ],
+      "angle_of_attack_data": [
+       0.13962634015954636,
+       0.13962634015954636
+      ],
+      "max_local_wing_angle_change_rate": 0.3490658503988659
+     },
+     {
+      "apparent_wind_directions_data": [
+       -3.141592653589793,
+       3.141592653589793
+      ],
+      "angle_of_attack_data": [
+       0.13962634015954636,
+       0.13962634015954636
+      ],
+      "max_local_wing_angle_change_rate": 0.3490658503988659
+     }
+    ],
+    "time_steps_between_updates": 1,
+    "start_time": 0.0
+   }
+  },
+  "angles_in_degrees": true,
+  "use_motion_velocity": true,
+  "motion_velocity_in_body_fixed_frame": true,
+  "use_motion_velocity_linear_as_freestream": true
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 0.1,
+   "inputs": {
+    "wind_velocity": 8.0,
+    "wind_direction_coming_from": 70.0,
+    "local_wing_angle_1": 12.0,
+    "local_wing_angle_2": 12.0,
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 0.0,
+    "rotation_y": 0.7191383079063046,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.9996061653799195,
+    "motion_velocity_linear_y": 0.0,
+    "motion_velocity_linear_z": -0.06275500852601826,
+    "motion_velocity_angular_x": 12.566370614359174,
+    "motion_velocity_angular_y": 2.7570069293533055,
+    "motion_velocity_angular_z": 4.969616689786745e-17
+   }
+  },
+  {
+   "time": 0.1,
+   "time_step": 0.1,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 1.2360679774997898,
+    "rotation_y": 0.9771129218865331,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.999272934174966,
+    "motion_velocity_linear_y": -0.001839319231986991,
+    "motion_velocity_linear_z": -0.08524521412015153,
+    "motion_velocity_angular_x": 11.951328658966226,
+    "motion_velocity_angular_y": 2.383056831313939,
+    "motion_velocity_angular_z": -0.051418748911544285
+   }
+  },
+  {
+   "time": 0.2,
+   "time_step": 0.1,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 2.3511410091698925,
+    "rotation_y": 1.192383012472317,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.998917293785026,
+    "motion_velocity_linear_y": -0.004268408309883398,
+    "motion_velocity_linear_z": -0.10395994703488103,
+    "motion_velocity_angular_x": 10.16640738463052,
+    "motion_velocity_angular_y": 1.9044362460178363,
+    "motion_velocity_angular_z": -0.07819272450589564
+   }
+  },
+  {
+   "time": 0.30000000000000004,
+   "time_step": 0.10000000000000003,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 3.23606797749979,
+    "rotation_y": 1.3555402437245556,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.998600737105925,
+    "motion_velocity_linear_y": -0.0066770303679697385,
+    "motion_velocity_linear_z": -0.11809355727376553,
+    "motion_velocity_angular_x": 7.3863273219618275,
+    "motion_velocity_angular_y": 1.34302200311212,
+    "motion_velocity_angular_z": -0.07593469878160503
+   }
+  },
+  {
+   "time": 0.4,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 3.804226065180614,
+    "rotation_y": 1.4594538617222672,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.9983779956986,
+    "motion_velocity_linear_y": -0.008449194716743325,
+    "motion_velocity_linear_z": -0.12706700289487405,
+    "motion_velocity_angular_x": 3.8832220774509336,
+    "motion_velocity_angular_y": 0.7239043042555603,
+    "motion_velocity_angular_z": -0.04813530093256604
+   }
+  },
+  {
+   "time": 0.5,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 4.0,
+    "rotation_y": 1.4995823427260906,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.998287578828604,
+    "motion_velocity_linear_y": -0.009127516460503138,
+    "motion_velocity_linear_z": -0.13052956665430487,
+    "motion_velocity_angular_x": 7.708175407656402e-16,
+    "motion_velocity_angular_y": 0.07395027995300715,
+    "motion_velocity_angular_z": -0.005171107319443879
+   }
+  },
+  {
+   "time": 0.6000000000000001,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 3.804226065180614,
+    "rotation_y": 1.4741718795583427,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.998345118005662,
+    "motion_velocity_linear_y": -0.008534382811395513,
+    "motion_velocity_linear_z": -0.12834814224988272,
+    "motion_velocity_angular_x": -3.883222077450935,
+    "motion_velocity_angular_y": -0.5792020049365552,
+    "motion_velocity_angular_z": 0.03851346461745059
+   }
+  },
+  {
+   "time": 0.7000000000000001,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 3.23606797749979,
+    "rotation_y": 1.3843330313923845,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.998540665734154,
+    "motion_velocity_linear_y": -0.006818828663333054,
+    "motion_velocity_linear_z": -0.12060147833926858,
+    "motion_velocity_angular_x": -7.386327321961825,
+    "motion_velocity_angular_y": -1.2077941592240231,
+    "motion_velocity_angular_z": 0.06828889285382886
+   }
+  },
+  {
+   "time": 0.8,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 2.351141009169893,
+    "rotation_y": 1.2339921869876915,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.998840414499273,
+    "motion_velocity_linear_y": -0.004417335245138432,
+    "motion_velocity_linear_z": -0.10758716242224795,
+    "motion_velocity_angular_x": -10.166407384630519,
+    "motion_velocity_angular_y": -1.7845909701370015,
+    "motion_velocity_angular_z": 0.07327209318527352
+   }
+  },
+  {
+   "time": 0.9,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 1.23606797749979,
+    "rotation_y": 1.0297199626601592,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.999192539439568,
+    "motion_velocity_linear_y": -0.0019383364365270772,
+    "motion_velocity_linear_z": -0.08983427221066256,
+    "motion_velocity_angular_x": -11.951328658966222,
+    "motion_velocity_angular_y": -2.2838734631900697,
+    "motion_velocity_angular_z": 0.04927868886985808
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 4.898425415289509e-16,
+    "rotation_y": 0.7804440348197862,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.999536156409336,
+    "motion_velocity_linear_y": 0.0,
+    "motion_velocity_linear_z": -0.06810448410905835,
+    "motion_velocity_angular_x": -12.566370614359174,
+    "motion_velocity_angular_y": -2.6828760703535783,
+    "motion_velocity_angular_z": 1.2424041724466862e-17
+   }
+  },
+  {
+   "time": 1.1,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": -1.236067977499791,
+    "rotation_y": 0.49705895767180946,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.999811848437346,
+    "motion_velocity_linear_y": 0.0009356983503332472,
+    "motion_velocity_linear_z": -0.04336593933171036,
+    "motion_velocity_angular_x": -11.951328658966226,
+    "motion_velocity_angular_y": -2.96340280460883,
+    "motion_velocity_angular_z": -0.06394075992301596
+   }
+  },
+  {
+   "time": 1.2000000000000002,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": -2.3511410091698934,
+    "rotation_y": 0.19195001892006766,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.999971941099037,
+    "motion_velocity_linear_y": 0.0006871774074261872,
+    "motion_velocity_linear_z": -0.01673666661976088,
+    "motion_velocity_angular_x": -10.166407384630517,
+    "motion_velocity_angular_y": -3.1131410241700657,
+    "motion_velocity_angular_z": -0.1278199671739769
+   }
+  },
+  {
+   "time": 1.3,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": -3.2360679774997894,
+    "rotation_y": -0.12154805673686389,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.999988749013054,
+    "motion_velocity_linear_y": -0.0005987687765292016,
+    "motion_velocity_linear_z": 0.01059014725229561,
+    "motion_velocity_angular_x": -7.386327321961829,
+    "motion_velocity_angular_y": -3.1262684908363068,
+    "motion_velocity_angular_z": -0.17675976686307468
+   }
+  },
+  {
+   "time": 1.4000000000000001,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": -3.804226065180614,
+    "rotation_y": -0.4297338990621081,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.999859365479863,
+    "motion_velocity_linear_y": -0.0024880978514705276,
+    "motion_velocity_linear_z": 0.03741837506348317,
+    "motion_velocity_angular_x": -3.883222077450936,
+    "motion_velocity_angular_y": -3.003275833949828,
+    "motion_velocity_angular_z": -0.19969985701265128
+   }
+  },
+  {
+   "time": 1.5,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": -4.0,
+    "rotation_y": -0.7191383079063044,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.9996061653799195,
+    "motion_velocity_linear_y": -0.004377568104557472,
+    "motion_velocity_linear_z": 0.06260214047930457,
+    "motion_velocity_angular_x": -2.3857796366623058e-15,
+    "motion_velocity_angular_y": -2.7502909990400837,
+    "motion_velocity_angular_z": -0.19231908147980536
+   }
+  },
+  {
+   "time": 1.6,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": -3.804226065180615,
+    "rotation_y": -0.9771129218865329,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.999272934174966,
+    "motion_velocity_linear_y": -0.005657122973015571,
+    "motion_velocity_linear_z": 0.08507718016775015,
+    "motion_velocity_angular_x": 3.883222077450932,
+    "motion_velocity_angular_y": -2.378359389207709,
+    "motion_velocity_angular_z": -0.1581466559216521
+   }
+  },
+  {
+   "time": 1.7000000000000002,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": -3.236067977499788,
+    "rotation_y": -1.1923830124723176,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.998917293785026,
+    "motion_velocity_linear_y": -0.0058734852484052524,
+    "motion_velocity_linear_z": 0.10388162526660774,
+    "motion_velocity_angular_x": 7.386327321961835,
+    "motion_velocity_angular_y": -1.9030014740830066,
+    "motion_velocity_angular_z": -0.1075960359402836
+   }
+  },
+  {
+   "time": 1.8,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": -2.3511410091698934,
+    "rotation_y": -1.3555402437245556,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.998600737105925,
+    "motion_velocity_linear_y": -0.004852364601702686,
+    "motion_velocity_linear_z": 0.11818259415784996,
+    "motion_velocity_angular_x": 10.166407384630523,
+    "motion_velocity_angular_y": -1.344034577355582,
+    "motion_velocity_angular_z": -0.05518364064605111
+   }
+  },
+  {
+   "time": 1.9000000000000001,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "controller_loading": 1.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": -1.2360679774997905,
+    "rotation_y": -1.459453861722267,
+    "rotation_z": 29.999999999999996,
+    "motion_velocity_linear_x": -4.9983779956986,
+    "motion_velocity_linear_y": -0.00274711481639045,
+    "motion_velocity_linear_z": 0.1273179699658808,
+    "motion_velocity_angular_x": 11.951328658966226,
+    "motion_velocity_angular_y": -0.7253340707471717,
+    "motion_velocity_angular_z": -0.01565039069595903
+   }
+  }
+ ],
+ "expected_changes": []
+}

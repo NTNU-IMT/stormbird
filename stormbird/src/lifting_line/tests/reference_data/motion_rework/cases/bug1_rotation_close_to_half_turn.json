@@ -1,0 +1,161 @@
+{
+ "name": "bug1_rotation_close_to_half_turn",
+ "description": "Quasi-steady, rotor sail with gyroscopic moment, rotation around x of almost -pi in each time step, finite difference velocities.",
+ "kind": "Simulation",
+ "rotation_type": "XYZ",
+ "initial_reference_frame_velocity": [
+  0.0,
+  0.0,
+  0.0
+ ],
+ "setup": {
+  "line_force_model": {
+   "wing_builders": [
+    {
+     "section_points": [
+      {
+       "x": 0.0,
+       "y": 0.0,
+       "z": 2.0
+      },
+      {
+       "x": 0.0,
+       "y": 0.0,
+       "z": 14.0
+      }
+     ],
+     "chord_vectors": [
+      {
+       "x": 2.0,
+       "y": 0.0,
+       "z": 0.0
+      },
+      {
+       "x": 2.0,
+       "y": 0.0,
+       "z": 0.0
+      }
+     ],
+     "section_model": {
+      "RotatingCylinder": {}
+     },
+     "gyroscopic_moment": {
+      "moment_of_inertia": 20000.0
+     }
+    }
+   ],
+   "nr_sections": 6,
+   "internal_states": [
+    1.5
+   ],
+   "translation": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.0
+   },
+   "rotation": {
+    "x": 3.1405926535897932,
+    "y": 0.0,
+    "z": 0.0
+   }
+  },
+  "simulation_settings": {
+   "QuasiSteady": {
+    "solver": {
+     "Linearized": {}
+    },
+    "wake": {
+     "symmetry_condition": "NoSymmetry"
+    }
+   }
+  }
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 1.0,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 1.0,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     -3.1405926535897932,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 2.0,
+   "time_step": 1.0,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     -6.2811853071795865,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  },
+  {
+   "time": 3.0,
+   "time_step": 1.0,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     -9.42177796076938,
+     0.0,
+     0.0
+    ],
+    "body_velocity": "FiniteDifference",
+    "reference_frame_velocity": null
+   }
+  }
+ ],
+ "expected_changes": [
+  {
+   "bug": 1,
+   "step": 4
+  }
+ ],
+ "freestream": {
+  "Uniform": [
+   -5.0,
+   3.0,
+   0.0
+  ]
+ },
+ "single_precision_check": false
+}

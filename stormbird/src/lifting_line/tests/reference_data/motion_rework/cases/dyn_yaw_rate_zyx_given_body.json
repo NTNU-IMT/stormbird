@@ -1,0 +1,987 @@
+{
+ "name": "dyn_yaw_rate_zyx_given_body",
+ "description": "Dynamic wake, one foil, constant yaw rate with a ship velocity that follows the heading, i.e., a time-varying reference frame velocity, rotation type ZYX, given body velocities.",
+ "kind": "Simulation",
+ "rotation_type": "ZYX",
+ "initial_reference_frame_velocity": [
+  -5.0,
+  -0.0,
+  0.0
+ ],
+ "setup": {
+  "line_force_model": {
+   "wing_builders": [
+    {
+     "section_points": [
+      {
+       "x": 0.0,
+       "y": 0.0,
+       "z": 2.0
+      },
+      {
+       "x": 0.0,
+       "y": 0.0,
+       "z": 12.0
+      }
+     ],
+     "chord_vectors": [
+      {
+       "x": 3.0,
+       "y": 0.0,
+       "z": 0.0
+      },
+      {
+       "x": 3.0,
+       "y": 0.0,
+       "z": 0.0
+      }
+     ],
+     "section_model": {
+      "SingleElementFoil": {}
+     }
+    }
+   ],
+   "nr_sections": 6,
+   "local_wing_angles": [
+    0.2
+   ],
+   "translation": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": 0.0
+   },
+   "rotation": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": -0.020000000000000004
+   }
+  },
+  "simulation_settings": {
+   "Dynamic": {
+    "solver": {
+     "Iterative": {
+      "max_iterations_per_time_step": 30,
+      "damping_factor": 0.1,
+      "residual_tolerance_absolute": 0.0,
+      "strength_difference_tolerance": 0.0
+     }
+    },
+    "wake": {
+     "nr_panels_per_line_element": 25,
+     "symmetry_condition": "NoSymmetry",
+     "ratio_of_wake_affected_by_induced_velocities": 0.5
+    }
+   }
+  }
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 0.1,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -5.0,
+     -0.0,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 0.1,
+   "time_step": 0.1,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.020000000000000004
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.999000033332889,
+     -0.09999333346666542,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 0.2,
+   "time_step": 0.1,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.04000000000000001
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -4.999999999999999,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.99600053330489,
+     -0.19994667093317084,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 0.30000000000000004,
+   "time_step": 0.10000000000000003,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.06000000000000001
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.991002699676021,
+     -0.29982003239722305,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 0.4,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.08000000000000002
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       -5.551115123125783e-17,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.984008531513097,
+     -0.39957346984586356,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 0.5,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.1
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.000000000000001,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.975020826390129,
+     -0.4991670832341408,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 0.6000000000000001,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.12000000000000002
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.964043179269331,
+     -0.5985610364445969,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 0.7000000000000001,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.14
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.951079981063185,
+     -0.6977155732211825,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 0.8,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.16000000000000003
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.000000000000001,
+       1.1102230246251565e-16,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.936136416878135,
+     -0.79659103307123,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 0.9,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.18000000000000002
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.000000000000001,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.919218463940608,
+     -0.8951478671291211,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 0.09999999999999998,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.2
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.900332889206208,
+     -0.9933466539753061,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.1,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.22000000000000003
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       2.220446049250313e-16,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.879487246653028,
+     -1.0911481154043468,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.2000000000000002,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.24000000000000005
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.856689874260148,
+     -1.1885131321356732,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.3,
+   "time_step": 0.09999999999999987,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.26
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       -2.220446049250313e-16,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.831949890672566,
+     -1.2854027594607755,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.4000000000000001,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.28
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -4.999999999999999,
+       2.220446049250313e-16,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.805277191553855,
+     -1.3817782428205687,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.5,
+   "time_step": 0.09999999999999987,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.30000000000000004
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.77668244562803,
+     -1.477601033306698,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.6,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.32000000000000006
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.746177090412204,
+     -1.5728328030805891,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.7000000000000002,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.3400000000000001
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       2.220446049250313e-16,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.713773327641731,
+     -1.6674354607040722,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.8,
+   "time_step": 0.09999999999999987,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.36000000000000004
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -4.999999999999999,
+       -2.220446049250313e-16,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.679484118389674,
+     -1.7613711663754499,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 1.9000000000000001,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.38000000000000006
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.643323177882551,
+     -1.8546023470649136,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 2.0,
+   "time_step": 0.09999999999999987,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.4
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.6053049700144255,
+     -1.9470917115432527,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 2.1,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.42000000000000004
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       4.440892098500626e-16,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.565444701561542,
+     -2.038802265297851,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 2.2,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.44000000000000006
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -4.999999999999999,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.5237583160998165,
+     -2.1296973253299982,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 2.3000000000000003,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.4600000000000001
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       0.0,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.480262487627626,
+     -2.2197405348275994,
+     0.0
+    ]
+   }
+  },
+  {
+   "time": 2.4000000000000004,
+   "time_step": 0.10000000000000009,
+   "motion": {
+    "translation": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation": [
+     0.0,
+     0.0,
+     0.4800000000000001
+    ],
+    "body_velocity": {
+     "Given": {
+      "linear": [
+       -5.0,
+       -4.440892098500626e-16,
+       0.0
+      ],
+      "angular": [
+       0.0,
+       0.0,
+       0.2
+      ],
+      "frame": "Body"
+     }
+    },
+    "reference_frame_velocity": [
+     -4.43497461389642,
+     -2.308895877707415,
+     0.0
+    ]
+   }
+  }
+ ],
+ "expected_changes": [],
+ "freestream": {
+  "Uniform": [
+   1.0,
+   4.0,
+   0.0
+  ]
+ }
+}

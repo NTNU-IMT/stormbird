@@ -1,0 +1,303 @@
+{
+ "name": "fmu_added_mass_variable_time_steps",
+ "description": "Quasi-steady, two rotor sails with added mass and gyroscopic moments, variable communication step sizes, ship velocity as translation with roll and heading, finite difference velocities.",
+ "rotation_type": "XYZ",
+ "parameters": {
+  "sail_model": {
+   "lifting_line_simulation": {
+    "line_force_model": {
+     "wing_builders": [
+      {
+       "section_points": [
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 14.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 2.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 2.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "RotatingCylinder": {}
+       },
+       "added_mass": {
+        "normal_coefficient": 1.0,
+        "chordwise_coefficient": 1.0
+       },
+       "gyroscopic_moment": {
+        "moment_of_inertia": 20000.0
+       }
+      },
+      {
+       "section_points": [
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 14.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 2.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 2.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "RotatingCylinder": {}
+       },
+       "added_mass": {
+        "normal_coefficient": 1.0,
+        "chordwise_coefficient": 1.0
+       },
+       "gyroscopic_moment": {
+        "moment_of_inertia": 20000.0
+       }
+      }
+     ],
+     "nr_sections": 6
+    },
+    "simulation_settings": {
+     "QuasiSteady": {
+      "solver": {
+       "Linearized": {}
+      },
+      "wake": {
+       "symmetry_condition": "NoSymmetry"
+      }
+     }
+    }
+   },
+   "wind_environment": {}
+  }
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 0.1,
+   "inputs": {
+    "wind_velocity": 8.0,
+    "wind_direction_coming_from": 1.2217304763960306,
+    "section_models_internal_state_1": 2.0,
+    "section_models_internal_state_2": 2.0,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 0.0,
+    "rotation_y": 0.012551331250185784,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.1,
+   "time_step": 0.1,
+   "inputs": {
+    "translation_x": -0.4330127018922194,
+    "translation_y": -0.24999999999999997,
+    "translation_z": 0.04973797743297096,
+    "rotation_x": 0.021573455985838517,
+    "rotation_y": 0.017053837650702165,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.25,
+   "time_step": 0.15,
+   "inputs": {
+    "translation_x": -1.0825317547305484,
+    "translation_y": -0.6249999999999999,
+    "translation_z": 0.11755705045849463,
+    "rotation_x": 0.0493653659795374,
+    "rotation_y": 0.022357300586279823,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.3,
+   "time_step": 0.04999999999999999,
+   "inputs": {
+    "translation_x": -1.299038105676658,
+    "translation_y": -0.7499999999999999,
+    "translation_z": 0.13690942118573773,
+    "rotation_x": 0.05648004102572511,
+    "rotation_y": 0.023658640396279896,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.4,
+   "time_step": 0.10000000000000003,
+   "inputs": {
+    "translation_x": -1.7320508075688776,
+    "translation_y": -0.9999999999999999,
+    "translation_z": 0.16886558510040303,
+    "rotation_x": 0.06639627032759013,
+    "rotation_y": 0.025472275167999603,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.6,
+   "time_step": 0.19999999999999996,
+   "inputs": {
+    "translation_x": -2.598076211353316,
+    "translation_y": -1.4999999999999998,
+    "translation_z": 0.19960534568565433,
+    "rotation_x": 0.06639627032759014,
+    "rotation_y": 0.025729153038606373,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.65,
+   "time_step": 0.050000000000000044,
+   "inputs": {
+    "translation_x": -2.814582562299426,
+    "translation_y": -1.6249999999999998,
+    "translation_z": 0.19960534568565433,
+    "rotation_x": 0.06220399001535007,
+    "rotation_y": 0.025082566111851674,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 0.8,
+   "time_step": 0.15000000000000002,
+   "inputs": {
+    "translation_x": -3.4641016151377553,
+    "translation_y": -1.9999999999999998,
+    "translation_z": 0.18096541049320392,
+    "rotation_x": 0.041035151788676824,
+    "rotation_y": 0.021537226606820746,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 0.19999999999999996,
+   "inputs": {
+    "translation_x": -4.330127018922194,
+    "translation_y": -2.4999999999999996,
+    "translation_z": 0.11755705045849466,
+    "rotation_x": 8.549365166017252e-18,
+    "rotation_y": 0.01362131803515454,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.1,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "translation_x": -4.763139720814413,
+    "translation_y": -2.7499999999999996,
+    "translation_z": 0.07362491053693555,
+    "rotation_x": -0.021573455985838538,
+    "rotation_y": 0.008675315387904203,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.15,
+   "time_step": 0.04999999999999982,
+   "inputs": {
+    "translation_x": -4.979646071760523,
+    "translation_y": -2.874999999999999,
+    "translation_z": 0.04973797743297105,
+    "rotation_x": -0.03169451597291816,
+    "rotation_y": 0.006045857448352984,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.3,
+   "time_step": 0.15000000000000013,
+   "inputs": {
+    "translation_x": -5.629165124598852,
+    "translation_y": -3.2499999999999996,
+    "translation_z": -0.02506664671286086,
+    "rotation_x": -0.056480041025725104,
+    "rotation_y": -0.00212141378945915,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.5,
+   "time_step": 0.19999999999999996,
+   "inputs": {
+    "translation_x": -6.49519052838329,
+    "translation_y": -3.749999999999999,
+    "translation_z": -0.11755705045849461,
+    "rotation_x": -0.06981317007977318,
+    "rotation_y": -0.01255133125018578,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.6,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "translation_x": -6.9282032302755105,
+    "translation_y": -3.9999999999999996,
+    "translation_z": -0.15410264855515787,
+    "rotation_x": -0.06639627032759014,
+    "rotation_y": -0.01705383765070216,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.8,
+   "time_step": 0.19999999999999996,
+   "inputs": {
+    "translation_x": -7.794228634059949,
+    "translation_y": -4.499999999999999,
+    "translation_z": -0.19645745014573776,
+    "rotation_x": -0.04103515178867683,
+    "rotation_y": -0.023658640396279896,
+    "rotation_z": 0.5235987755982988
+   }
+  },
+  {
+   "time": 1.9,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "translation_x": -8.227241335952167,
+    "translation_y": -4.749999999999999,
+    "translation_z": -0.19960534568565433,
+    "rotation_x": -0.02157345598583853,
+    "rotation_y": -0.0254722751679996,
+    "rotation_z": 0.5235987755982988
+   }
+  }
+ ],
+ "expected_changes": [
+  {
+   "bug": 2,
+   "step": 4
+  }
+ ]
+}

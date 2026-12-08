@@ -1,0 +1,155 @@
+{
+ "name": "bug9_repeated_steady_state_with_added_mass",
+ "description": "Complete sail model, repeated steady-state calls without controller, rotor sails with added mass, quasi-steady, identity pose, three different wind speeds.",
+ "kind": "CompleteSailModel",
+ "rotation_type": "XYZ",
+ "initial_reference_frame_velocity": [
+  -6.0,
+  0.0,
+  0.0
+ ],
+ "setup": {
+  "lifting_line_simulation": {
+   "line_force_model": {
+    "wing_builders": [
+     {
+      "section_points": [
+       {
+        "x": -8.0,
+        "y": 0.0,
+        "z": 2.0
+       },
+       {
+        "x": -8.0,
+        "y": 0.0,
+        "z": 14.0
+       }
+      ],
+      "chord_vectors": [
+       {
+        "x": 2.0,
+        "y": 0.0,
+        "z": 0.0
+       },
+       {
+        "x": 2.0,
+        "y": 0.0,
+        "z": 0.0
+       }
+      ],
+      "section_model": {
+       "RotatingCylinder": {}
+      },
+      "added_mass": {
+       "normal_coefficient": 1.0,
+       "chordwise_coefficient": 1.0
+      }
+     },
+     {
+      "section_points": [
+       {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 2.0
+       },
+       {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 14.0
+       }
+      ],
+      "chord_vectors": [
+       {
+        "x": 2.0,
+        "y": 0.0,
+        "z": 0.0
+       },
+       {
+        "x": 2.0,
+        "y": 0.0,
+        "z": 0.0
+       }
+      ],
+      "section_model": {
+       "RotatingCylinder": {}
+      },
+      "added_mass": {
+       "normal_coefficient": 1.0,
+       "chordwise_coefficient": 1.0
+      }
+     }
+    ],
+    "nr_sections": 6,
+    "internal_states": [
+     2.0,
+     2.0
+    ]
+   },
+   "simulation_settings": {
+    "QuasiSteady": {
+     "solver": {
+      "Linearized": {}
+     },
+     "wake": {
+      "symmetry_condition": "NoSymmetry"
+     }
+    }
+   }
+  },
+  "wind_environment": {}
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 1.0,
+   "motion": null,
+   "action": {
+    "SteadyState": {
+     "loading": 1.0
+    }
+   },
+   "wind_condition": {
+    "direction_coming_from": 1.2217304763960306,
+    "velocity": 4.0
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 1.0,
+   "motion": null,
+   "action": {
+    "SteadyState": {
+     "loading": 1.0
+    }
+   },
+   "wind_condition": {
+    "direction_coming_from": 1.2217304763960306,
+    "velocity": 4.0
+   }
+  },
+  {
+   "time": 2.0,
+   "time_step": 1.0,
+   "motion": null,
+   "action": {
+    "SteadyState": {
+     "loading": 1.0
+    }
+   },
+   "wind_condition": {
+    "direction_coming_from": 1.2217304763960306,
+    "velocity": 10.0
+   }
+  }
+ ],
+ "expected_changes": [
+  {
+   "bug": 9,
+   "step": 8
+  }
+ ],
+ "wind_condition": {
+  "direction_coming_from": 1.2217304763960306,
+  "velocity": 8.0
+ }
+}

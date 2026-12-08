@@ -1,0 +1,455 @@
+{
+ "name": "fmu_given_world_velocity",
+ "description": "Quasi-steady, two foils without controller, use_motion_velocity with world velocities, ship velocity as a translation along the heading, roll, pitch and heave, local wing angles from the input, changed once.",
+ "rotation_type": "XYZ",
+ "parameters": {
+  "sail_model": {
+   "lifting_line_simulation": {
+    "line_force_model": {
+     "wing_builders": [
+      {
+       "section_points": [
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": -8.0,
+         "y": 0.0,
+         "z": 12.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "SingleElementFoil": {}
+       }
+      },
+      {
+       "section_points": [
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 2.0
+        },
+        {
+         "x": 8.0,
+         "y": 0.0,
+         "z": 12.0
+        }
+       ],
+       "chord_vectors": [
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        },
+        {
+         "x": 3.0,
+         "y": 0.0,
+         "z": 0.0
+        }
+       ],
+       "section_model": {
+        "SingleElementFoil": {}
+       }
+      }
+     ],
+     "nr_sections": 6
+    },
+    "simulation_settings": {
+     "QuasiSteady": {
+      "solver": {
+       "Linearized": {}
+      },
+      "wake": {
+       "symmetry_condition": "NoSymmetry"
+      }
+     }
+    }
+   },
+   "wind_environment": {}
+  },
+  "use_motion_velocity": true
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 0.1,
+   "inputs": {
+    "wind_velocity": 8.0,
+    "wind_direction_coming_from": 1.2217304763960306,
+    "local_wing_angle_1": 0.2,
+    "local_wing_angle_2": 0.15,
+    "translation_x": 0.0,
+    "translation_y": 0.0,
+    "translation_z": 0.0,
+    "rotation_x": 0.0,
+    "rotation_y": 0.012551331250185784,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": 0.5026548245743669,
+    "motion_velocity_angular_x": 0.16586624001124764,
+    "motion_velocity_angular_y": 0.15132577849385773,
+    "motion_velocity_angular_z": -0.002752742703727955
+   }
+  },
+  {
+   "time": 0.1,
+   "time_step": 0.1,
+   "inputs": {
+    "translation_x": -0.4330127018922194,
+    "translation_y": -0.24999999999999997,
+    "translation_z": 0.04973797743297096,
+    "rotation_x": 0.021573455985838517,
+    "rotation_y": 0.017053837650702165,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": 0.48686299894279783,
+    "motion_velocity_angular_x": 0.15981706698700415,
+    "motion_velocity_angular_y": 0.14030812676132665,
+    "motion_velocity_angular_z": -0.0035570881680811067
+   }
+  },
+  {
+   "time": 0.2,
+   "time_step": 0.1,
+   "inputs": {
+    "translation_x": -0.8660254037844388,
+    "translation_y": -0.49999999999999994,
+    "translation_z": 0.09635073482034306,
+    "rotation_x": 0.04103515178867682,
+    "rotation_y": 0.02081100951249054,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": 0.4404797805307942,
+    "motion_velocity_angular_x": 0.13699857511777977,
+    "motion_velocity_angular_y": 0.11750922627402144,
+    "motion_velocity_angular_z": -0.0036923824219780325
+   }
+  },
+  {
+   "time": 0.30000000000000004,
+   "time_step": 0.10000000000000003,
+   "inputs": {
+    "translation_x": -1.2990381056766582,
+    "translation_y": -0.75,
+    "translation_z": 0.13690942118573776,
+    "rotation_x": 0.05648004102572511,
+    "rotation_y": 0.023658640396279896,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": 0.3664195975367267,
+    "motion_velocity_angular_x": 0.09987425807879464,
+    "motion_velocity_angular_y": 0.0847720186360163,
+    "motion_velocity_angular_z": -0.0030496864111893545
+   }
+  },
+  {
+   "time": 0.4,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "translation_x": -1.7320508075688776,
+    "translation_y": -0.9999999999999999,
+    "translation_z": 0.16886558510040303,
+    "rotation_x": 0.06639627032759013,
+    "rotation_y": 0.025472275167999603,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": 0.26933592363241277,
+    "motion_velocity_angular_x": 0.05234463334244254,
+    "motion_velocity_angular_y": 0.044842484678989256,
+    "motion_velocity_angular_z": -0.001726197041411346
+   }
+  },
+  {
+   "time": 0.5,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "translation_x": -2.165063509461097,
+    "translation_y": -1.2499999999999998,
+    "translation_z": 0.1902113032590307,
+    "rotation_x": 0.06981317007977318,
+    "rotation_y": 0.02617264928534032,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": 0.15532888309803736,
+    "motion_velocity_angular_x": -0.0006469137834384374,
+    "motion_velocity_angular_y": 0.0011204875410320105,
+    "motion_velocity_angular_z": -3.514405309509282e-19
+   }
+  },
+  {
+   "time": 0.6000000000000001,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "translation_x": -2.5980762113533165,
+    "translation_y": -1.5,
+    "translation_z": 0.19960534568565433,
+    "rotation_x": 0.06639627032759013,
+    "rotation_y": 0.025729153038606373,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": 0.03156195757894034,
+    "motion_velocity_angular_x": -0.05360980172229071,
+    "motion_velocity_angular_y": -0.042650257450564596,
+    "motion_velocity_angular_z": 0.0017436012369449526
+   }
+  },
+  {
+   "time": 0.7000000000000001,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "translation_x": -3.0310889132455356,
+    "translation_y": -1.7499999999999998,
+    "translation_z": 0.19645745014573773,
+    "rotation_x": 0.05648004102572511,
+    "rotation_y": 0.02416116934191113,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.09418812181160177,
+    "motion_velocity_angular_x": -0.10105488705025747,
+    "motion_velocity_angular_y": -0.0827240116146237,
+    "motion_velocity_angular_z": 0.0031144517800237408
+   }
+  },
+  {
+   "time": 0.8,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "translation_x": -3.4641016151377553,
+    "translation_y": -1.9999999999999998,
+    "translation_z": 0.18096541049320392,
+    "rotation_x": 0.041035151788676824,
+    "rotation_y": 0.021537226606820746,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.21402001510903987,
+    "motion_velocity_angular_x": -0.13804294087310576,
+    "motion_velocity_angular_y": -0.11569487522351053,
+    "motion_velocity_angular_z": 0.003821211521251698
+   }
+  },
+  {
+   "time": 0.9,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "translation_x": -3.8971143170299745,
+    "translation_y": -2.2499999999999996,
+    "translation_z": 0.15410264855515787,
+    "rotation_x": 0.021573455985838524,
+    "rotation_y": 0.017972003721932847,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.32040424374662074,
+    "motion_velocity_angular_x": -0.16067990204170496,
+    "motion_velocity_angular_y": -0.1388069447917623,
+    "motion_velocity_angular_z": 0.0037485790852531346
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 0.09999999999999998,
+   "inputs": {
+    "local_wing_angle_1": 0.25,
+    "local_wing_angle_2": 0.2,
+    "translation_x": -4.330127018922194,
+    "translation_y": -2.4999999999999996,
+    "translation_z": 0.11755705045849466,
+    "rotation_x": 8.549365166017252e-18,
+    "rotation_y": 0.01362131803515454,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.40665629538522075,
+    "motion_velocity_angular_x": -0.16651049428515682,
+    "motion_velocity_angular_y": -0.1502037554842831,
+    "motion_velocity_angular_z": 0.0029873969604297004
+   }
+  },
+  {
+   "time": 1.1,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "translation_x": -4.763139720814413,
+    "translation_y": -2.7499999999999996,
+    "translation_z": 0.07362491053693555,
+    "rotation_x": -0.021573455985838538,
+    "rotation_y": 0.008675315387904203,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.4673566364075304,
+    "motion_velocity_angular_x": -0.15477088455714433,
+    "motion_velocity_angular_y": -0.14909333597206473,
+    "motion_velocity_angular_z": 0.0018095616426879804
+   }
+  },
+  {
+   "time": 1.2000000000000002,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "translation_x": -5.196152422706633,
+    "translation_y": -3.0,
+    "translation_z": 0.02506664671286082,
+    "rotation_x": -0.04103515178867683,
+    "rotation_y": 0.003350159829420591,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.49869124114687935,
+    "motion_velocity_angular_x": -0.12647416161650304,
+    "motion_velocity_angular_y": -0.1358128986792267,
+    "motion_velocity_angular_z": 0.0005944421423048325
+   }
+  },
+  {
+   "time": 1.3,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "translation_x": -5.629165124598852,
+    "translation_y": -3.2499999999999996,
+    "translation_z": -0.02506664671286086,
+    "rotation_x": -0.056480041025725104,
+    "rotation_y": -0.00212141378945915,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.49869124114687935,
+    "motion_velocity_angular_x": -0.08431863550454696,
+    "motion_velocity_angular_y": -0.11178672190605757,
+    "motion_velocity_angular_z": -0.00027348340513572503
+   }
+  },
+  {
+   "time": 1.4000000000000001,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "translation_x": -6.062177826491071,
+    "translation_y": -3.4999999999999996,
+    "translation_z": -0.07362491053693566,
+    "rotation_x": -0.06639627032759013,
+    "rotation_y": -0.007500271446066759,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.4673566364075303,
+    "motion_velocity_angular_x": -0.032426828411827,
+    "motion_velocity_angular_y": -0.07938129473525318,
+    "motion_velocity_angular_z": -0.0005083262126080284
+   }
+  },
+  {
+   "time": 1.5,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "translation_x": -6.49519052838329,
+    "translation_y": -3.749999999999999,
+    "translation_z": -0.11755705045849461,
+    "rotation_x": -0.06981317007977318,
+    "rotation_y": -0.01255133125018578,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.40665629538522086,
+    "motion_velocity_angular_x": 0.024059424208756897,
+    "motion_velocity_angular_y": -0.04167214513041967,
+    "motion_velocity_angular_z": -5.056539308135164e-19
+   }
+  },
+  {
+   "time": 1.6,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "translation_x": -6.9282032302755105,
+    "translation_y": -3.9999999999999996,
+    "translation_z": -0.15410264855515787,
+    "rotation_x": -0.06639627032759014,
+    "rotation_y": -0.01705383765070216,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.32040424374662063,
+    "motion_velocity_angular_x": 0.07948728043834578,
+    "motion_velocity_angular_y": -0.0021456973570531876,
+    "motion_velocity_angular_z": 0.0011557680070465777
+   }
+  },
+  {
+   "time": 1.7000000000000002,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "translation_x": -7.36121593216773,
+    "translation_y": -4.25,
+    "translation_z": -0.18096541049320397,
+    "rotation_x": -0.056480041025725077,
+    "rotation_y": -0.020811009512490552,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.2140200151090396,
+    "motion_velocity_angular_x": 0.12825346652993283,
+    "motion_velocity_angular_y": 0.03563411137438327,
+    "motion_velocity_angular_z": 0.002682672859226481
+   }
+  },
+  {
+   "time": 1.8,
+   "time_step": 0.09999999999999987,
+   "inputs": {
+    "translation_x": -7.794228634059949,
+    "translation_y": -4.499999999999999,
+    "translation_z": -0.19645745014573776,
+    "rotation_x": -0.04103515178867683,
+    "rotation_y": -0.023658640396279896,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": -0.09418812181160167,
+    "motion_velocity_angular_x": 0.16536098647056757,
+    "motion_velocity_angular_y": 0.06836162120313413,
+    "motion_velocity_angular_z": 0.004197533239467644
+   }
+  },
+  {
+   "time": 1.9000000000000001,
+   "time_step": 0.10000000000000009,
+   "inputs": {
+    "translation_x": -8.227241335952169,
+    "translation_y": -4.749999999999999,
+    "translation_z": -0.19960534568565433,
+    "rotation_x": -0.02157345598583853,
+    "rotation_y": -0.0254722751679996,
+    "rotation_z": 0.5235987755982988,
+    "motion_velocity_linear_x": -4.330127018922194,
+    "motion_velocity_linear_y": -2.4999999999999996,
+    "motion_velocity_linear_z": 0.03156195757894055,
+    "motion_velocity_angular_x": 0.1869168753199728,
+    "motion_velocity_angular_y": 0.09329521175397215,
+    "motion_velocity_angular_z": 0.005312688216272327
+   }
+  }
+ ],
+ "expected_changes": []
+}

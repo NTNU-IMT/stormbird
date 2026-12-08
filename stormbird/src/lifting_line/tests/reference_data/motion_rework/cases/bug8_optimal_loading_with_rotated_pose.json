@@ -1,0 +1,163 @@
+{
+ "name": "bug8_optimal_loading_with_rotated_pose",
+ "description": "Complete sail model, optimal steady-state calls with two rotor sails and a spin ratio controller, quasi-steady, pose with a heading of 40 degrees and a roll angle, ship velocity along the heading as reference frame velocity.",
+ "kind": "CompleteSailModel",
+ "rotation_type": "XYZ",
+ "initial_reference_frame_velocity": [
+  -4.596266658713868,
+  -3.8567256581192355,
+  0.0
+ ],
+ "setup": {
+  "lifting_line_simulation": {
+   "line_force_model": {
+    "wing_builders": [
+     {
+      "section_points": [
+       {
+        "x": -8.0,
+        "y": 0.0,
+        "z": 2.0
+       },
+       {
+        "x": -8.0,
+        "y": 0.0,
+        "z": 14.0
+       }
+      ],
+      "chord_vectors": [
+       {
+        "x": 2.0,
+        "y": 0.0,
+        "z": 0.0
+       },
+       {
+        "x": 2.0,
+        "y": 0.0,
+        "z": 0.0
+       }
+      ],
+      "section_model": {
+       "RotatingCylinder": {}
+      }
+     },
+     {
+      "section_points": [
+       {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 2.0
+       },
+       {
+        "x": 8.0,
+        "y": 0.0,
+        "z": 14.0
+       }
+      ],
+      "chord_vectors": [
+       {
+        "x": 2.0,
+        "y": 0.0,
+        "z": 0.0
+       },
+       {
+        "x": 2.0,
+        "y": 0.0,
+        "z": 0.0
+       }
+      ],
+      "section_model": {
+       "RotatingCylinder": {}
+      }
+     }
+    ],
+    "nr_sections": 6,
+    "translation": {
+     "x": 0.0,
+     "y": 0.0,
+     "z": 0.0
+    },
+    "rotation": {
+     "x": 0.08726646259971647,
+     "y": 0.0,
+     "z": 0.6981317007977318
+    }
+   },
+   "simulation_settings": {
+    "QuasiSteady": {
+     "solver": {
+      "Linearized": {}
+     },
+     "wake": {
+      "symmetry_condition": "NoSymmetry"
+     }
+    }
+   }
+  },
+  "wind_environment": {},
+  "controller": {
+   "set_points": [
+    {
+     "apparent_wind_directions_data": [
+      -3.141592653589793,
+      3.141592653589793
+     ],
+     "internal_state_data": [
+      -2.0,
+      2.0
+     ],
+     "internal_state_set_point_type": "SectionModel"
+    },
+    {
+     "apparent_wind_directions_data": [
+      -3.141592653589793,
+      3.141592653589793
+     ],
+     "internal_state_data": [
+      -2.0,
+      2.0
+     ],
+     "internal_state_set_point_type": "SectionModel"
+    }
+   ],
+   "time_steps_between_updates": 1,
+   "start_time": 0.0
+  }
+ },
+ "steps": [
+  {
+   "time": 0.0,
+   "time_step": 1.0,
+   "motion": null,
+   "action": {
+    "OptimalSteadyState": {
+     "max_loading": 1.0
+    }
+   }
+  },
+  {
+   "time": 1.0,
+   "time_step": 1.0,
+   "motion": null,
+   "action": {
+    "OptimalSteadyState": {
+     "max_loading": 1.0
+    }
+   },
+   "wind_condition": {
+    "direction_coming_from": 2.6179938779914944,
+    "velocity": 9.0
+   }
+  }
+ ],
+ "expected_changes": [
+  {
+   "bug": 8,
+   "step": 8
+  }
+ ],
+ "wind_condition": {
+  "direction_coming_from": 1.2217304763960306,
+  "velocity": 8.0
+ }
+}
