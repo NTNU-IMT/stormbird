@@ -16,9 +16,12 @@ and all interfaces, and bug fixes 1 and 2, see [Step 4 progress](#step-4-progres
 `SimulationResult::to_world`, and bug fixes 3 and 4, see [Step 5 decisions](#step-5-decisions) and
 [Step 5 progress](#step-5-progress). Step 6 done (2026-12-08): removal of
 `output_coordinate_system`, results always in the body frame, see
-[Step 6 decisions](#step-6-decisions) and [Step 6 progress](#step-6-progress). Next is step 7. New
-open decisions found during the implementation are listed at the end, and should be settled before
-the affected steps are started.
+[Step 6 decisions](#step-6-decisions) and [Step 6 progress](#step-6-progress). **The remaining
+steps are done in the order 8 → 7 → 9** (decided 2026-12-08, see
+[Order of steps 7–9](#order-of-steps-79)), so the next step is **step 8**. Its open decisions are
+listed in [Step 8 hand-over](#step-8-hand-over), and all are settled in
+[Step 8 decisions](#step-8-decisions). New open decisions found during the implementation are listed at the end,
+and should be settled before the affected steps are started.
 
 ## Before starting a step
 
@@ -935,7 +938,8 @@ that moving wings later only need the motion input and an update of the affected
     `switching_gives_the_same_result_as_a_fresh_start` must still pass.
   - Moving average filter on the new inputs, with the rotations averaged as quaternions.
   - Check the FMU tests that depend on the output coordinate system.
-- [ ] stormbird_setup: the inflow-correction tools (`InflowCorrectionsSingleDirection
+- [ ] (Step 8, see [Step 8 decisions](#step-8-decisions).) stormbird_setup: the inflow-correction
+  tools (`InflowCorrectionsSingleDirection
   .from_simulation_result` and the tuning from measured forces) must use the body-frame reference
   direction of the corrections and the ship velocity along `thrust_direction`, instead of
   `zero_direction_vector`; add the new reference direction and axis to the corrections setup.
@@ -1171,7 +1175,11 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
 7. [ ] Wing angle motion (new feature): the wing angle rotates the whole wing around the stored
    axis (bug fix 5, for non-straight wings), and the wing angle rate in the motion
    velocity. Until this step, the body geometry keeps today's behaviour (only chords rotated), so
-   steps 3–6 can be checked against the reference.
+   steps 3–6 and 8 can be checked against the reference. Done after step 8 (see
+   [Order of steps 7–9](#order-of-steps-79)): the wing angle rate is then added in the single
+   felt-velocity function, which the controller and the inflow corrections already use, and the
+   wing rotation around the stored point and axis replaces the last production use of
+   `rotate_around_axis` in `data_update.rs`.
 8. [ ] Complete sail model (ship velocity through the reference frame velocity), wind
    environment, inflow corrections, controller. Bug fixes 6–9.
 9. [ ] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers), so that
@@ -1183,6 +1191,28 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
     the stormflow and OpenFOAM checks.
 12. [ ] Book, change logs, known-bugs list. Check that the permanent tests cover each kind of
     reference case, then remove the reference harness.
+
+#### Order of steps 7–9
+
+Decided with the user (2026-12-08, after step 6): the steps keep their numbers (they are referred to
+by number in the bug table, the harness READMEs, the manifests, `NOTE`s in the code and the change
+logs), but are **done in the order 8 → 7 → 9**. Reasons:
+
+- Steps 7 and 8 are independent for the reference: step 7 only changes results for wings that are
+  not straight or have an offset axis (`bug5_kinked_wing_with_wing_angle`), and the cases of step 8
+  all have straight wings with the default axis, where the wing angle rate is zero at the control
+  points.
+- Step 8 completes the core design (ship velocity as `U_ref`, corrections and controller on the
+  single felt velocity, `thrust_direction` in the body frame) and removes the temporary code from
+  steps 4–6 (`time_step` argument of item 18, the `ShipVelocityInFreestream` adapter mapping, the
+  `NOTE`s in the loading optimization and `ControllerInput::new_from_velocity`). It is the larger
+  and more user-visible step.
+- After step 8, step 7 adds the wing angle rate in one place (the felt-velocity function), and all
+  users get it.
+- Step 9 stays last: two of the three remaining production uses of `rotate_around_axis` are in code
+  that step 8 rewrites (`wind/environment.rs`, `wind/inflow_corrections.rs`), and the third in code
+  that step 7 rewrites (`line_force_model/data_update.rs`). The old Euler angle functions are also
+  still useful as independent references in the tests while steps 7 and 8 change results.
 
 Rules for all steps:
 
@@ -1906,6 +1936,177 @@ Notes for the later steps:
 - **Working practice:** Python on Windows opens files as cp1252 by default; always pass
   `encoding='utf-8'` (and `newline=''`) when editing files with Python. A failed write truncates
   the file (happened once in this step, restored from git).
+
+### Step 8 hand-over
+
+Readiness check after step 6 (2026-12-08), for a new session that starts on step 8.
+
+**State.** Step 6 is committed, the working tree is clean, and all tests pass (see
+[Step 6 progress](#step-6-progress)): all reference cases (stormbird 26, FMU 8, Python 22) match the
+reference in both outputs. Read in this order: this plan in full (in particular
+[Wind and ship directions](#wind-and-ship-directions), [Felt velocity](#felt-velocity-one-definition),
+[Reference frame velocity](#reference-frame-velocity), [One owner of time history](#one-owner-of-time-history),
+the bug table, and [Step 4 decisions](#step-4-decisions) items 4, 11, 14, 17 and 18, which describe
+the temporary mappings that step 8 removes), the book chapters for step 8
+(`lifting_line/complete_sail_model.md`, `utils/wind_environment.md`, `utils/control_system.md`),
+the FMU chapter (`different_versions/fmu_version.md`), and the items about the inflow corrections,
+the controller and the steady-state calls in `known_missing_features_and_minor_bugs.md`.
+
+**Code that step 8 changes** (found in the readiness check):
+
+- `lifting_line/complete_sail_model/mod.rs`: `freestream_velocity_internal` (corrections applied
+  to the apparent wind before `do_step`, apparent wind direction from the true wind at a fixed
+  10 m reference height plus `−ship_velocity_vector − motion_preview(...)`, with the `NOTE` about
+  the water plane height), `ship_velocity_vector` (along `−zero_direction_vector`), the
+  `_with_ship_velocity_vector` variants, `simulate_steady_state_condition_with_ship_velocity_vector`
+  (calls the real `do_step` in a loop), and the thrust in the loading optimization (`NOTE`, bug 8).
+- `wind/environment.rs`: `apply_inflow_corrections` (height = world control point along
+  `up_direction`, correction angle around the world `up_direction`),
+  `apparent_wind_direction_from_condition_and_linear_velocity`,
+  `apparent_wind_direction_from_velocity_based_on_rotation_axis`, and
+  `apparent_wind_direction_from_velocity_and_line_force_model` (controller; first world span line
+  as the axis, reference chord transformed with the pose). `wind/inflow_corrections.rs`
+  (`correct_velocity_single_sail`, `rotate_around_axis`).
+- `controller/input.rs` (`new_from_velocity`, `NOTE` from step 6) and `controller/measurements.rs`
+  (`measure_apparent_wind_direction` uses `felt_*_velocity_minus_rotational_motion`, world axes).
+- The FMU: `ship_velocity_vector` (the linear motion velocity in world axes with
+  `use_motion_velocity_linear_as_freestream` or `steady_state`), the freestream and the
+  steady-state calls with `_with_ship_velocity_vector`, and `update_motion` (item 14: the ship
+  velocity moves from the freestream to `U_ref` in step 8).
+- pystormbird and cstormbird: the complete sail model functions with `ship_velocity_vector` and
+  the `time_step` argument of item 18. The Python `CompleteSailModel` has no access to the motion
+  input of its simulation (the Python reference only runs complete sail model cases without
+  motion).
+- stormbird_setup (Python, mirrors the Rust conventions): `wind/wind_environment.py` (ship
+  velocity along `zero_direction_vector`, apparent wind direction), `wind/force_tuning.py` (tuning
+  of the corrections from measured forces, uses
+  `apparent_wind_direction_from_condition_and_linear_velocity`), `wind/inflow_corrections.py`, and
+  `lifting_line/complete_sail_model.py` (`thrust_direction` and the chord direction derived from
+  `zero_direction_vector`).
+
+**Open decisions to settle with the user before step 8** (proposals in parentheses are only a
+starting point):
+
+1. **Where the inflow corrections are applied.** The design applies them to the translational part
+   of the felt velocity, `C(Rᵀ u_air − v_B)`, but today the complete sail model applies them to the
+   freestream before `do_step`, with the `WindEnvironment` that it owns, and the `Simulation` knows
+   nothing about them. Options: (a) the simulation (or the line force model) owns the corrections,
+   and the felt-velocity function applies them; (b) `do_step` takes the corrections as an optional
+   argument; (c) they stay in the complete sail model, which gives the simulation the freestream
+   `C(W − V) + V` with `V` the translational velocity from the motion preview (exact, as `C` is a
+   linear map: a scale and a rotation). (c) is the smallest change, but keeps the preview and
+   splits the felt velocity over two places; (a) is closest to the design.
+2. **The corrections in the body frame.** Which axis the correction angle is applied around (today
+   the world `up_direction`), and whether the height used for the lookup is measured in the body
+   frame (relative to the ship, not changed by heave and roll) or above the water plane. Also the
+   sign conventions of the new body-frame reference direction and axis (defaults `(1, 0, 0)` and
+   `(0, 0, −1)`), and where the new fields live (the corrections or the wind environment), with the
+   JSON of existing setups unchanged.
+3. **The apparent wind direction for the lookup.** From which velocity and point: today the steady
+   true wind (no gusts) at a fixed 10 m reference height plus the ship velocity, the same for all
+   sails, without induced velocities. Options: keep a reference height (and fix the water plane
+   `NOTE`), or use the felt translational velocity at the control points of each sail.
+4. **Complete sail model API.** How the scalar ship velocity becomes `U_ref = R (U_ship ·
+   thrust_direction)`: does each `do_step` / steady-state call set the reference frame velocity of
+   the simulation (and what if the user also sets it with `set_motion`)? What happens to the
+   `_with_ship_velocity_vector` variants (removed, or kept with a world-axes `U_ref`), to
+   `ship_velocity_vector`, and to `freestream_velocity` (the true wind only?). The `time_step`
+   argument of item 18 is removed. The same questions for pystormbird and cstormbird, and whether
+   the Python `CompleteSailModel` gets access to `set_motion` of its simulation.
+5. **Steady-state calls bypass the tracker (bug 9).** The motion they use (current pose and `U_ref`,
+   `Static`?), and how the simulation solves without reading or writing the history (a separate
+   method on `Simulation`?). Also the scope: today the steady-state calls also step the wake
+   (dynamic wake included), reset the dynamic stall models, and leave the controller output (wing
+   angles and internal states) in the model. The plan only promises that the *tracker* is left
+   unchanged; decide whether the wake, the dynamic stall state and the wing angles should also be
+   restored, or only documented.
+6. **Controller (bug 7).** The freestream-based path computes the felt velocity with the single
+   function (with which motion: the pending motion through the preview?), and
+   `ControllerInput::new_from_velocity` takes body axes. The measurements from the result use the
+   body felt velocity directly; the `felt_*_velocity_minus_rotational_motion` helpers (world axes)
+   are then only kept if something else needs them.
+7. **The FMU in step 8.** `use_motion_velocity_linear_as_freestream` moves to `U_ref` (item 14);
+   the steady-state mode then also uses `U_ref`. Confirm that the parameter itself is only renamed
+   in step 11, and how the FMU harness maps the cases.
+8. **stormbird_setup.** The inflow-correction tools and the conventions in
+   `wind_environment.py` and `complete_sail_model.py` follow the Rust code, and would give wrong
+   directions (silently) after step 8. The plan lists them for step 11; decide whether they move to
+   step 8.
+9. **Commit order.** Proposal: (1) restructuring, behaviour-preserving for all cases that are not
+   listed; then one commit per bug fix. Bugs 6 and 11 both change the corrections and may be hard
+   to separate; decide whether they can share a commit (with both rows of the bug table).
+
+**Reference cases.** The expected-change tables list `bug6`, `bug7`, `bug8`, `bug9` and `bug11`
+(and the FMU `fmu_steady_state_optimize_loading_rotated_pose`). The readiness check found more
+cases that combine a rotated pose with a controller or the ship velocity, and may also change in
+step 8: `csm_time_domain_controller_roll_heading`, and the FMU cases
+`fmu_finite_difference_ship_translation_controller`, `fmu_given_body_velocity_as_freestream_degrees`
+(ship velocity in the freestream, item 14), `fmu_given_world_velocity`, `fmu_model_switch`,
+`fmu_moving_average_heading_across_pi` and `fmu_steady_state_rotated_pose`. At the start of step 8,
+predict for each of these whether and why it changes (and by which bug), and add the cases to the
+tables and the bug table *before* regenerating, as the rules require. A case that changes without a
+listed reason is a regression.
+
+**Not part of step 8:** the wing angle rate (step 7), the removal of the old stormath types (step
+9), the actuator line boundary (step 10), the FMU body-frame outputs and the renamed parameter
+(step 11).
+
+### Step 8 decisions
+
+Settled with the user (2026-12-08), for the open decisions in [Step 8 hand-over](#step-8-hand-over):
+
+1. **The inflow corrections are applied on the felt velocity**, as in the design:
+   `C(Rᵀ u_air − v_B)`, before the rotational terms are subtracted, in the single felt-velocity
+   function. The simulation therefore knows the corrections (the complete sail model gives them
+   from its wind environment; the JSON location of the corrections is not changed).
+2. **The height for the lookup is measured in the body frame, before any rotation** (the height of
+   the reference geometry above the body origin, along the body up direction), so that it is
+   independent of the motion (heave, roll, pitch) and of the wing angles. For the identity pose this
+   is the same as today (world height along `up_direction`).
+3. **The height where the apparent wind direction for the lookup is defined is a setting of the
+   corrections** (e.g., `apparent_wind_reference_height`, default 10 m, today's value), as the
+   corrections are tuned from CFD data at a chosen height. **No extra freestream point** (decided:
+   it would break the structure of the freestream points). The felt translational velocity
+   `Rᵀ u_air − v_B` at the reference height is **interpolated from the existing freestream points**
+   (the control points, always available along the span), linearly in their body-frame height
+   (item 2). Proposed details, to check during the implementation: interpolate per wing along its
+   own control points, and use the nearest end point (constant extrapolation) when the reference
+   height is outside the span. For a uniform wind and no rotation, all wings then get the same
+   direction, as today. The lookup now sees the actual wind at the points, including gusts, while
+   today only the steady part of the wind is used.
+4. **Complete sail model API: confirmed.** The user wants a clean, simple
+   API; the complete sail model does not need to support all cases of the raw `Simulation`.
+   The complete sail model owns the reference frame velocity, which always follows a
+   scalar `ship_speed` argument of every call (`do_step`, steady state, optimal steady state):
+   `U_ref = R (U · thrust_direction)`, with the pose of the call (the ship moves *along*
+   `thrust_direction`, default `(−1, 0, 0)`, as today). The rest of the motion (heading, heel,
+   seakeeping motion relative to the frame that moves with the ship) is given with
+   `CompleteSailModel::set_motion`, which forwards to the simulation and gives an error if the
+   motion contains a `reference_frame_velocity`. The `_with_ship_velocity_vector` variants,
+   `ship_velocity_vector` and the `time_step` argument of item 18 are removed;
+   `freestream_velocity(wind_condition, time)` only gives the true wind at the freestream points.
+   Cases that need a general `U_ref` (drift, current) use the `Simulation` directly, as the FMU
+   does.
+5. **Steady-state calls are without dynamic effects.** A steady-state call on the complete sail
+   model can assume a model without dynamics (dynamic wake, added mass, dynamic stall, etc.): it
+   bypasses the tracker (zero velocities from history and zero flow acceleration, bug 9), and uses
+   only the current pose. An explicit separation between steady and dynamic simulations (what a
+   steady-state call does on a model with dynamics, and the wake, dynamic stall and controller
+   state it leaves behind) is **not** part of this rework: the user will come back to it in a
+   separate update. Noted in `known_missing_features_and_minor_bugs.md`.
+6. **Controller in the body frame.** The result-based measurements use the body-frame felt
+   velocity, and the apparent wind direction is measured around the stored wing rotation axis.
+   Confirmed: the freestream-based update (before `do_step`) uses the single
+   felt-velocity function with the pending motion (`motion_preview`), including the inflow
+   corrections and without induced velocities.
+7. **FMU:** confirmed. `use_motion_velocity_linear_as_freestream` moves to `U_ref` in step 8
+   (item 14), and the parameter is only renamed in step 11.
+8. **stormbird_setup moves to step 8:** the inflow-correction tools (`force_tuning.py`,
+   `inflow_corrections.py`) and the conventions in `wind_environment.py` and
+   `complete_sail_model.py` are updated together with the Rust code (the rest of the
+   stormbird_setup work stays in step 11).
+9. **Commit order:** restructuring first, then one commit per bug fix; bugs 6 and 11 may share a
+   commit (with both rows of the bug table).
 
 ### Step 9 end state
 

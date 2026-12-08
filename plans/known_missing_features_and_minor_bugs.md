@@ -116,6 +116,14 @@ fixed, and mention the fix in the change log.
   the sign, and test signed axes rather than only axis parallelism.
 - **Awkward motion definitions**. Although the motion logic, i.e., how motion of the sails affect the forces *should* be mostly right (except the small errors mentioned above...), the way the motion is applied, and options for changing the coordinate systems feels a bit awkward. That is, it feels like the implementation can be done more elegantly, and perhaps enforce the correct coordinate systems based on some additional types here and there. Need to make a proper plan on this. Suggested fix: go though the architecture properly, and look for inspiration on how this is handled in well established codes that deals with motion, such as game engines. 
 
+- **No explicit separation between steady and dynamic simulations.** The steady-state calls of the
+  complete sail model (`simulate_steady_state_condition*`) assume a model without dynamic effects
+  (dynamic wake, added mass, dynamic stall). From step 8 of the motion rework they bypass the
+  kinematics tracker, but on a model with dynamics they still step the wake, reset the dynamic
+  stall models, and leave the controller output in the model. Decided (2026-12-08) to handle this
+  in a separate update after the motion rework: make the separation between steady and dynamic
+  simulations explicit.
+
 ## Actuator line
 
 - **Body-fixed output coordinate system.** The actuator line simulations are currently always run
@@ -130,6 +138,15 @@ fixed, and mention the fix in the change log.
   the global span lines, independent of the output coordinate system.
 
 ## Controller
+
+- **A proper evaluation of the controller is needed.** The controller has grown messy with the
+  motion rework (step 8 moves it to the body frame, with a freestream-based path that uses
+  `motion_preview` and the inflow corrections, and a result-based path that uses the body-frame
+  felt velocity; see "Step 8 decisions", item 6, in `motion_rework.md`). Decided (2026-12-08) that
+  the user will go over the whole controller again in a later update: the input paths
+  (freestream vs results), the conventions (the sign of the apparent wind direction, below), the
+  moving average and effective angle of attack (below), and the API. Not part of the motion
+  rework.
 
 - **Freestream-based updates omit rigid-body sail motion.** In
   `stormbird/src/lifting_line/complete_sail_model/mod.rs`,
