@@ -300,7 +300,7 @@ fn steady_mode_uses_no_history() {
 
     assert_vector_close(motion.linear_velocity_world(), world(0.0, 0.0, 0.0), tol, "linear velocity");
     assert_vector_close(motion.angular_velocity_world(), world(0.0, 0.0, 0.0), tol, "angular velocity");
-    assert_eq!(simulation.kinematics.wing_angle_rates(), &[0.0]);
+    assert_eq!(motion.wing_angle_rates, vec![0.0]);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -321,12 +321,15 @@ fn residuals(
             *pose,
             ROTATION_TYPE,
             *reference_frame_velocity,
+            &[],
             time_step,
         );
 
-        tracker.commit_motion(motion, &[], time_step);
+        let residual = motion.consistency_residual;
 
-        motion.consistency_residual
+        tracker.commit_motion(motion, &[]);
+
+        residual
     }).collect()
 }
 

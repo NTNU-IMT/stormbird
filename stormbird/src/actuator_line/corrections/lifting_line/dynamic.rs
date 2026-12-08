@@ -133,6 +133,7 @@ impl DynamicCorrectionWake {
             line_force_model.pose,
             line_force_model.rotation_type,
             FrameVector::zero(),
+            line_force_model.nr_wings(),
         );
 
         match self.last_update_time {

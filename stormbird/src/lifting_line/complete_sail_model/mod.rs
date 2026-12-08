@@ -302,7 +302,9 @@ impl CompleteSailModel {
     ///
     /// **Note**: the rest of the state is not restored: the wake (also a dynamic wake) and the
     /// dynamic stall models are updated by the iterations, and the local wing angles and internal
-    /// states are left at the steady-state controller output.
+    /// states are left at the steady-state controller output. As the time history is not changed,
+    /// a later time-domain step sees a change in the local wing angles from this call as a wing
+    /// angle rate, i.e., as a rotation of the wings over that time step.
     ///
     /// # Arguments
     /// - `wind_condition`: structure containing variables defining the wind condition.
@@ -355,6 +357,7 @@ impl CompleteSailModel {
                 line_force_model.pose,
                 line_force_model.rotation_type,
                 reference_frame_velocity,
+                line_force_model.nr_wings(),
             );
 
             let felt_velocity = Self::felt_ctrl_points_velocity(
@@ -439,7 +442,7 @@ impl CompleteSailModel {
 
         let felt_velocity = line_force_model.felt_ctrl_points_freestream_velocity(
             FrameVector::slice_from_raw(&freestream_velocity[0..nr_ctrl_points]),
-            &motion.body_velocity,
+            motion,
         );
 
         FrameVector::slice_as_raw(&felt_velocity).to_vec()
@@ -654,9 +657,11 @@ impl CompleteSailModel {
     /// induced velocities, with the inflow corrections, if any, and with the motion that the next
     /// time step will use: the pending motion input (see
     /// [`Simulation::motion_preview`](LiftingLineSimulation::motion_preview)), with the reference
-    /// frame velocity from the ship speed. It is therefore the same felt velocity as the
-    /// `solver_input_ctrl_points_velocity` of the result of the next
-    /// [`do_step`](Self::do_step) with the same `time_step` and ship speed.
+    /// frame velocity from the ship speed, and the wing angle rates from the current local wing
+    /// angles. It is therefore the same felt velocity as the `solver_input_ctrl_points_velocity` of
+    /// the result of the next [`do_step`](Self::do_step) with the same `time_step` and ship speed,
+    /// as long as the local wing angles are not changed in between. When the controller changes
+    /// the wing angles, the rate from that change is not part of its own input.
     pub fn controller_inputs_from_freestream(
         &self,
         time_step: Float,

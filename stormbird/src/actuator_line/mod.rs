@@ -180,6 +180,7 @@ impl ActuatorLine {
                 self.line_force_model.pose,
                 self.line_force_model.rotation_type,
                 FrameVector::zero(),
+                self.line_force_model.nr_wings(),
             );
 
             let simulation_result = self.line_force_model.calculate_simulation_result(

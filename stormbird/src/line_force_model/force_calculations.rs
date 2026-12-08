@@ -63,32 +63,75 @@ pub struct ForceCalculationSettings {
 
 impl LineForceModel {
     /// The *felt freestream velocity* at points on the wings, i.e., the air velocity felt by the
-    /// points from the freestream and the motion of the body, *without* the induced velocities.
-    /// This is the only definition of the felt freestream velocity, see the
-    /// [motion module](crate::common_utils::motion):
+    /// points from the freestream and the motion, *without* the induced velocities. This is the only
+    /// definition of the felt freestream velocity, see the
+    /// [motion module](crate::common_utils::motion). For a point `x_B` on wing `k`:
     ///
     /// ```text
-    /// u_felt_B = Rᵀ u_air_W(x_W) − v_B − ω_B × x_B
+    /// u_felt_B = Rᵀ u_air_W(x_W) − v_B − ω_B × x_B − ω_k a_k × (x_B − p_k)
     /// ```
+    ///
+    /// where the last term is the velocity from the wing angle rate `ω_k`, around the rotation
+    /// axis of the wing (point `p_k`, direction `a_k`), see
+    /// [`rotational_motion_velocity`](LineForceModel::rotational_motion_velocity).
     ///
     /// # Arguments
     /// * `points` - the points, in the body frame
+    /// * `wing_indices` - the index of the wing that each point is on
     /// * `air_velocity` - the air velocity relative to the ground (the true wind) at each point, in
     ///   world axes
-    /// * `body_velocity` - the total velocity of the body (body origin relative to the ground, and
-    ///   the angular velocity), in body axes
+    /// * `motion` - the motion of the time step, with the total velocity of the body in body axes,
+    ///   and the wing angle rates
     pub fn felt_freestream_velocity(
         &self,
         points: &[FramePoint<Body>],
+        wing_indices: &[usize],
         air_velocity: &[FrameVector<World>],
-        body_velocity: &RigidBodyVelocity<Body>,
+        motion: &AppliedMotion,
     ) -> Vec<FrameVector<Body>> {
         let to_body = self.pose.inverse().rotation_matrix();
 
-        points.iter().zip(air_velocity.iter()).map(|(point, air)| {
+        points.iter().zip(wing_indices).zip(air_velocity).map(|((point, wing_index), air)| {
             FrameVector::from_raw(to_body.apply(air.raw())) -
-                body_velocity.velocity_at_point(point.vector_from_origin())
+                motion.body_velocity.linear -
+                self.rotational_motion_velocity(*point, *wing_index, motion)
         }).collect()
+    }
+
+    /// The velocity of a point on a wing, relative to the ground, from the rotation of the body and
+    /// the rotation of the wing by its wing angle rate, in body axes:
+    ///
+    /// ```text
+    /// ω_B × x_B + ω_k a_k × (x_B − p_k)
+    /// ```
+    ///
+    /// The second term is zero for points on the rotation axis of the wing, e.g., at the control
+    /// points of a straight wing with the default axis.
+    ///
+    /// # Panics
+    /// If the motion does not have one wing angle rate per wing.
+    pub fn rotational_motion_velocity(
+        &self,
+        point: FramePoint<Body>,
+        wing_index: usize,
+        motion: &AppliedMotion,
+    ) -> FrameVector<Body> {
+        assert_eq!(
+            motion.wing_angle_rates.len(), self.nr_wings(),
+            "The motion must have one wing angle rate per wing"
+        );
+
+        let axis = &self.wing_rotation_axes[wing_index];
+
+        let wing_angular_velocity = motion.wing_angle_rates[wing_index] * axis.direction;
+
+        motion.body_velocity.angular.cross(point.vector_from_origin()) +
+            wing_angular_velocity.cross(point - axis.point)
+    }
+
+    /// The index of the wing of each control point
+    fn ctrl_points_wing_indices(&self) -> Vec<usize> {
+        (0..self.nr_span_lines()).map(|index| self.wing_index_from_global(index)).collect()
     }
 
     /// The felt freestream velocity at the control points, from the air velocity at the control
@@ -96,30 +139,39 @@ impl LineForceModel {
     ///
     /// It is the [felt freestream velocity](LineForceModel::felt_freestream_velocity), with the
     /// [inflow corrections](LineForceModel::inflow_corrections), if any, applied to the
-    /// translational part, before the velocity from the rotation of the body is subtracted:
+    /// translational part, before the velocity from the rotation of the body and the wings is
+    /// subtracted:
     ///
     /// ```text
-    /// u_felt_B = C(Rᵀ u_air_W − v_B) − ω_B × x_B
+    /// u_felt_B = C(Rᵀ u_air_W − v_B) − ω_B × x_B − ω_k a_k × (x_B − p_k)
     /// ```
     ///
     /// The corrections model the disturbance from the ship, so they are looked up with the
     /// apparent wind direction of the translational part, relative to the ship (see
     /// [`InflowCorrections`]).
+    ///
+    /// # Arguments
+    /// * `air_velocity` - the air velocity relative to the ground (the true wind) at each control
+    ///   point, in world axes
+    /// * `motion` - the motion of the time step, with the total velocity of the body in body axes,
+    ///   and the wing angle rates
     pub fn felt_ctrl_points_freestream_velocity(
         &self,
         air_velocity: &[FrameVector<World>],
-        body_velocity: &RigidBodyVelocity<Body>,
+        motion: &AppliedMotion,
     ) -> Vec<FrameVector<Body>> {
+        let wing_indices = self.ctrl_points_wing_indices();
+
         let Some(inflow_corrections) = &self.inflow_corrections else {
             return self.felt_freestream_velocity(
-                &self.body_geometry.ctrl_points, air_velocity, body_velocity
+                &self.body_geometry.ctrl_points, &wing_indices, air_velocity, motion
             );
         };
 
         let to_body = self.pose.inverse().rotation_matrix();
 
         let mut translational_velocity: Vec<SpatialVector> = air_velocity.iter()
-            .map(|air| to_body.apply(air.raw()) - body_velocity.linear.raw())
+            .map(|air| to_body.apply(air.raw()) - motion.body_velocity.linear.raw())
             .collect();
 
         // The heights are measured on the reference geometry, so that they do not depend on the
@@ -134,10 +186,12 @@ impl LineForceModel {
             &self.wing_indices,
         );
 
-        translational_velocity.iter().zip(self.body_geometry.ctrl_points.iter())
-            .map(|(velocity, point)| {
+        translational_velocity.iter()
+            .zip(&self.body_geometry.ctrl_points)
+            .zip(wing_indices)
+            .map(|((velocity, point), wing_index)| {
                 FrameVector::from_raw(*velocity) -
-                    body_velocity.angular.cross(point.vector_from_origin())
+                    self.rotational_motion_velocity(*point, wing_index, motion)
             })
             .collect()
     }
@@ -148,9 +202,17 @@ impl LineForceModel {
     pub fn felt_span_points_freestream_velocity(
         &self,
         air_velocity: &[FrameVector<World>],
-        body_velocity: &RigidBodyVelocity<Body>,
+        motion: &AppliedMotion,
     ) -> Vec<FrameVector<Body>> {
-        self.felt_freestream_velocity(&self.body_geometry.span_points, air_velocity, body_velocity)
+        let wing_indices: Vec<usize> = (0..self.body_geometry.span_points.len())
+            .map(|index| self.wing_index_from_global(
+                self.line_element_index_from_span_point_index(index)
+            ))
+            .collect();
+
+        self.felt_freestream_velocity(
+            &self.body_geometry.span_points, &wing_indices, air_velocity, motion
+        )
     }
 
     /// Return the angle of attack at each control point.
@@ -1023,7 +1085,7 @@ impl LineForceModel {
             iterations: solver_result.iterations,
             residual: solver_result.residual,
             wing_indices: self.wing_indices.clone(),
-            motion: *motion,
+            motion: motion.clone(),
         }
     }
 

@@ -257,7 +257,7 @@ impl DynamicWake {
         let felt_span_points_velocity = line_force_model.pose.apply_vectors(
             &line_force_model.felt_span_points_freestream_velocity(
                 &span_points_air_velocity,
-                &motion.body_velocity
+                motion,
             )
         );
 

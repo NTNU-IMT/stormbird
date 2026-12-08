@@ -233,8 +233,8 @@ fn panics_during_simulation_are_caught() {
 
 /// The motion of the last time step of the sail model
 fn applied_motion(fmu: &StormbirdLiftingLine) -> stormbird::common_utils::motion::AppliedMotion {
-    *fmu.sail_model.as_ref().unwrap()
-        .lifting_line_simulation.kinematics.previous_motion().unwrap()
+    fmu.sail_model.as_ref().unwrap()
+        .lifting_line_simulation.kinematics.previous_motion().unwrap().clone()
 }
 
 fn angular_velocity(fmu: &StormbirdLiftingLine) -> SpatialVector {

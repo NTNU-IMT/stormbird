@@ -16,10 +16,14 @@
 //!   to the ground, and the angular velocity of the body, both in body axes. How it follows from
 //!   the input is given by [`BodyVelocityInput`].
 //!
-//! The felt freestream velocity at a point `x_B` on the wings is then
+//! - The local wing angles rotate each wing around its own rotation axis (point `p_k` and unit
+//!   direction `a_k` in the body frame), relative to the body. The *wing angle rate* `ω_k` is the
+//!   finite difference of the wing angle since the previous time step.
+//!
+//! The felt freestream velocity at a point `x_B` on wing `k` is then
 //!
 //! ```text
-//! u_felt_B = Rᵀ u_air_W(x_W) − v_B − ω_B × x_B
+//! u_felt_B = Rᵀ u_air_W(x_W) − v_B − ω_B × x_B − ω_k a_k × (x_B − p_k)
 //! ```
 //!
 //! where `u_air_W` is the air velocity relative to the ground (the true wind), in world axes. It
@@ -32,6 +36,7 @@ use stormath::{
     frame::{FramePoint, FrameVector, RigidBodyVelocity},
     rotation::RotationType,
     spatial_vector::SpatialVector,
+    type_aliases::Float,
 };
 
 use super::frames::{Body, Pose, World};
@@ -199,9 +204,10 @@ pub struct MotionConsistencyResidual {
     pub angular: FrameVector<Body>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// The motion that was used in a time step
+/// The motion that was used in a time step: the motion of the body, and the rate of change of the
+/// local wing angles
 pub struct AppliedMotion {
     /// The pose of the body, relative to the reference frame
     pub pose: Pose,
@@ -218,15 +224,20 @@ pub struct AppliedMotion {
     pub reference_frame_velocity: FrameVector<World>,
     /// Check of the consistency between the change in pose and the given velocities
     pub consistency_residual: MotionConsistencyResidual,
+    /// The rate of change of the local wing angle of each wing (rad/s), from the finite difference
+    /// of the wing angles since the previous time step. It rotates each wing around its
+    /// [rotation axis](crate::line_force_model::geometry::WingRotationAxis), relative to the body.
+    pub wing_angle_rates: Vec<Float>,
 }
 
 impl AppliedMotion {
     /// A body at rest relative to the reference frame, with the given pose and reference frame
-    /// velocity
+    /// velocity, and wing angles that do not change, for a model with `nr_wings` wings
     pub fn at_rest(
         pose: Pose,
         rotation_type: RotationType,
         reference_frame_velocity: FrameVector<World>,
+        nr_wings: usize,
     ) -> Self {
         Self {
             pose,
@@ -238,6 +249,7 @@ impl AppliedMotion {
             },
             reference_frame_velocity,
             consistency_residual: MotionConsistencyResidual::default(),
+            wing_angle_rates: vec![0.0; nr_wings],
         }
     }
 

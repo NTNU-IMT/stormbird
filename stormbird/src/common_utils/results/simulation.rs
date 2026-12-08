@@ -162,7 +162,9 @@ impl SimulationResult {
     }
 
     /// Adds the velocity of each control point due to the rotation of the body to the given felt
-    /// velocity at the control points, all in body axes
+    /// velocity at the control points, all in body axes. The velocity from the wing angle rates
+    /// (the rotation of the wings relative to the body) is not removed; it is zero at the control
+    /// points of straight wings with the default rotation axis.
     fn velocity_minus_rotational_motion(&self, velocity: &[SpatialVector]) -> Vec<SpatialVector> {
         let angular_velocity = self.motion.body_velocity.angular.raw();
 

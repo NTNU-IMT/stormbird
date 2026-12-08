@@ -436,7 +436,7 @@ impl StormbirdLiftingLine {
 
             line_force_model.felt_ctrl_points_freestream_velocity(
                 FrameVector::slice_from_raw(&freestream_velocity[0..line_force_model.nr_span_lines()]),
-                &motion.body_velocity
+                &motion
             ).iter().map(|velocity| velocity.raw()).collect()
         };
 

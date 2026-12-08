@@ -33,7 +33,7 @@ fn ctrl_points_motion_velocity(model: &LineForceModel, motion: &AppliedMotion) -
 fn motion_with_velocity(model: &LineForceModel, velocity: VelocityInput) -> AppliedMotion {
     AppliedMotion {
         body_velocity: velocity.in_body_axes(&model.pose),
-        ..AppliedMotion::at_rest(model.pose, model.rotation_type, FrameVector::zero())
+        ..AppliedMotion::at_rest(model.pose, model.rotation_type, FrameVector::zero(), model.nr_wings())
     }
 }
 
@@ -85,10 +85,11 @@ fn test_rigid_body_motion() {
             line_force_model.pose,
             line_force_model.rotation_type,
             FrameVector::zero(),
+            &[],
             time_step
         );
 
-        tracker.commit_motion(motion, &[], time_step);
+        tracker.commit_motion(motion.clone(), &[]);
 
         let ctrl_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.ctrl_points).to_vec();
 
@@ -358,6 +359,7 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                             pose_at(time + dt),
                             rotation_type,
                             FrameVector::zero(),
+                            &[],
                             2.0 * dt
                         );
 
@@ -408,7 +410,7 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                 let felt_velocity = FrameVector::slice_as_raw(
                     &model.felt_ctrl_points_freestream_velocity(
                         &vec![FrameVector::zero(); nr_span_lines],
-                        &applied_motion.body_velocity
+                        &applied_motion
                     )
                 ).to_vec();
 

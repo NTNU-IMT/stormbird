@@ -97,10 +97,17 @@ fn stored_velocity(
     ];
     let circulation_strength = vec![3.0; line_force_model.nr_span_lines()];
 
+    let motion = AppliedMotion::at_rest(
+        line_force_model.pose,
+        line_force_model.rotation_type,
+        Default::default(),
+        line_force_model.nr_wings(),
+    );
+
     for _ in 0..5 {
         wake.set_freestream_velocity_at_points(&wake_points_freestream);
         wake.update_before_solving(
-            0.2, &line_force_model, &ctrl_points_freestream, &AppliedMotion::default()
+            0.2, &line_force_model, &ctrl_points_freestream, &motion
         );
         wake.update_after_solving(&circulation_strength);
     }

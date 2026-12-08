@@ -14,7 +14,7 @@ use stormath::{
     rotation::RotationType,
     statistics::mean, 
     interpolation::linear_interpolation,
-    frame::{FramePoint, FrameVector, RigidBodyVelocity},
+    frame::{FramePoint, FrameVector},
 };
 
 pub mod builder;

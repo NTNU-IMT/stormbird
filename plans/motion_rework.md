@@ -22,7 +22,9 @@ steps are done in the order 8 → 7 → 9** (decided 2026-12-08, see
 listed in [Step 8 hand-over](#step-8-hand-over), and settled in
 [Step 8 decisions](#step-8-decisions). Step 8 done (2026-12-08): ship velocity as the reference frame
 velocity of the complete sail model, inflow corrections and controller in the body frame, and bug
-fixes 6, 11, 7, 8 and 9, see [Step 8 progress](#step-8-progress). **The next step is step 7.**
+fixes 6, 11, 7, 8 and 9, see [Step 8 progress](#step-8-progress). Step 7 done (2026-12-08): the
+wing angle rotates the whole wing around the stored axis (bug fix 5), and the wing angle rate is
+in the felt velocity, see [Step 7 progress](#step-7-progress). **The next step is step 9.**
 New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
@@ -862,7 +864,7 @@ that moving wings later only need the motion input and an update of the affected
     (Step 5: body-frame results and `to_world()`; step 6: the helpers only take body-frame
     results.)
 - `line_force_model`
-  - [~] `mod.rs`, `data_update.rs`, `data_access.rs`: body geometry (reference geometry rotated by
+  - [x] `mod.rs`, `data_update.rs`, `data_access.rs`: body geometry (reference geometry rotated by
     the wing angles around the stored axes) replaces `*_local`/`*_global`; the world snapshot is
     built by one function; remove the motion setters and `update_global_data_representations`.
     (Step 3: body geometry and world snapshot done. The motion setters and
@@ -1175,7 +1177,7 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
    output, and the remaining code paths), with an error for setup files that still contain it
    (a normal serde error is enough, see [Step 6 decisions](#step-6-decisions)). Check against the
    reference.
-7. [ ] Wing angle motion (new feature): the wing angle rotates the whole wing around the stored
+7. [x] Wing angle motion (new feature): the wing angle rotates the whole wing around the stored
    axis (bug fix 5, for non-straight wings), and the wing angle rate in the motion
    velocity. Until this step, the body geometry keeps today's behaviour (only chords rotated), so
    steps 3–6 and 8 can be checked against the reference. Done after step 8 (see
@@ -2271,6 +2273,99 @@ Notes for the later steps:
   in the body frame, the new fields, the per-wing apparent wind direction at the reference
   height), `utils/control_system.md` (body-frame measurements, rotation axis), and the Python and C
   chapters (`set_motion` on the complete sail model, `Simulation.set_inflow_corrections`).
+
+### Step 7 progress
+
+Decisions made during the step (by the agent, can be revisited):
+
+- **The wing angle rates are part of `AppliedMotion`** (`wing_angle_rates: Vec<Float>`, one per
+  wing), so the motion that was used in a step, including the wing angles, is in the result, and
+  the felt-velocity functions take the whole motion (`&AppliedMotion`) instead of the body velocity
+  only. `AppliedMotion` is therefore `Clone`, not `Copy`, and `AppliedMotion::at_rest` takes the
+  number of wings. The felt-velocity function asserts one rate per wing, so a motion built for
+  another model can not be used by mistake.
+- **The rates are computed in `KinematicsTracker::resolve`** (with the current local wing angles as
+  a new argument), not in `commit_motion`, so that the previews (`motion_preview`, used by the
+  controller and the FMU input checks) and the time step use the same rates. The tracker no longer
+  stores the rates separately (`wing_angle_rates()` is removed); they are in `previous_motion`.
+  The rates are computed for every `BodyVelocityInput`, also `Static` and no motion set, as the
+  plan defines them only from the change of the wing angles. `continue_motion_from` carries over
+  the body motion only, with zero wing angle rates of the new model.
+- **One place for the rotational terms:** `LineForceModel::rotational_motion_velocity(point,
+  wing_index, motion)` gives `ω_B × x_B + ω_k a_k × (x_B − p_k)`, used by the felt velocity at the
+  control points (after the inflow corrections, as for the body rotation) and at the span points.
+- **The wing rotation uses a `RigidTransform<Body, Body>`** from
+  `WingRotationAxis::wing_angle_transform` (quaternion around the axis direction, translation
+  `p − R p`), applied per wing in `update_body_geometry`. This replaces `rotate_around_axis` in
+  `data_update.rs` (round-off only for the chords, see the test change below).
+- **Not changed (open point for the user):** the result helpers
+  `felt_*_velocity_minus_rotational_motion` (controller measurements from the result) only remove
+  the body rotation, not the wing angle term, as the result does not contain the rotation axes.
+  The term is zero at the control points of straight wings with the default axis; for other wings
+  the measured apparent wind direction includes the velocity of the wing's own rotation in the
+  previous step. Documented on the helper. The freestream controller path (preview) uses the
+  current wing angles, so the controller's own change is not part of its input (documented on
+  `controller_inputs_from_freestream`).
+- **Steady-state calls followed by a time step** (note from step 8): the steady-state call leaves
+  the wing angles at the steady-state controller output without changing the tracker, so the next
+  time step sees the change as a wing angle rate. This follows from decision 5 of step 8 and is
+  documented on `simulate_steady_state_condition`; no code change.
+
+- [x] Commit 1, bug fix 5 (2026-12-08, `320473e`): the local wing angle rotates the span lines,
+  control points and chord vectors around the stored axis.
+  - Predicted before the run: only `bug5_kinked_wing_with_wing_angle` changes (the only case with a
+    wing that is not straight; its wing angle is constant, so the rate of commit 2 is zero there).
+    Confirmed: only this case changed in the stormbird reference (forces by about 5 % of their
+    scale) and in the Python reference; regenerated in both, with manifest entries and README
+    notes. The Python file agrees with the new stormbird reference within `1e-9`. The FMU
+    reference (8 cases) is unchanged.
+  - Tests: `kinked_wing_is_rotated_as_a_whole_around_the_default_axis` (bug 5, against the
+    rotation written out; fails on the old code), `wing_is_rotated_around_an_offset_axis`, and
+    `default_rotation_axis_does_not_move_straight_wings` (replaces the step 3 test that expected
+    unmoved span lines for all wings, including the kinked one). `test_wing_angles` compared the
+    chords with `assert_eq!` against `rotate_around_axis`; it now uses a round-off tolerance.
+- [x] Commit 2, wing angle rate in the felt velocity (feature, behaviour-preserving for all
+  reference cases): the decisions above.
+  - Predicted before the run: no reference case changes, as all cases with a changing wing angle
+    (`dyn_foil_added_mass_changing_wing_angle_given_body`, the controller cases) have straight wings
+    with the default axis. Confirmed: stormbird (26), FMU (8) and Python (22) references match.
+  - Tests, new `lifting_line/tests/wing_angle_motion.rs`: the felt velocity at the control points
+    and span points of three wings (straight with the default axis, kinked, and straight with an
+    offset axis) with a heading, against the velocity written out, with zero velocity at the
+    control points of the straight wing; zero rates for unchanged wing angles; the added mass on a
+    rotor without spin rotated by the wing angle around an offset axis in calm air, against
+    `F = −C m_ref (Ω ẑ × V)` (relative error `(Ω h)²/3`, as in the steady turn); and a controller with
+    a rate limit and one time step between updates never gives a rate above the limit (and reaches
+    it). Also `controller_uses_the_stored_axis_and_gyroscopic_moments_use_the_span`, for the
+    verification item of the same name (an axis that differs from the span: the measured apparent
+    wind direction turns the chord into the velocity around the axis, and the gyroscopic moment
+    uses the span direction), which had no test yet. New tracker test
+    `wing_angle_rates_from_the_previous_step` (first step against the initial
+    angles, preview equals the step, unchanged angles give zero).
+  - Interfaces: the FMU (felt velocity of the input check takes the motion; a test helper clones
+    the motion). cstormbird, pystormbird, pystormflow, cpp_actuator_line, tabulated_motion and
+    stormflow needed no changes.
+  - Change logs: stormbird (bug fix 5, the feature, the `AppliedMotion` and felt-velocity API, the
+    tests) and the FMU.
+- [x] Tests run (2026-12-08), all pass: stormbird `cargo test --release` (290 passed, including the
+  reference harness), also with `--features parallel`, `--features single_precision` and
+  `--features padded_spatial_vectors`; the FMU (38, reference harness unchanged); cstormbird;
+  tabulated_motion; cpp_actuator_line; stormflow; pystormbird and pystormflow build; the Python
+  reference (22 cases match). No new clippy warnings in stormbird.
+
+Notes for the later steps:
+
+- **Step 9:** `rotate_around_axis` is no longer used in `line_force_model/data_update.rs`. The
+  remaining production use in stormbird is `wind/environment.rs` (the wind direction from
+  `zero_direction_vector`); the others are in stormath (`rigid_body_motion.rs`,
+  `transformations.rs`, which step 9 removes) and in tests.
+- **Book (step 12):** `move_line_models.md` (the wing angle rotates the whole wing around the stored
+  axis, not only the chords around the first span line; the wing angle rate and its velocity in
+  the felt velocity; the spikes from controllers without a rate limit for wings that are not
+  straight, see risk 4 in [Where challenges are expected](#where-challenges-are-expected)),
+  `building_line_model.md` (the `rotation_axis` of the wing builder),
+  `utils/control_system.md` (rate limit and wing angle rates, the bursts with
+  `time_steps_between_updates > 1`), and the result format (`motion.wing_angle_rates`).
 
 ### Step 9 end state
 

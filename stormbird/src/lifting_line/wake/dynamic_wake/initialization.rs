@@ -83,7 +83,10 @@ impl DynamicWake {
         ];
 
         let motion = AppliedMotion::at_rest(
-            line_force_model.pose, line_force_model.rotation_type, Default::default()
+            line_force_model.pose,
+            line_force_model.rotation_type,
+            Default::default(),
+            line_force_model.nr_wings(),
         );
 
         self.initialize_with_velocity_and_time_step(

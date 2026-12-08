@@ -130,6 +130,7 @@ impl Simulation {
             self.line_force_model.pose,
             self.line_force_model.rotation_type,
             self.next_reference_frame_velocity(),
+            &self.line_force_model.local_wing_angles,
             time_step,
         )
     }
@@ -146,6 +147,7 @@ impl Simulation {
             self.line_force_model.pose,
             self.line_force_model.rotation_type,
             reference_frame_velocity,
+            &self.line_force_model.local_wing_angles,
             time_step,
         )
     }
@@ -194,6 +196,7 @@ impl Simulation {
             pose,
             self.line_force_model.rotation_type,
             self.next_reference_frame_velocity(),
+            &self.line_force_model.local_wing_angles,
             time_step,
         )
     }
@@ -213,7 +216,7 @@ impl Simulation {
         self.pending_motion = None;
         self.reference_frame_velocity = motion.reference_frame_velocity;
 
-        self.kinematics.commit_motion(motion, &self.line_force_model.local_wing_angles, time_step);
+        self.kinematics.commit_motion(motion.clone(), &self.line_force_model.local_wing_angles);
 
         motion
     }
@@ -277,7 +280,7 @@ impl Simulation {
             let felt_ctrl_points_velocity = self.line_force_model.pose.apply_vectors(
                 &self.line_force_model.felt_ctrl_points_freestream_velocity(
                     &vec![averaged_air_velocity; ctrl_points_air_velocity.len()],
-                    &motion.body_velocity
+                    motion,
                 )
             );
 
@@ -357,6 +360,7 @@ impl Simulation {
             self.line_force_model.pose,
             self.line_force_model.rotation_type,
             reference_frame_velocity,
+            self.line_force_model.nr_wings(),
         );
 
         self.solve_time_step(time, time_step, freestream_velocity, &motion, false)
@@ -372,8 +376,6 @@ impl Simulation {
         motion: &AppliedMotion,
         use_history: bool,
     ) -> SimulationResult {
-        let motion = *motion;
-
         self.line_force_model.set_dynamic_stall_time_step(time_step);
 
         let nr_ctrl_points = self.line_force_model.nr_span_lines();
@@ -385,14 +387,14 @@ impl Simulation {
         let first_time_step = !self.first_time_step_completed;
 
         if first_time_step {
-            self.initialize(ctrl_points_air_velocity, time_step, &motion, use_history);
+            self.initialize(ctrl_points_air_velocity, time_step, motion, use_history);
         }
 
         let pose = self.line_force_model.pose;
 
         let felt_ctrl_points_freestream = self.line_force_model.felt_ctrl_points_freestream_velocity(
             ctrl_points_air_velocity,
-            &motion.body_velocity
+            motion,
         );
 
         // The wakes are in the world frame
@@ -424,7 +426,7 @@ impl Simulation {
                     time_step, 
                     &self.line_force_model,
                     &felt_ctrl_points_freestream_world,
-                    &motion,
+                    motion,
                 );
 
                 // Use the updated wake model to update the frozen wake
@@ -482,7 +484,7 @@ impl Simulation {
             &solver_result, 
             &ctrl_point_acceleration, 
             time,
-            &motion,
+            motion,
         );
 
         // The forces must be calculated before the update, so that they are based on the same

@@ -25,3 +25,4 @@ mod motion_input;
 mod body_frame_results;
 mod wake_convection;
 mod inflow_corrections;
+mod wing_angle_motion;

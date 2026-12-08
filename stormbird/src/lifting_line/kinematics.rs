@@ -3,7 +3,7 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 //! The owner of all the time history of a lifting line simulation: the previous pose and wing
-//! angles (for finite differences), the motion of the previous time step (for the consistency
+//! angles (for the finite differences of the body velocity and the wing angle rates), the motion of the previous time step (for the consistency
 //! residual), and the history of the total felt velocity at the control points (for the flow
 //! acceleration in the added-mass forces).
 
@@ -43,8 +43,6 @@ pub struct KinematicsTracker {
     previous_motion: Option<AppliedMotion>,
     /// The local wing angles at the last completed time step, or the initial angles
     previous_wing_angles: Vec<Float>,
-    /// The rate of change of the local wing angles in the last completed time step
-    wing_angle_rates: Vec<Float>,
     /// The total felt velocity at the control points in the last time steps, oldest first
     flow_history: VecDeque<FlowHistoryEntry>,
 }
@@ -61,7 +59,6 @@ impl KinematicsTracker {
             previous_pose: initial_pose,
             previous_motion: None,
             previous_wing_angles: initial_wing_angles.to_vec(),
-            wing_angle_rates: vec![0.0; initial_wing_angles.len()],
             flow_history: VecDeque::with_capacity(Self::FLOW_HISTORY_LENGTH),
         }
     }
@@ -92,17 +89,18 @@ impl KinematicsTracker {
         self.previous_motion.as_ref()
     }
 
-    /// The rate of change of the local wing angles in the last completed time step
-    pub fn wing_angle_rates(&self) -> &[Float] {
-        &self.wing_angle_rates
-    }
-
     /// Carries the motion history over from another tracker, e.g., when a simulation is replaced
     /// by another model of the same body. The flow history and the wing angles are not carried
     /// over, as they belong to the wings of each model.
     pub fn continue_motion_from(&mut self, other: &Self, current_pose: Pose) {
         self.previous_pose = current_pose;
-        self.previous_motion = other.previous_motion;
+
+        // Only the motion of the body is carried over. The wing angle rates belong to the wings of
+        // the other model, which may be different.
+        self.previous_motion = other.previous_motion.clone().map(|motion| AppliedMotion {
+            wing_angle_rates: vec![0.0; self.previous_wing_angles.len()],
+            ..motion
+        });
     }
 
     /// Finds the motion of a time step, without changing the tracker.
@@ -113,6 +111,8 @@ impl KinematicsTracker {
     /// * `pose` - the pose of the body in the time step
     /// * `rotation_type` - the rotation type of the Euler angles in the result
     /// * `reference_frame_velocity` - the reference frame velocity in the time step
+    /// * `wing_angles` - the local wing angles in the time step. The wing angle rates are the finite
+    ///   difference from the wing angles of the previous time step, unwrapped across ±π.
     /// * `time_step` - the time step since the previous step
     pub fn resolve(
         &self,
@@ -120,9 +120,13 @@ impl KinematicsTracker {
         pose: Pose,
         rotation_type: RotationType,
         reference_frame_velocity: FrameVector<World>,
+        wing_angles: &[Float],
         time_step: Float,
     ) -> AppliedMotion {
-        let at_rest = AppliedMotion::at_rest(pose, rotation_type, reference_frame_velocity);
+        let at_rest = AppliedMotion {
+            wing_angle_rates: self.wing_angle_rates(wing_angles, time_step),
+            ..AppliedMotion::at_rest(pose, rotation_type, reference_frame_velocity, wing_angles.len())
+        };
 
         match body_velocity {
             None | Some(BodyVelocityInput::Static) => at_rest,
@@ -151,6 +155,26 @@ impl KinematicsTracker {
                 motion
             },
         }
+    }
+
+    /// The rate of change of the local wing angles, as the finite difference from the wing angles
+    /// of the previous time step (or the initial wing angles, before the first step), unwrapped
+    /// across ±π. The wing angles may be changed in steps, e.g., by a controller, so the rate is
+    /// the average over the time step. Always zero in steady mode.
+    fn wing_angle_rates(&self, wing_angles: &[Float], time_step: Float) -> Vec<Float> {
+        assert_eq!(
+            wing_angles.len(), self.previous_wing_angles.len(),
+            "The number of wing angles must not change"
+        );
+
+        if self.steady_mode {
+            return vec![0.0; wing_angles.len()];
+        }
+
+        wing_angles.iter()
+            .zip(&self.previous_wing_angles)
+            .map(|(angle, previous)| wrapped_angle_difference(*angle, *previous) / time_step)
+            .collect()
     }
 
     /// The body velocity from the change in pose since the previous time step
@@ -200,18 +224,9 @@ impl KinematicsTracker {
         }
     }
 
-    /// Stores the motion of a completed time step, together with the local wing angles of the step,
-    /// and computes the rate of change of the wing angles
-    pub fn commit_motion(&mut self, motion: AppliedMotion, wing_angles: &[Float], time_step: Float) {
-        self.wing_angle_rates = if self.steady_mode {
-            vec![0.0; wing_angles.len()]
-        } else {
-            wing_angles.iter()
-                .zip(&self.previous_wing_angles)
-                .map(|(angle, previous)| wrapped_angle_difference(*angle, *previous) / time_step)
-                .collect()
-        };
-
+    /// Stores the motion of a completed time step, from [`resolve`](KinematicsTracker::resolve),
+    /// together with the local wing angles of the step
+    pub fn commit_motion(&mut self, motion: AppliedMotion, wing_angles: &[Float]) {
         self.previous_wing_angles = wing_angles.to_vec();
         self.previous_pose = motion.pose;
         self.previous_motion = Some(motion);
@@ -281,6 +296,24 @@ mod tests {
     use stormath::rotation::Quaternion;
     use stormath::spatial_vector::SpatialVector;
 
+    /// Resolves and commits a time step without motion of the body, with the given wing angles,
+    /// and returns the wing angle rates of the step
+    fn step_with_wing_angles(
+        tracker: &mut KinematicsTracker,
+        wing_angles: &[Float],
+        time_step: Float,
+    ) -> Vec<Float> {
+        let motion = tracker.resolve(
+            None, Pose::identity(), RotationType::XYZ, FrameVector::zero(), wing_angles, time_step
+        );
+
+        let rates = motion.wing_angle_rates.clone();
+
+        tracker.commit_motion(motion, wing_angles);
+
+        rates
+    }
+
     #[test]
     /// A change in wing angle across ±π gives the short way around
     fn wing_angle_rate_across_half_turn() {
@@ -290,9 +323,7 @@ mod tests {
 
         let time_step = 0.5;
 
-        tracker.commit_motion(
-            AppliedMotion::default(), &[Float::to_radians(-179.0)], time_step
-        );
+        let rates = step_with_wing_angles(&mut tracker, &[Float::to_radians(-179.0)], time_step);
 
         let expected = Float::to_radians(2.0) / time_step;
 
@@ -300,15 +331,42 @@ mod tests {
         let tolerance = 1e-4 * expected;
 
         assert!(
-            (tracker.wing_angle_rates()[0] - expected).abs() < tolerance,
-            "rate: {}, expected: {}", tracker.wing_angle_rates()[0], expected
+            (rates[0] - expected).abs() < tolerance,
+            "rate: {}, expected: {}", rates[0], expected
         );
 
-        tracker.commit_motion(
-            AppliedMotion::default(), &[Float::to_radians(179.0)], time_step
+        let rates = step_with_wing_angles(&mut tracker, &[Float::to_radians(179.0)], time_step);
+
+        assert!((rates[0] + expected).abs() < tolerance);
+    }
+
+    #[test]
+    /// The wing angle rates are taken against the initial wing angles in the first step and
+    /// against the wing angles of the last committed step after that, also when the body is at
+    /// rest, and a preview (resolve without commit) does not change the tracker
+    fn wing_angle_rates_from_the_previous_step() {
+        let mut tracker = KinematicsTracker::new(Pose::identity(), &[0.1, -0.2], false);
+
+        let time_step = 0.25;
+
+        let preview = tracker.resolve(
+            Some(&BodyVelocityInput::Static), Pose::identity(), RotationType::XYZ,
+            FrameVector::zero(), &[0.2, -0.2], time_step
         );
 
-        assert!((tracker.wing_angle_rates()[0] + expected).abs() < tolerance);
+        let rates = step_with_wing_angles(&mut tracker, &[0.2, -0.2], time_step);
+
+        assert_eq!(preview.wing_angle_rates, rates);
+
+        let tolerance = 1e-5;
+
+        assert!((rates[0] - 0.1 / time_step).abs() < tolerance);
+        assert!(rates[1].abs() < tolerance);
+
+        // Unchanged wing angles give zero rates
+        let rates = step_with_wing_angles(&mut tracker, &[0.2, -0.2], time_step);
+
+        assert_eq!(rates, vec![0.0, 0.0]);
     }
 
     /// The distance from π of the rotation in one time step in the half-turn tests. The old
@@ -331,6 +389,7 @@ mod tests {
             current,
             RotationType::XYZ,
             FrameVector::zero(),
+            &[],
             time_step,
         ).body_velocity.angular.raw()
     }
@@ -456,8 +515,6 @@ mod tests {
     fn wing_angle_rate_in_steady_mode() {
         let mut tracker = KinematicsTracker::new(Pose::identity(), &[0.0], true);
 
-        tracker.commit_motion(AppliedMotion::default(), &[0.3], 0.1);
-
-        assert_eq!(tracker.wing_angle_rates()[0], 0.0);
+        assert_eq!(step_with_wing_angles(&mut tracker, &[0.3], 0.1), vec![0.0]);
     }
 }
