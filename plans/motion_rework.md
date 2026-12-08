@@ -26,6 +26,13 @@ plan (e.g., `output_coordinate_system`, the motion setters, the global geometry,
 wins**: the new code must not be changed back to match the book. The book is updated in step 12;
 differences that are found during a step are noted for that update.
 
+**Update the change logs while working.** The versions are already bumped (stormbird and its
+interfaces 0.15.0, stormath, stormflow and pystormflow 0.6.0), and every crate and package has a
+`## <version> - unreleased` entry at the top of its `CHANGELOG.md`. Each step adds its user-visible
+changes (breaking changes, features, bug fixes with the bug number) to these entries in the same
+commit as the code, for every crate and interface it changes. Do not bump the versions again, and
+do not leave the change logs for the end: the change log item in step 12 is only a final review.
+
 Common chapters, for every step:
 
 - `introduction.md`, `different_versions/io_overview.md`
@@ -917,7 +924,8 @@ that moving wings later only need the motion input and an update of the affected
 - [ ] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose.
 - [ ] Book: rewrite `line_model/move_line_models.md`, and update force calculations, velocity
   input, wake, complete sail model, FMU, Python and C interface chapters.
-- [ ] Change logs (stormath, stormbird, interfaces), added to the unreleased entries.
+- [ ] Change logs (stormath, stormbird, interfaces): final review of the unreleased entries, which
+  are filled in during each step (see [Before starting a step](#before-starting-a-step)).
 - [ ] `known_missing_features_and_minor_bugs.md`: remove the items that are fixed, and add the
   limitations of the added-mass model (rotation coupling terms for foils, Froude–Krylov term for
   fluid acceleration, rotation components not around the span), see

@@ -1,0 +1,8 @@
+# Python byte-compiled files, for the Python scripts anywhere in the repository
+__pycache__/
+*.py[cod]
+.mypy_cache/
+
+# Editor and local Claude Code settings
+.vscode
+.claude
