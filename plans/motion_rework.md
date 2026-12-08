@@ -14,7 +14,8 @@ at the start of step 4. Step 4 done (2026-12-08): motion input, tracker, felt ve
 and all interfaces, and bug fixes 1 and 2, see [Step 4 progress](#step-4-progress). Step 5 done
 (2026-12-08): solvers and force calculations in the body frame, frozen wake rotated to body axes,
 `SimulationResult::to_world`, and bug fixes 3 and 4, see [Step 5 decisions](#step-5-decisions) and
-[Step 5 progress](#step-5-progress). Next is step 6. New
+[Step 5 progress](#step-5-progress). Next is step 6, with the decisions in
+[Step 6 decisions](#step-6-decisions). New
 open
 decisions found during the implementation are listed at the end, and should be settled before the
 affected steps are started.
@@ -1016,8 +1017,8 @@ that moving wings later only need the motion input and an update of the affected
    world quantities, while the ship direction is a body quantity. With the identity pose they are the
    same, which hides mistakes; tests must use rotated poses.
 9. **Breaking changes in all interfaces.** Python, C, FMU, stormbird_setup and the book must all be
-   updated together, and existing setup files with `output_coordinate_system` must give a clear
-   error.
+   updated together, and existing setup files with `output_coordinate_system` must give an
+   error (a normal serde error is enough, see [Step 6 decisions](#step-6-decisions)).
 
 ## Known bugs addressed by this update
 
@@ -1164,8 +1165,9 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
    snapshot; body-frame results and `to_world()`, so that both the body and the global reference
    outputs can be checked from this step on. Check against the reference. Bug fixes 3 and 4.
 6. [ ] Removal of `output_coordinate_system` (builder, `CoordinateSystem` in the force input and
-   output, and the remaining code paths), with a clear error for setup files that still contain
-   it. Check against the reference.
+   output, and the remaining code paths), with an error for setup files that still contain it
+   (a normal serde error is enough, see [Step 6 decisions](#step-6-decisions)). Check against the
+   reference.
 7. [ ] Wing angle motion (new feature): the wing angle rotates the whole wing around the stored
    axis (bug fix 5, for non-straight wings), and the wing angle rate in the motion
    velocity. Until this step, the body geometry keeps today's behaviour (only chords rotated), so
@@ -1794,6 +1796,34 @@ Settled with the user at the start of step 5 (2026-12-08):
     the body frame; the `Global` output is the body result converted with `to_world` (moments
     about the world origin). With `Body` output, the control points and the solver input velocity
     are in the body frame.
+
+### Step 6 decisions
+
+Settled with the user after step 5 (2026-12-08):
+
+1. **FMU outputs stay as they are until step 11.** The FMU keeps its current outputs, including
+   world-frame outputs where the sail model asks for `Global` today. In step 6 this is done by
+   converting the body-frame result with `SimulationResult::to_world()` inside the FMU, so the
+   FMU results and the FMU reference do not change. The switch to body-frame-only outputs (the
+   FMU item under [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs)) is still done
+   in step 11, with the change log entry and the FMU chapter.
+2. **Actuator line:** the explicit conversion to the world frame is done in step 6 where the forces
+   are handed to the CFD solver (projection and outputs), instead of through `CoordinateSystem`.
+   No change in results. The identity pose and the rest of the boundary work stay in step 10.
+3. **stormbird_setup and the stormflow examples are updated in step 6**, as they would otherwise
+   fail: `output_coordinate_system` is removed from `stormbird_setup` (moved forward from step 11),
+   and from the stormflow example JSON files (`stormflow/examples/rotor_sail/*.json`). The rest of
+   the stormbird_setup work stays in step 11.
+4. **The error for an old `output_coordinate_system` field is the normal serde error**
+   (`deny_unknown_fields`). Breaking changes are normal for this crate, so no message specific to
+   this update is needed, as long as an error is produced and it is clear that it comes from the
+   input. This replaces "a clear error" in risk 9 and in the step list.
+5. **The result JSON may change.** The `coordinate_system` tag is removed from `SectionalForces`
+   and `SectionalForcesInput` (and so from the `SimulationResult` JSON). This overrides "same JSON"
+   in [Step 5 decisions](#step-5-decisions), item 2. The reference comparisons are about the
+   values, not the removed fields: the harness adapters and the comparison must not depend on the
+   tag, and the change is stated in the change logs (stormbird, pystormbird, cstormbird if
+   affected), so it is known when results are compared.
 
 ### Step 9 end state
 
