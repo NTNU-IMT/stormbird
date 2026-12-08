@@ -9,7 +9,8 @@ done (2026-12-08): rotations and typed frames in stormath, see
 [Step 1 progress](#step-1-progress). Steps 2 and 3 done (2026-12-08): frames in stormbird, stored
 wing rotation axes, body geometry and world snapshot, see
 [Step 2 and 3 progress](#step-2-and-3-progress). The details of step 4 were settled with the user
-(2026-12-08), see [Step 4 decisions](#step-4-decisions). Next is step 4, in a fresh session. New
+(2026-12-08), see [Step 4 decisions](#step-4-decisions), with refinements (items 13–17) settled
+at the start of step 4. Next is the implementation of step 4. New
 open
 decisions found during the implementation are listed at the end, and should be settled before the
 affected steps are started.
@@ -1519,6 +1520,41 @@ where they move work between steps, they take precedence over the step list.
     (`bug1_rotation_close_to_half_turn`, `bug2_added_mass_non_uniform_time_steps`), with the tests
     from the bug table. `added_mass_steady_turn.rs` moves to `MotionInput` with a `Given` body
     velocity; the expected values and the tolerance do not change.
+
+**Refinements settled with the user at the start of step 4 (2026-12-08)**
+
+13. **Motion updates without `do_step`.** The FMU updates the motion in every step, also in the
+    waiting iterations (`number_of_iterations_before_building_model`) and in the early return when
+    the felt velocity is zero, where no `do_step` is run (test `motion_is_tracked_while_waiting`).
+    `Simulation` gets `advance_motion(time_step)`, which consumes the pending motion and updates the
+    pose and velocity history of the tracker without solving, and without touching the flow
+    acceleration history. The FMU calls it in the steps without `do_step`.
+14. **`use_motion_velocity_linear_as_freestream` stays in the freestream until step 8** (replaces
+    the mapping in item 11). Mapping it to `U_ref` in step 4 would apply the inflow corrections as
+    `C(W) − V` instead of `C(W − V)`, i.e., bug 6, which belongs to step 8. In step 4 the FMU keeps
+    the ship velocity in the freestream (`U_ref = 0`) and gives a `Given` body velocity with the old
+    linear velocity (the finite difference of the translation relative to the reference frame,
+    from a read-only method on `Simulation`) and the given angular velocity. The move to `U_ref`
+    (item 11 and [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs)) is done in step
+    8; the end state of the design is unchanged.
+15. **FMU mapping table, corrected.** Today the given velocities are used in every step when
+    `use_motion_velocity = true`, also in the first one. The mapping is therefore: `steady_state` →
+    `Static`; `use_motion_velocity = true` → `Given` in all steps; otherwise `Static` in the first
+    step (motion not initialized) and `FiniteDifference` after. The table in
+    [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs) is read with this correction.
+16. **Euler angles in the reference adapter.** The pose is stored as a quaternion, so the Euler
+    angles in the result come back in the standard ranges. The adapter wraps the reported angles to
+    the value closest to the case input (only the representation changes, not the rotation). Only
+    `bug1_rotation_close_to_half_turn` has angles outside the standard ranges.
+17. **Smaller points:**
+    - the dynamic wake is initialized from the average of `u_air − U_ref` at the control points,
+      without the motion velocity, as the old freestream was,
+    - the complete sail model cases in the adapter keep the old mapping until step 8 (`U_ref` as
+      the ship velocity vector, `Given` linear velocity as `R v_B − U_ref` in world axes),
+    - the read-only method for the complete sail model (item 4) returns the total linear velocity
+      in world axes, `R v_B`, which equals the old `velocity_linear` when `U_ref = 0`,
+    - the FMU outputs `calculated_motion_velocity_*` keep their meaning: the finite-difference
+      velocity relative to the reference frame, in world axes, from the same read-only method.
 
 **Suggested commit order** (each commit compiles and passes the tests, including the reference
 harness and the interfaces): (1) motion input, tracker, felt-velocity function, results and all
