@@ -471,12 +471,17 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                         );
                     }
 
-                    let error = (felt_velocity_minus_rotation[i] + velocity_linear).length();
+                    // In body axes
+                    let expected_minus_rotation = model.pose.inverse()
+                        .apply_vector(FrameVector::<World>::from_raw(-velocity_linear))
+                        .raw();
+
+                    let error = (felt_velocity_minus_rotation[i] - expected_minus_rotation).length();
 
                     assert!(
                         error < allowed_error,
                         "{}: felt velocity minus rotational motion at control point {}: {:?}, expected {:?}",
-                        case, i, felt_velocity_minus_rotation[i], -velocity_linear
+                        case, i, felt_velocity_minus_rotation[i], expected_minus_rotation
                     );
                 }
             }

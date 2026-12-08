@@ -6,8 +6,17 @@ This file contains an overview of the changes made to stormbird_setup, the Pytho
 ### Breaking changes
 - `output_coordinate_system` and the `CoordinateSystem` enum are removed from the `LineForceModelBuilder`, as in Stormbird 0.15.0, where the results are always in the body frame and are converted to the world frame with `to_world`.
 
+- `InflowCorrections` has the new fields `reference_direction`, `rotation_axis` and `apparent_wind_reference_height`, as in Stormbird 0.15.0, where the corrections are applied in the body frame, relative to the ship. The defaults are fixed (`(1, 0, 0)`, `(0, 0, -1)` and 10 m) and do not follow the wind environment, so setups with inflow corrections and a non-default `zero_direction_vector` or `wind_rotation_axis` must set them.
+- `WindEnvironment.linear_velocity_from_ship_velocity` takes a new, required, keyword argument `thrust_direction`. The ship sails along the part of the thrust direction that is normal to the up direction, as in the complete sail model in Stormbird 0.15.0. Before, the ship sailed opposite of the `zero_direction_vector`.
+- `InflowCorrectionsSingleDirection.from_simulation_result` works in the body frame of the result (as the results from Stormbird 0.15.0), and gives an error for a result where the body is rotated. It takes the new optional arguments `thrust_direction` (default `(-1, 0, 0)`) and `rotation_axis` (default `(0, 0, -1)`, the opposite of the up direction of the corrections), instead of the directions of the wind environment.
+- The force tuning (`InflowCorrectionsForceTuner`) computes the apparent wind direction of each case relative to the ship, as in the inflow corrections, and the tuned corrections get the directions in the settings. `ForceTuningSettings` has the new fields `reference_direction`, `rotation_axis` and `thrust_direction`, with the same defaults as in Stormbird. The tuning gives the ship velocity to the simulation as the velocity of the reference frame, and the corrections with `Simulation.set_inflow_corrections`, and requires pystormbird 0.15.0 or newer.
+
 ### Features
+- New `InflowCorrections.up_direction` and `InflowCorrections.apparent_wind_direction`, which give the up direction of the corrections and the apparent wind direction that the corrections are looked up with.
 - New optional `rotation_axis` in the `WingBuilder`, with the new `WingRotationAxis` class (`point` and `direction`), for the axis that the local wing angle rotates the wing around. The default is the span axis of a straight wing, as before. Requires Stormbird 0.15.0 or newer.
+
+### Bug fixes
+- `WindEnvironment.apparent_wind_direction_from_condition_and_linear_velocity` uses the wind at the given height above the water plane. Before, the height was measured from the origin, so a water plane height that is not zero gave the wind at the wrong height (e.g., in the report of the sails-on-ship simulations, which gives the height above the water plane). The function gives the direction relative to the global axes, and is no longer used for the inflow corrections.
 
 ### Other changes
 - The `force-tuning` extra requires pystormbird 0.15.0 or newer.

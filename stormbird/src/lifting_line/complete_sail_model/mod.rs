@@ -10,8 +10,9 @@ pub mod builder;
 /// Settings for the complete sail model
 pub mod settings;
 
-use stormath::frame::{FramePoint, FrameVector};
-use crate::common_utils::frames::Body;
+use stormath::frame::FrameVector;
+use crate::common_utils::frames::{Body, World};
+use crate::common_utils::motion::{AppliedMotion, MotionInput};
 use crate::lifting_line::simulation::Simulation as LiftingLineSimulation;
 use crate::common_utils::forces_and_moments::IntegratedValues;
 
@@ -94,42 +95,112 @@ impl CompleteSailModel {
         }
     }
 
+    /// Sets the motion of the ship for the next time step, see
+    /// [`Simulation::set_motion`](LiftingLineSimulation::set_motion). The pose is relative to a
+    /// reference frame that moves with the ship velocity, which is given as a scalar ship speed in
+    /// each call to the model (see
+    /// [`reference_frame_velocity_from_ship_speed`](Self::reference_frame_velocity_from_ship_speed)).
+    /// The motion input therefore only contains the rest of the motion, e.g., the heading, the
+    /// heel, and the seakeeping motion.
+    ///
+    /// The steady-state calls only use the pose, see
+    /// [`simulate_steady_state_condition`](Self::simulate_steady_state_condition).
+    ///
+    /// # Errors
+    /// If the motion input contains a reference frame velocity, as the complete sail model sets it
+    /// from the ship speed. Cases that need a general reference frame velocity, e.g., with drift or
+    /// a current, can use the lifting line simulation directly.
+    pub fn set_motion(&mut self, motion: MotionInput) -> Result<(), Error> {
+        if motion.reference_frame_velocity.is_some() {
+            return Err(Error::invalid_input(
+                "The motion input to the complete sail model can not contain a reference frame \
+                 velocity, as it is set from the ship speed in each call to the model"
+            ));
+        }
+
+        self.lifting_line_simulation.set_motion(motion)
+    }
+
+    /// The direction that the ship moves in, in world axes, for the current pose: the horizontal
+    /// part of the `thrust_direction` in the settings (body axes), i.e., the thrust direction
+    /// rotated with the pose and projected onto the plane normal to the `up_direction` of the wind
+    /// environment, with unit length. The ship velocity therefore follows the heading, but not the
+    /// roll and the pitch.
+    ///
+    /// # Panics
+    /// If the thrust direction is vertical in the current pose, as the ship then has no direction
+    /// to move in.
+    pub fn ship_direction(&self) -> FrameVector<World> {
+        let thrust_direction = FrameVector::<Body>::from_raw(self.settings.thrust_direction);
+
+        let world_thrust_direction = self.lifting_line_simulation.line_force_model.pose
+            .apply_vector(thrust_direction).raw().normalize();
+
+        let horizontal_direction = world_thrust_direction.project_on_plane(
+            self.wind_environment.up_direction.normalize()
+        );
+
+        assert!(
+            horizontal_direction.length() > 1e-6,
+            "The thrust direction is vertical in the current pose, so the direction of the ship \
+             velocity is not defined"
+        );
+
+        FrameVector::from_raw(horizontal_direction.normalize())
+    }
+
+    /// The reference frame velocity that corresponds to a ship speed: the speed along the
+    /// [direction of the ship](Self::ship_direction), in world axes. This is the velocity of the
+    /// frame that the pose of the ship is given relative to.
+    pub fn reference_frame_velocity_from_ship_speed(&self, ship_speed: Float) -> FrameVector<World> {
+        if ship_speed == 0.0 {
+            return FrameVector::zero();
+        }
+
+        ship_speed * self.ship_direction()
+    }
+
     /// Runs multiple `simulate_steady_state_condition` calls with different loadings, and chooses
-    /// the best one based on the maximum delivered power.
+    /// the best one based on the maximum effective power, i.e., the delivered power (the thrust
+    /// along the `thrust_direction` times the ship speed) minus the input power.
     ///
     /// Without a controller, the loading has no effect, so only a single simulation is run.
     pub fn simulate_optimal_steady_state_condition(
         &mut self,
         wind_condition: &WindCondition,
-        ship_velocity: Float,
+        ship_speed: Float,
         max_loading: Float
     ) -> SimulationResult {
-        let ship_velocity_vector = self.ship_velocity_vector(ship_velocity);
+        let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
         self.optimal_steady_state_condition(
             wind_condition,
-            ship_velocity_vector,
-            ship_velocity,
+            reference_frame_velocity,
+            ship_speed,
             max_loading
         )
     }
 
     /// Same as [`simulate_optimal_steady_state_condition`](Self::simulate_optimal_steady_state_condition),
-    /// but with the velocity of the ship given as a vector. The delivered power is the thrust times
-    /// the component of the ship velocity along the `thrust_direction` in the settings.
-    pub fn simulate_optimal_steady_state_condition_with_ship_velocity_vector(
+    /// but with a general velocity of the ship, given as the reference frame velocity in world
+    /// axes. The ship speed in the delivered power is the component of the velocity along the
+    /// `thrust_direction`, in body axes.
+    pub fn simulate_optimal_steady_state_condition_with_reference_frame_velocity(
         &mut self,
         wind_condition: &WindCondition,
-        ship_velocity_vector: SpatialVector,
+        reference_frame_velocity: FrameVector<World>,
         max_loading: Float
     ) -> SimulationResult {
-        let ship_speed_along_thrust = ship_velocity_vector.dot(
+        let body_velocity = self.lifting_line_simulation.line_force_model.pose.inverse()
+            .apply_vector(reference_frame_velocity);
+
+        let ship_speed_along_thrust = body_velocity.raw().dot(
             self.settings.thrust_direction.normalize()
         );
 
         self.optimal_steady_state_condition(
             wind_condition,
-            ship_velocity_vector,
+            reference_frame_velocity,
             ship_speed_along_thrust,
             max_loading
         )
@@ -140,7 +211,7 @@ impl CompleteSailModel {
     fn optimal_steady_state_condition(
         &mut self,
         wind_condition: &WindCondition,
-        ship_velocity_vector: SpatialVector,
+        reference_frame_velocity: FrameVector<World>,
         ship_speed: Float,
         max_loading: Float
     ) -> SimulationResult {
@@ -163,9 +234,9 @@ impl CompleteSailModel {
         let mut best_index = 0;
 
         for i in 0..nr_loadings_to_test {
-            let result = self.simulate_steady_state_condition_with_ship_velocity_vector(
+            let result = self.simulate_steady_state_condition_with_reference_frame_velocity(
                 wind_condition,
-                ship_velocity_vector,
+                reference_frame_velocity,
                 loadings_to_test[i]
             );
 
@@ -214,6 +285,8 @@ impl CompleteSailModel {
     /// a single simulation is run with the current local wing angles and internal states.
     ///
     /// The simulation is a true steady state, which is independent of earlier calls:
+    /// - The ship is at the current pose (see [`set_motion`](Self::set_motion)), and moves with
+    ///   the ship speed, without any other motion.
     /// - The controller is applied with [`Controller::steady_state_output`], which gives the set
     ///   points directly. Settings that are only meaningful in the time domain, i.e., input
     ///   filters, rate limits, the number of time steps between updates and the start time, are not
@@ -224,59 +297,64 @@ impl CompleteSailModel {
     ///
     /// # Arguments
     /// - `wind_condition`: structure containing variables defining the wind condition.
-    /// - `ship_velocity`: The velocity of the ship in m/s
+    /// - `ship_speed`: The speed of the ship in m/s, along the
+    ///   [direction of the ship](Self::ship_direction)
     /// - `controller_loading`: the loading of the controller, meaning how close to the max angle of
     ///   attack/max spin ratio/max flap angle/max suction rate the sail should be operated at. 1.0
     ///   means max values, while 0.0 means sails in neutral position
     pub fn simulate_steady_state_condition(
         &mut self,
         wind_condition: &WindCondition,
-        ship_velocity: Float,
+        ship_speed: Float,
         controller_loading: Float
     ) -> SimulationResult {
-        let ship_velocity_vector = self.ship_velocity_vector(ship_velocity);
+        let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
-        self.simulate_steady_state_condition_with_ship_velocity_vector(
+        self.simulate_steady_state_condition_with_reference_frame_velocity(
             wind_condition,
-            ship_velocity_vector,
+            reference_frame_velocity,
             controller_loading
         )
     }
 
     /// Same as [`simulate_steady_state_condition`](Self::simulate_steady_state_condition), but with
-    /// the velocity of the ship given as a vector, see
-    /// [`freestream_velocity_with_ship_velocity_vector`](Self::freestream_velocity_with_ship_velocity_vector).
-    pub fn simulate_steady_state_condition_with_ship_velocity_vector(
+    /// a general velocity of the ship, given as the reference frame velocity in world axes, e.g.,
+    /// from an external motion simulation.
+    pub fn simulate_steady_state_condition_with_reference_frame_velocity(
         &mut self,
         wind_condition: &WindCondition,
-        ship_velocity_vector: SpatialVector,
+        reference_frame_velocity: FrameVector<World>,
         controller_loading: Float
     ) -> SimulationResult {
         let loading_used = controller_loading.clamp(0.0, 1.0);
 
-        let freestream_velocity = self.freestream_velocity_internal(
-            wind_condition,
-            ship_velocity_vector,
-            None,
-            Self::STEADY_STATE_TIME_STEP,
-        );
+        let freestream_velocity = self.freestream_velocity_internal(wind_condition, None);
 
         // Apply initial controller settings based on the wind conditions alone, which neglects the
         // lift-induced velocities.
         if let Some(controller) = &self.controller {
-            let nr_ctrl_points = self.lifting_line_simulation.line_force_model.nr_span_lines();
+            let line_force_model = &self.lifting_line_simulation.line_force_model;
+
+            let motion = AppliedMotion::at_rest(
+                line_force_model.pose,
+                line_force_model.rotation_type,
+                reference_frame_velocity,
+            );
+
+            let felt_velocity = Self::felt_ctrl_points_velocity(
+                line_force_model, &freestream_velocity, &motion
+            );
 
             let controller_inputs = ControllerInput::new_from_velocity(
                 loading_used,
-                &self.lifting_line_simulation.line_force_model,
-                &freestream_velocity[0..nr_ctrl_points],
+                line_force_model,
+                &felt_velocity,
                 &controller.spanwise_measurement,
-                &self.wind_environment,
             );
 
             let output = controller.steady_state_output(
                 &controller_inputs,
-                &self.lifting_line_simulation.line_force_model
+                line_force_model
             );
 
             self.lifting_line_simulation.line_force_model.set_controller_output(&output);
@@ -293,6 +371,12 @@ impl CompleteSailModel {
             // The iterations are not a time history, so the dynamic stall models, if any, should
             // give static values
             self.lifting_line_simulation.line_force_model.reset_dynamic_stall();
+
+            // NOTE: the steady-state iterations still use the time history of the simulation,
+            // until they bypass it (bug 9, step 8 of plans/motion_rework.md)
+            self.lifting_line_simulation
+                .set_reference_frame_velocity_of_next_step(reference_frame_velocity)
+                .expect("The reference frame velocity is not valid for the symmetry plane");
 
             let result = self.lifting_line_simulation.do_step(
                 iteration as Float,
@@ -330,6 +414,23 @@ impl CompleteSailModel {
         }
     }
 
+    /// The felt freestream velocity at the control points, in body axes, from the air velocity at
+    /// the freestream points (world axes) and the motion
+    fn felt_ctrl_points_velocity(
+        line_force_model: &LineForceModel,
+        freestream_velocity: &[SpatialVector],
+        motion: &AppliedMotion,
+    ) -> Vec<SpatialVector> {
+        let nr_ctrl_points = line_force_model.nr_span_lines();
+
+        let felt_velocity = line_force_model.felt_ctrl_points_freestream_velocity(
+            FrameVector::slice_from_raw(&freestream_velocity[0..nr_ctrl_points]),
+            &motion.body_velocity,
+        );
+
+        FrameVector::slice_as_raw(&felt_velocity).to_vec()
+    }
+
     /// Returns the representative value of the internal state of each wing
     fn representative_internal_states(line_force_model: &LineForceModel) -> Vec<Float> {
         line_force_model.internal_state.iter()
@@ -365,12 +466,12 @@ impl CompleteSailModel {
     pub fn simulate_steady_state_condition_simple_output(
         &mut self,
         wind_condition: &WindCondition,
-        ship_velocity: Float,
+        ship_speed: Float,
         controller_loading: Float
     ) -> Vec<SingleSailResult> {
         let full_results = self.simulate_steady_state_condition(
             wind_condition, 
-            ship_velocity, 
+            ship_speed, 
             controller_loading
         );
         
@@ -382,26 +483,26 @@ impl CompleteSailModel {
     pub fn simulate_optimal_steady_state_condition_simple_output(
         &mut self,
         wind_condition: &WindCondition,
-        ship_velocity: Float,
+        ship_speed: Float,
         max_loading: Float
     ) -> Vec<SingleSailResult> {
         let full_results = self.simulate_optimal_steady_state_condition(
             wind_condition, 
-            ship_velocity,
+            ship_speed,
             max_loading
         );
         
         full_results.as_simplified()
     }
     
-    /// Simulate a condition for the sail, specified by a wind condition, ship velocity, 
-    /// and controller loading
+    /// Simulate a condition for the sail, specified by a wind condition and a ship speed, from
+    /// time zero to the end time
     pub fn do_multiple_steps(
         &mut self,
         end_time: Float,
         time_step: Float,
         wind_condition: &WindCondition,
-        ship_velocity: Float,
+        ship_speed: Float,
     ) -> Vec<SimulationResult> {
         let mut results = Vec::new();
 
@@ -415,7 +516,7 @@ impl CompleteSailModel {
                     current_time,
                     time_step,
                     wind_condition,
-                    ship_velocity,
+                    ship_speed,
                 )
             );
             
@@ -425,39 +526,25 @@ impl CompleteSailModel {
         results
     }
 
-    /// Returns the forces on the sails for a single time step
+    /// Runs a single time step of the lifting line simulation, with the motion set with
+    /// [`set_motion`](Self::set_motion), if any, and the reference frame velocity from the ship
+    /// speed (see
+    /// [`reference_frame_velocity_from_ship_speed`](Self::reference_frame_velocity_from_ship_speed)),
+    /// with the pose of the time step. The controller is not applied.
     pub fn do_step(
         &mut self,
         current_time: Float,
         time_step: Float,
         wind_condition: &WindCondition,
-        ship_velocity: Float
+        ship_speed: Float
     ) -> SimulationResult {
-        let ship_velocity_vector = self.ship_velocity_vector(ship_velocity);
+        let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
-        self.do_step_with_ship_velocity_vector(
-            current_time,
-            time_step,
-            wind_condition,
-            ship_velocity_vector
-        )
-    }
+        self.lifting_line_simulation
+            .set_reference_frame_velocity_of_next_step(reference_frame_velocity)
+            .expect("The reference frame velocity is not valid for the symmetry plane");
 
-    /// Same as [`do_step`](Self::do_step), but with the velocity of the ship given as a vector, see
-    /// [`freestream_velocity_with_ship_velocity_vector`](Self::freestream_velocity_with_ship_velocity_vector).
-    pub fn do_step_with_ship_velocity_vector(
-        &mut self,
-        current_time: Float,
-        time_step: Float,
-        wind_condition: &WindCondition,
-        ship_velocity_vector: SpatialVector
-    ) -> SimulationResult {
-        let freestream_velocity = self.freestream_velocity_with_ship_velocity_vector(
-            wind_condition,
-            ship_velocity_vector,
-            current_time,
-            time_step,
-        );
+        let freestream_velocity = self.freestream_velocity(wind_condition, current_time);
 
         self.lifting_line_simulation.do_step(
             current_time,
@@ -465,180 +552,106 @@ impl CompleteSailModel {
             &freestream_velocity
         )
     }
-
-    /// Returns the velocity vector of the ship for the given ship velocity. The ship is assumed to
-    /// move in the opposite direction of the `zero_direction_vector` in the wind environment.
-    pub fn ship_velocity_vector(&self, ship_velocity: Float) -> SpatialVector {
-        -ship_velocity * self.wind_environment.zero_direction_vector
-    }
     
     /// Updates the controller, based on the freestream velocity from the given wind condition and
-    /// ship velocity
+    /// ship speed, see [`apply_controller_based_on_freestream`](Self::apply_controller_based_on_freestream)
     pub fn apply_controller_based_on_wind_condition(
         &mut self,
         current_time: Float,
         time_step: Float,
         wind_condition: &WindCondition,
-        ship_velocity: Float,
+        ship_speed: Float,
         controller_loading: Float,
     ) {
-        let freestream_velocity = self.freestream_velocity(
-            wind_condition,
-            ship_velocity,
-            current_time,
-            time_step,
-        );
+        let freestream_velocity = self.freestream_velocity(wind_condition, current_time);
 
         self.apply_controller_based_on_freestream(
             current_time,
             time_step,
             controller_loading,
+            ship_speed,
             &freestream_velocity
         );
     }
     
-    /// Returns the apparent wind velocity at the freestream velocity points, from the given wind
-    /// condition and ship velocity. See
-    /// [`freestream_velocity_with_ship_velocity_vector`](Self::freestream_velocity_with_ship_velocity_vector)
-    /// for the time step.
+    /// Returns the true wind, i.e., the air velocity relative to the ground, in world axes, at the
+    /// freestream velocity points of the lifting line simulation (see
+    /// [`get_freestream_velocity_points`](LiftingLineSimulation::get_freestream_velocity_points)),
+    /// from the given wind condition. This is the freestream input to the simulation. The ship
+    /// speed, the motion and the inflow corrections are applied in the simulation.
     pub fn freestream_velocity(
         &self,
         wind_condition: &WindCondition,
-        ship_velocity: Float,
         time: Float,
-        time_step: Float,
     ) -> Vec<SpatialVector> {
-        self.freestream_velocity_with_ship_velocity_vector(
-            wind_condition,
-            self.ship_velocity_vector(ship_velocity),
-            time,
-            time_step,
-        )
+        self.freestream_velocity_internal(wind_condition, Some(time))
     }
 
-    /// Returns the apparent wind velocity at the freestream velocity points, from the given wind
-    /// condition and the velocity vector of the ship. The apparent wind is the true wind minus the
-    /// velocity of the ship. This is the general version of
-    /// [`freestream_velocity`](Self::freestream_velocity), which can be used when the ship does not
-    /// move in the opposite direction of the `zero_direction_vector` in the wind environment, for
-    /// instance when the ship velocity comes from an external motion simulation.
-    ///
-    /// The apparent wind direction that is used to look up the inflow corrections, if any, includes
-    /// both the ship velocity and the linear velocity of the rigid body motion of the sails. The
-    /// latter is not part of the returned freestream velocity, as it is included as motion of the
-    /// sails in the lifting line simulation, but it is part of the apparent wind that the sails
-    /// experience. This matters when the velocity of the ship is given as motion of the sails, e.g.,
-    /// through a translation that varies in time, rather than as a ship velocity.
-    ///
-    /// The linear velocity of the sails is the velocity that the motion set on the lifting line
-    /// simulation will give in the next time step, see
-    /// [`Simulation::motion_preview`](crate::lifting_line::simulation::Simulation::motion_preview).
-    /// The `time_step` is the time step of the next step, which is needed for motion with finite
-    /// difference velocities.
-    pub fn freestream_velocity_with_ship_velocity_vector(
-        &self,
-        wind_condition: &WindCondition,
-        ship_velocity_vector: SpatialVector,
-        time: Float,
-        time_step: Float,
-    ) -> Vec<SpatialVector> {
-        self.freestream_velocity_internal(wind_condition, ship_velocity_vector, Some(time), time_step)
-    }
-
-    /// Returns the freestream velocity, see
-    /// [`freestream_velocity_with_ship_velocity_vector`](Self::freestream_velocity_with_ship_velocity_vector).
+    /// Returns the freestream velocity, see [`freestream_velocity`](Self::freestream_velocity).
     /// If the time is `None`, only the steady part of the wind condition is used, i.e., without
     /// gusts.
     fn freestream_velocity_internal(
         &self,
         wind_condition: &WindCondition,
-        ship_velocity_vector: SpatialVector,
         time: Option<Float>,
-        time_step: Float,
     ) -> Vec<SpatialVector> {
-        let freestream_velocity_points = self.lifting_line_simulation
-            .get_freestream_velocity_points();
-
-        let linear_velocity = -ship_velocity_vector;
-
-        let nr_points = freestream_velocity_points.len();
-
-        let mut freestream_velocity = Vec::with_capacity(nr_points);
-
-        for &point in freestream_velocity_points.iter().take(nr_points) {
-            let velocity = match time {
-                Some(time) => self.wind_environment.unsteady_apparent_wind_velocity_vector_at_location(
+        self.lifting_line_simulation.get_freestream_velocity_points().iter()
+            .map(|&point| match time {
+                Some(time) => self.wind_environment.unsteady_true_wind_velocity_vector_at_location(
                     wind_condition,
                     point,
-                    linear_velocity,
                     time
                 ),
-                None => self.wind_environment.steady_apparent_wind_velocity_vector_at_location(
+                None => self.wind_environment.steady_true_wind_velocity_vector_at_location(
                     wind_condition,
                     point,
-                    linear_velocity
                 ),
-            };
-
-            freestream_velocity.push(velocity);
-        }
-
-        // The apparent wind experienced by the sails also includes the linear motion of the sails
-        let sail_motion_velocity = self.lifting_line_simulation.motion_preview(time_step)
-            .linear_velocity_world().raw();
-
-        let linear_velocity_for_direction = linear_velocity - sail_motion_velocity;
-
-        // NOTE: potential issue. The reference height is meant as 10 meters above the water plane.
-        // However, `apparent_wind_direction_from_condition_and_linear_velocity` treats the height
-        // as a coordinate along the up direction, and subtracts the `water_plane_height` in the wind
-        // environment. The two are only the same when the water plane height is zero. For a
-        // non-zero water plane height, the true wind is evaluated at the wrong height, or at zero
-        // height, where the velocity is zero, if the water plane height is larger than 10 meters.
-        // The apparent wind direction is then only based on the ship velocity. The direction is
-        // only used to look up the inflow corrections, if any.
-        let reference_height = 10.0;
-        
-        let apparent_wind_direction = self.wind_environment
-            .apparent_wind_direction_from_condition_and_linear_velocity(
-                wind_condition,
-                linear_velocity_for_direction,
-                reference_height
-            );
-        
-        self.wind_environment.apply_inflow_corrections(
-            apparent_wind_direction,
-            &mut freestream_velocity,
-            FramePoint::slice_as_raw(&self.lifting_line_simulation.line_force_model.world_geometry.ctrl_points),
-            &self.lifting_line_simulation.line_force_model.wing_indices
-        );
-
-        freestream_velocity
+            })
+            .collect()
     }
 
-    /// Updates the controller, based on the given freestream velocity. Does nothing if there is no
-    /// controller.
+    /// Updates the controller, based on the given freestream velocity (the true wind at the
+    /// freestream points, see [`freestream_velocity`](Self::freestream_velocity)) and ship speed.
+    /// Does nothing if there is no controller.
+    ///
+    /// The controller input is the felt freestream velocity at the control points, without the
+    /// induced velocities, with the inflow corrections, if any, and with the motion of the ship
+    /// that the next time step will use (see
+    /// [`Simulation::motion_preview`](LiftingLineSimulation::motion_preview)).
     pub fn apply_controller_based_on_freestream(
         &mut self,
         current_time: Float,
         time_step: Float,
         loading: Float,
+        ship_speed: Float,
         freestream_velocity: &[SpatialVector]
     ) {
         if !self.has_controller() {
             return;
         }
 
-        let nr_ctrl_points = self.lifting_line_simulation.line_force_model.nr_span_lines();
+        let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
-        let ctrl_points_velocity = &freestream_velocity[0..nr_ctrl_points];
+        let line_force_model = &self.lifting_line_simulation.line_force_model;
+
+        // NOTE: the motion relative to the reference frame is not included, until the controller
+        // uses the motion of the next time step (bug 7, step 8 of plans/motion_rework.md)
+        let _ = time_step;
+        let motion = AppliedMotion::at_rest(
+            line_force_model.pose,
+            line_force_model.rotation_type,
+            reference_frame_velocity,
+        );
+
+        let felt_velocity = Self::felt_ctrl_points_velocity(
+            line_force_model, freestream_velocity, &motion
+        );
 
         let controller_inputs = ControllerInput::new_from_velocity(
             loading,
-            &self.lifting_line_simulation.line_force_model,
-            ctrl_points_velocity,
+            line_force_model,
+            &felt_velocity,
             self.spanwise_measurement(),
-            &self.wind_environment,
         );
 
         self.update_controller(current_time, time_step, &controller_inputs);
@@ -662,7 +675,6 @@ impl CompleteSailModel {
             &self.lifting_line_simulation.line_force_model,
             simulation_result,
             self.spanwise_measurement(),
-            &self.wind_environment,
             use_input_velocity_for_apparent_wind_direction
         )
     }

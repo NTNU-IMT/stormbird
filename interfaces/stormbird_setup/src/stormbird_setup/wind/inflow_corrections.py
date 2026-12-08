@@ -4,6 +4,8 @@ Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 """
 
+from pydantic import Field
+
 from ..base_model import StormbirdSetupBaseModel
 from ..spatial_vector import SpatialVector
 from ..range import Range
@@ -27,7 +29,9 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
         stormbird_result: dict[str, Any],
         wind_environment: "WindEnvironment",
         wind_condition: "WindCondition",
-        ship_velocity: float = 0.0
+        ship_velocity: float = 0.0,
+        thrust_direction: SpatialVector | None = None,
+        rotation_axis: SpatialVector | None = None
     ) -> "InflowCorrectionsSingleDirection":
         '''
         Computes inflow corrections from velocity measurements at the control points, by comparing
@@ -37,27 +41,47 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
 
         The undisturbed apparent wind is computed from the wind environment, the wind condition and
         the ship velocity, so it should match the inflow conditions in the CFD simulation, including
-        any variation with height. The ship velocity is along the zero direction vector, as in the
-        complete sail model, see `WindEnvironment.linear_velocity_from_ship_velocity`.
+        any variation with height. The ship sails along the horizontal part of the thrust
+        direction, as in the complete sail model, see
+        `WindEnvironment.linear_velocity_from_ship_velocity`.
 
-        Only the part of the measured velocity that is normal to the up direction is used. The
-        magnitude correction is the ratio between the magnitude of this part and the magnitude of
-        the undisturbed apparent wind, and the angle correction is the angle from the undisturbed
-        apparent wind to the measured velocity, around the up direction. This is the same way as the
-        corrections are applied in Stormbird. The wings do not need to be aligned with the flow.
+        The corrections are in the body frame, as in Stormbird. The result must therefore be from a
+        simulation where the body is not rotated (the identity rotation), so that the body axes are
+        the same as the global axes. A translation of the body is allowed.
 
-        The corrections are given at the height of each control point. The apparent wind direction
-        that the corrections belong to can be computed with
-        `WindEnvironment.apparent_wind_direction_from_condition_and_linear_velocity`.
+        Only the part of the measured velocity that is normal to the up direction of the corrections
+        is used. The magnitude correction is the ratio between the magnitude of this part and the
+        magnitude of the undisturbed apparent wind, and the angle correction is the angle from the
+        undisturbed apparent wind to the measured velocity, around the up direction. This is the
+        same way as the corrections are applied in Stormbird. The wings do not need to be aligned
+        with the flow.
+
+        The corrections are given at the height of each control point, measured along the up
+        direction of the corrections from the body origin. The apparent wind direction that the
+        corrections belong to can be computed with `InflowCorrections.apparent_wind_direction`, from
+        the undisturbed apparent wind at the `apparent_wind_reference_height`.
 
         Args:
             stormbird_result: a simulation result from Stormbird, as a dictionary, e.g., read from
                 one of the full result files from an actuator line simulation. The control points and
-                the sampled velocity in the result are always in the global coordinate system.
+                the sampled velocity in the result are in body axes.
             wind_environment: the wind environment
             wind_condition: the wind condition in the simulation
             ship_velocity: the ship velocity in the simulation
+            thrust_direction: the thrust direction of the ship, in body axes. The default is
+                `(-1, 0, 0)`, the same as in the complete sail model settings.
+            rotation_axis: the rotation axis of the inflow corrections that the result is used
+                for, in body axes, see `InflowCorrections.rotation_axis`. The up direction of the
+                corrections is the opposite direction. The default is `(0, 0, -1)`.
         '''
+        if thrust_direction is None:
+            thrust_direction = SpatialVector(x=-1.0)
+
+        if rotation_axis is None:
+            rotation_axis = SpatialVector(z=-1.0)
+
+        translation = _check_identity_rotation(stormbird_result)
+
         ctrl_points = [
             SpatialVector.from_dict(point) for point in stormbird_result["ctrl_points"]
         ]
@@ -72,9 +96,12 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
             for indices in stormbird_result["wing_indices"]
         ]
 
-        up_direction = wind_environment.up_direction.normalize()
+        up_direction = rotation_axis.normalize() * -1.0
 
-        linear_velocity = wind_environment.linear_velocity_from_ship_velocity(ship_velocity)
+        linear_velocity = wind_environment.linear_velocity_from_ship_velocity(
+            ship_velocity,
+            thrust_direction = thrust_direction
+        )
 
         height_values = []
         magnitude_corrections = []
@@ -86,7 +113,7 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
 
             undisturbed_velocity = wind_environment.steady_apparent_wind_velocity_vector_at_location(
                 wind_condition,
-                ctrl_point,
+                ctrl_point + translation,
                 linear_velocity
             )
 
@@ -115,6 +142,71 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
             wing_indices = wing_indices
         )
 
+
+def _check_identity_rotation(stormbird_result: dict[str, Any]) -> SpatialVector:
+    '''
+    Checks that the body in a simulation result is not rotated, and returns the translation of the
+    body. A result without a motion is assumed to be at the identity pose.
+    '''
+    motion = stormbird_result.get("motion")
+
+    if motion is None:
+        return SpatialVector()
+
+    pose = motion["pose"]
+    rotation = pose["rotation"]
+
+    # The identity rotation, with either sign of the quaternion
+    if abs(abs(rotation["w"]) - 1.0) > 1e-9:
+        raise ValueError(
+            "The inflow corrections can only be computed from a result where the body is not "
+            f"rotated, but the rotation of the body is {rotation}"
+        )
+
+    return SpatialVector.from_dict(pose["translation"])
+
+
 class InflowCorrections(StormbirdSetupBaseModel):
+    '''
+    Inflow corrections, for a set of apparent wind directions, in the body frame, i.e., relative
+    to the ship. See the inflow corrections in Stormbird for the details.
+    '''
     apparent_wind_directions: list[float]
     corrections: list[InflowCorrectionsSingleDirection]
+    reference_direction: SpatialVector = Field(
+        default_factory=lambda: SpatialVector(x=1.0)
+    )
+    """
+    The direction, in body axes, where the apparent wind direction is zero. The default is
+    `(1, 0, 0)`, so that a head wind on a ship that sails in the negative x-direction has an
+    apparent wind direction of zero.
+    """
+    rotation_axis: SpatialVector = Field(
+        default_factory=lambda: SpatialVector(z=-1.0)
+    )
+    """
+    The axis, in body axes, that the apparent wind direction is measured around. The opposite
+    direction is the up direction of the corrections, which is used for the heights and the angle
+    corrections. The default is `(0, 0, -1)`, so that the direction is measured clockwise seen from
+    above, and the up direction is `(0, 0, 1)`.
+    """
+    apparent_wind_reference_height: float = 10.0
+    """
+    The height, along the up direction of the corrections, where the apparent wind direction is
+    measured. In Stormbird, the apparent wind direction is interpolated for each sail from the
+    felt velocity at its control points.
+    """
+
+    def up_direction(self) -> SpatialVector:
+        '''
+        The up direction of the corrections, in body axes, i.e., the opposite of the rotation axis
+        '''
+        return self.rotation_axis.normalize() * -1.0
+
+    def apparent_wind_direction(self, velocity: SpatialVector) -> float:
+        '''
+        The apparent wind direction of a felt velocity in body axes, i.e., the air velocity minus
+        the velocity of the ship, measured from the reference direction around the rotation axis.
+        This is the direction that the corrections are looked up with.
+        '''
+        return self.reference_direction.signed_angle_between(velocity, self.rotation_axis)

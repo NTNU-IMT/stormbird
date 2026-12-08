@@ -55,6 +55,15 @@ class Simulation:
         """
         ...
 
+    def set_inflow_corrections(self, setup_string: str | None = None) -> None:
+        """
+        Sets the inflow corrections of the simulation, from a JSON string with the same format as
+        the inflow corrections in a wind environment. None removes the corrections. The
+        corrections are applied to the felt freestream velocity at the control points, in body
+        axes, in every following time step.
+        """
+        ...
+
     def reset_previous_circulation_strength(self) -> None: ...
     def set_local_wing_angles(self, local_wing_angles: list[float]) -> None: ...
     def internal_state(self) -> list[float]: ...
@@ -154,17 +163,13 @@ class CompleteSailModel:
         self,
         *,
         wind_condition: WindCondition,
-        ship_velocity: float,
-        time: float,
-        time_step: float
+        time: float
     ) -> list[list[float]]:
         """
-        The freestream velocity at all the points where it is needed by the simulation. That is,
-        the apparent wind, including the effect of the ship velocity and inflow corrections.
-
-        `time_step` is the time step of the next `do_step`. It is only used when the motion of the
-        sails is set with finite difference velocities, to compute the velocity of the sails, which
-        is part of the apparent wind direction used for the inflow corrections.
+        The freestream velocity at all the points where it is needed by the simulation, in the
+        global coordinate system. This is the true wind only. The velocity of the ship and the
+        motion of the sails are added by the simulation itself, as is the effect of the inflow
+        corrections.
         """
         ...
 
@@ -174,8 +179,15 @@ class CompleteSailModel:
         time: float,
         time_step: float,
         loading: float,
+        ship_velocity: float,
         freestream_velocity: list[list[float]]
-    ) -> None: ...
+    ) -> None:
+        """
+        Applies the controller based on a freestream velocity, e.g., from `freestream_velocity`.
+        The `ship_velocity` is the speed of the ship, which gives the velocity of the reference
+        frame used for the apparent wind.
+        """
+        ...
 
     def apply_controller_based_on_simulation_result(
         self,
@@ -208,57 +220,57 @@ class CompleteSailModel:
         """True if the model has a controller."""
         ...
 
-    def ship_velocity_vector(self, ship_velocity: float) -> list[float]:
+    def set_motion(
+        self,
+        translation: list[float],
+        rotation: list[float],
+        *,
+        body_velocity: Literal["static", "finite_difference", "given"] = "static",
+        velocity_linear: list[float] | None = None,
+        velocity_angular: list[float] | None = None,
+        velocity_in_body_frame: bool = True
+    ) -> None:
         """
-        The velocity vector of the ship for the given ship velocity. The ship is assumed to move in
-        the opposite direction of the `zero_direction_vector` in the wind environment.
+        Sets the motion of the sails for the next time step, with the same arguments as
+        `Simulation.set_motion`. The velocity of the ship is not part of the motion, as it is given
+        by the ship velocity in each call to the model. Given linear velocities are therefore the
+        velocities relative to the moving ship.
         """
         ...
 
-    def simulate_steady_state_condition_with_ship_velocity_vector(
+    def reference_frame_velocity_from_ship_speed(self, ship_velocity: float) -> list[float]:
+        """
+        The velocity of the reference frame, in the global coordinate system, for the given ship
+        velocity. The ship moves along the thrust direction in the settings, rotated with the
+        current pose and projected onto the horizontal plane.
+        """
+        ...
+
+    def simulate_steady_state_condition_with_reference_frame_velocity(
         self,
         *,
         wind_condition: WindCondition,
-        ship_velocity_vector: list[float],
+        reference_frame_velocity: list[float],
         controller_loading: float
     ) -> SimulationResult:
-        """Same as `simulate_steady_state_condition`, but with the ship velocity as a vector."""
+        """
+        Same as `simulate_steady_state_condition`, but with the velocity of the reference frame
+        given as a vector in the global coordinate system.
+        """
         ...
 
-    def simulate_optimal_steady_state_condition_with_ship_velocity_vector(
+    def simulate_optimal_steady_state_condition_with_reference_frame_velocity(
         self,
         *,
         wind_condition: WindCondition,
-        ship_velocity_vector: list[float],
+        reference_frame_velocity: list[float],
         max_loading: float
     ) -> SimulationResult:
         """
-        Same as `simulate_optimal_steady_state_condition`, but with the ship velocity as a vector.
-        The delivered power is the thrust times the component of the ship velocity along the thrust
-        direction in the settings.
+        Same as `simulate_optimal_steady_state_condition`, but with the velocity of the reference
+        frame given as a vector in the global coordinate system. The delivered power is the thrust
+        times the component of the velocity along the thrust direction.
         """
-        ...
-
-    def freestream_velocity_with_ship_velocity_vector(
-        self,
-        *,
-        wind_condition: WindCondition,
-        ship_velocity_vector: list[float],
-        time: float,
-        time_step: float
-    ) -> list[list[float]]:
-        """Same as `freestream_velocity`, but with the ship velocity as a vector."""
-        ...
-
-    def do_step_with_ship_velocity_vector(
-        self,
-        *,
-        time: float,
-        time_step: float,
-        wind_condition: WindCondition,
-        ship_velocity_vector: list[float]
-    ) -> SimulationResult:
-        """Same as `do_step`, but with the ship velocity as a vector."""
         ...
 
     def internal_state(self) -> list[float]: ...

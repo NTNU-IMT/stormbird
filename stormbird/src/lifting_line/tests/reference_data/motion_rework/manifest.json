@@ -21,6 +21,16 @@
       "file": "bug4_added_mass_chord_not_orthogonal_to_span.json",
       "bug": 4,
       "step": 5
+    },
+    {
+      "file": "bug6_corrections_with_ship_velocity_as_translation.json",
+      "bug": 6,
+      "step": 8
+    },
+    {
+      "file": "bug11_corrections_with_heading_and_roll.json",
+      "bug": 11,
+      "step": 8
     }
   ]
 }

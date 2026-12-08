@@ -2,12 +2,16 @@
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
+use std::panic::AssertUnwindSafe;
+
 use crate::error::{
     catch_panic,
     set_last_error,
     STORMBIRD_ERROR_INVALID_INPUT,
     STORMBIRD_ERROR_NULL_POINTER,
+    STORMBIRD_ERROR_UNEXPECTED,
 };
+use crate::lifting_line::simulation::body_velocity_from_c;
 use crate::wind::{
     WindCondition,
     wind_condition_ref,
@@ -24,6 +28,8 @@ use stormbird::{
 };
 
 use stormath::spatial_vector::SpatialVector;
+use stormath::frame::FrameVector;
+use stormbird::common_utils::motion::{MotionInput, PoseInput};
 
 use crate::ffi_utils::{read_vector, write_floats, write_vectors};
 use crate::span_varying_internal_state;
@@ -457,15 +463,12 @@ pub extern "C" fn complete_sail_model_apply_controller_based_on_wind_condition(
     0
 }
 
-/// The freestream velocity at all the points where it is needed by the simulation. That is, the
-/// apparent wind, including the effect of the ship velocity and inflow corrections.
+/// The freestream velocity at all the points where it is needed by the simulation, i.e., the true
+/// wind (the air velocity relative to the ground) in world axes. The ship velocity, the motion
+/// and the inflow corrections are applied inside the simulation.
 ///
 /// The velocities are written to `velocity_out` as 3 doubles per point. The number of points is
 /// given by `complete_sail_model_get_number_of_freestream_velocity_points`.
-///
-/// `time_step` is the time step of the next call to `complete_sail_model_do_step`. It is only used
-/// when the motion of the sails is set with finite difference velocities, to compute the velocity
-/// of the sails, which is part of the apparent wind direction used for the inflow corrections.
 ///
 /// Returns the number of points written to `velocity_out`, or a negative error code:
 /// -20 if a pointer is null, -3 if `nr_points` is zero.
@@ -476,9 +479,7 @@ pub extern "C" fn complete_sail_model_apply_controller_based_on_wind_condition(
 pub extern "C" fn complete_sail_model_freestream_velocity(
     sail_model: *mut CompleteSailModel,
     wind_condition: *const WindCondition,
-    ship_velocity: f64,
     time: f64,
-    time_step: f64,
     velocity_out: *mut f64,
     nr_points: usize,
 ) -> i32 {
@@ -500,12 +501,7 @@ pub extern "C" fn complete_sail_model_freestream_velocity(
 
     let wind_condition_rust = unsafe { wind_condition_ref(wind_condition) };
 
-    let freestream_velocity = rust_model.freestream_velocity(
-        wind_condition_rust,
-        ship_velocity,
-        time,
-        time_step
-    );
+    let freestream_velocity = rust_model.freestream_velocity(wind_condition_rust, time);
 
     let actual_count = freestream_velocity.len().min(nr_points);
 
@@ -520,8 +516,10 @@ pub extern "C" fn complete_sail_model_freestream_velocity(
     actual_count as i32
 }
 
-/// Updates the control parameters of the sails based on a freestream velocity field, given as 3
-/// doubles per point.
+/// Updates the control parameters of the sails based on a freestream velocity field (the true wind,
+/// see `complete_sail_model_freestream_velocity`), given as 3 doubles per point, and the ship
+/// speed. The controller uses the felt velocity at the control points, with the inflow corrections
+/// and the motion of the next time step, but without the induced velocities.
 ///
 /// `nr_points` must be at least the number of span lines in the model, which is given by
 /// `complete_sail_model_get_number_of_span_lines`.
@@ -537,6 +535,7 @@ pub extern "C" fn complete_sail_model_apply_controller_based_on_freestream(
     current_time: f64,
     time_step: f64,
     loading: f64,
+    ship_velocity: f64,
     freestream_velocity: *const f64,
     nr_points: usize,
 ) -> i32 {
@@ -574,12 +573,17 @@ pub extern "C" fn complete_sail_model_apply_controller_based_on_freestream(
         |v| SpatialVector::from([v[0], v[1], v[2]])
     ).collect();
 
-    rust_model.apply_controller_based_on_freestream(
+    let result = catch_panic(AssertUnwindSafe(|| rust_model.apply_controller_based_on_freestream(
         current_time,
         time_step,
         loading,
+        ship_velocity,
         &freestream_velocity_rust
-    );
+    )));
+
+    if result.is_none() {
+        return -STORMBIRD_ERROR_UNEXPECTED;
+    }
 
     0
 }
@@ -835,22 +839,90 @@ pub extern "C" fn complete_sail_model_has_controller(sail_model: *const Complete
     rust_model.has_controller() as i32
 }
 
-/// The velocity vector of the ship for the given ship velocity, written as 3 doubles to
-/// `vector_out`. The ship is assumed to move in the opposite direction of the
-/// `zero_direction_vector` in the wind environment.
+/// Sets the motion of the ship for the next time step, see `lifting_line_simulation_set_motion`
+/// for the arguments. The pose is relative to a reference frame that moves with the ship speed,
+/// which is given in each call to the model, so the motion only contains the rest of the motion,
+/// e.g., the heading, the heel and the seakeeping motion, and no reference frame velocity.
 ///
-/// Returns 0 on success, or -20 if a pointer is null.
+/// Returns 0 on success, or a negative error code: -20 if a required pointer is null, -3 if the
+/// velocity type is unknown, or if a velocity pointer is given when it is not used.
+///
+/// # Safety
+/// - `translation` and `rotation` must point to arrays with at least 3 doubles.
+/// - `velocity_linear` and `velocity_angular` must be null or point to arrays with at least 3
+///   doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn complete_sail_model_set_motion(
+    sail_model: *mut CompleteSailModel,
+    translation: *const f64,
+    rotation: *const f64,
+    body_velocity_type: i32,
+    velocity_linear: *const f64,
+    velocity_angular: *const f64,
+    velocity_in_body_frame: bool,
+) -> i32 {
+    let function_name = "complete_sail_model_set_motion";
+
+    if sail_model.is_null() || translation.is_null() || rotation.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!("{}: one of the input pointers is null", function_name));
+
+        return -STORMBIRD_ERROR_NULL_POINTER;
+    }
+
+    let body_velocity = match body_velocity_from_c(
+        function_name,
+        body_velocity_type,
+        velocity_linear,
+        velocity_angular,
+        velocity_in_body_frame,
+    ) {
+        Ok(body_velocity) => body_velocity,
+        Err(code) => return code,
+    };
+
+    let rust_model = unsafe { &mut *(sail_model as *mut CompleteSailModelImpl) };
+
+    let pose = PoseInput::from_euler_angles(
+        read_vector(translation),
+        read_vector(rotation),
+        rust_model.lifting_line_simulation.line_force_model.rotation_type,
+    );
+
+    let motion = MotionInput {
+        pose,
+        body_velocity,
+        reference_frame_velocity: None,
+    };
+
+    match rust_model.set_motion(motion) {
+        Ok(()) => 0,
+        Err(error) => {
+            set_last_error(error.code(), format!("{}: {}", function_name, error));
+
+            -error.code()
+        }
+    }
+}
+
+/// The velocity of the reference frame, in world axes, for the given ship speed, written as 3
+/// doubles to `vector_out`. The ship moves along the thrust direction in the settings (body
+/// axes), rotated with the current pose and projected onto the horizontal plane of the wind
+/// environment, so that it follows the heading, but not the roll and the pitch.
+///
+/// Returns 0 on success, -20 if a pointer is null, or -99 if the thrust direction is vertical in
+/// the current pose.
 ///
 /// # Safety
 /// - `vector_out` must point to an array with room for at least 3 doubles.
 #[unsafe(no_mangle)]
-pub extern "C" fn complete_sail_model_ship_velocity_vector(
+pub extern "C" fn complete_sail_model_reference_frame_velocity_from_ship_speed(
     sail_model: *const CompleteSailModel,
-    ship_velocity: f64,
+    ship_speed: f64,
     vector_out: *mut f64,
 ) -> i32 {
     if sail_model.is_null() || vector_out.is_null() {
-        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "complete_sail_model_ship_velocity_vector: one of the input pointers is null"
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "complete_sail_model_reference_frame_velocity_from_ship_speed: \
+             one of the input pointers is null"
         );
 
         return -STORMBIRD_ERROR_NULL_POINTER;
@@ -858,31 +930,34 @@ pub extern "C" fn complete_sail_model_ship_velocity_vector(
 
     let rust_model = unsafe { &*(sail_model as *const CompleteSailModelImpl) };
 
-    let vector = rust_model.ship_velocity_vector(ship_velocity);
+    let Some(vector) = catch_panic(AssertUnwindSafe(
+        || rust_model.reference_frame_velocity_from_ship_speed(ship_speed)
+    )) else {
+        return -STORMBIRD_ERROR_UNEXPECTED;
+    };
 
-    write_vectors(&[vector], vector_out, 1);
+    write_vectors(&[vector.raw()], vector_out, 1);
 
     0
 }
 
-/// Same as `complete_sail_model_simulate_steady_state_condition`, but with the velocity of the
-/// ship given as a vector of 3 doubles, rather than as a scalar along the negative
-/// `zero_direction_vector` in the wind environment.
+/// Same as `complete_sail_model_simulate_steady_state_condition`, but with a general velocity of
+/// the ship, given as the reference frame velocity in world axes, as 3 doubles.
 ///
 /// Returns NULL if a pointer is null.
 ///
 /// # Safety
-/// - `ship_velocity_vector` must point to an array with at least 3 doubles.
+/// - `reference_frame_velocity` must point to an array with at least 3 doubles.
 /// - The returned pointer must be freed with `simulation_result_drop`
 #[unsafe(no_mangle)]
-pub extern "C" fn complete_sail_model_simulate_steady_state_condition_with_ship_velocity_vector(
+pub extern "C" fn complete_sail_model_simulate_steady_state_condition_with_reference_frame_velocity(
     sail_model: *mut CompleteSailModel,
     wind_condition: *const WindCondition,
-    ship_velocity_vector: *const f64,
+    reference_frame_velocity: *const f64,
     controller_loading: f64,
 ) -> *mut SimulationResult {
-    if sail_model.is_null() || wind_condition.is_null() || ship_velocity_vector.is_null() {
-        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "complete_sail_model_simulate_steady_state_condition_with_ship_velocity_vector: \
+    if sail_model.is_null() || wind_condition.is_null() || reference_frame_velocity.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "complete_sail_model_simulate_steady_state_condition_with_reference_frame_velocity: \
              one of the input pointers is null"
         );
 
@@ -893,33 +968,34 @@ pub extern "C" fn complete_sail_model_simulate_steady_state_condition_with_ship_
 
     let wind_condition_rust = unsafe { wind_condition_ref(wind_condition) };
 
-    let result = rust_model.simulate_steady_state_condition_with_ship_velocity_vector(
+    let result = rust_model.simulate_steady_state_condition_with_reference_frame_velocity(
         wind_condition_rust,
-        read_vector(ship_velocity_vector),
+        FrameVector::from_raw(read_vector(reference_frame_velocity)),
         controller_loading
     );
 
     box_simulation_result(result)
 }
 
-/// Same as `complete_sail_model_simulate_optimal_steady_state_condition`, but with the velocity of
-/// the ship given as a vector of 3 doubles. The delivered power is the thrust times the component
-/// of the ship velocity along the thrust direction in the settings.
+/// Same as `complete_sail_model_simulate_optimal_steady_state_condition`, but with a general
+/// velocity of the ship, given as the reference frame velocity in world axes, as 3 doubles. The
+/// delivered power is the thrust times the component of the ship velocity along the thrust
+/// direction in the settings, in body axes.
 ///
 /// Returns NULL if a pointer is null.
 ///
 /// # Safety
-/// - `ship_velocity_vector` must point to an array with at least 3 doubles.
+/// - `reference_frame_velocity` must point to an array with at least 3 doubles.
 /// - The returned pointer must be freed with `simulation_result_drop`
 #[unsafe(no_mangle)]
-pub extern "C" fn complete_sail_model_simulate_optimal_steady_state_condition_with_ship_velocity_vector(
+pub extern "C" fn complete_sail_model_simulate_optimal_steady_state_condition_with_reference_frame_velocity(
     sail_model: *mut CompleteSailModel,
     wind_condition: *const WindCondition,
-    ship_velocity_vector: *const f64,
+    reference_frame_velocity: *const f64,
     max_loading: f64,
 ) -> *mut SimulationResult {
-    if sail_model.is_null() || wind_condition.is_null() || ship_velocity_vector.is_null() {
-        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "complete_sail_model_simulate_optimal_steady_state_condition_with_ship_velocity_vector: \
+    if sail_model.is_null() || wind_condition.is_null() || reference_frame_velocity.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "complete_sail_model_simulate_optimal_steady_state_condition_with_reference_frame_velocity: \
              one of the input pointers is null"
         );
 
@@ -930,99 +1006,10 @@ pub extern "C" fn complete_sail_model_simulate_optimal_steady_state_condition_wi
 
     let wind_condition_rust = unsafe { wind_condition_ref(wind_condition) };
 
-    let result = rust_model.simulate_optimal_steady_state_condition_with_ship_velocity_vector(
+    let result = rust_model.simulate_optimal_steady_state_condition_with_reference_frame_velocity(
         wind_condition_rust,
-        read_vector(ship_velocity_vector),
+        FrameVector::from_raw(read_vector(reference_frame_velocity)),
         max_loading
-    );
-
-    box_simulation_result(result)
-}
-
-/// Same as `complete_sail_model_freestream_velocity`, but with the velocity of the ship given as a
-/// vector of 3 doubles.
-///
-/// Returns the number of points written to `velocity_out`, or a negative error code:
-/// -20 if a pointer is null, -3 if `nr_points` is zero.
-///
-/// # Safety
-/// - `ship_velocity_vector` must point to an array with at least 3 doubles.
-/// - `velocity_out` must point to an array with room for at least `3 * nr_points` doubles.
-#[unsafe(no_mangle)]
-pub extern "C" fn complete_sail_model_freestream_velocity_with_ship_velocity_vector(
-    sail_model: *const CompleteSailModel,
-    wind_condition: *const WindCondition,
-    ship_velocity_vector: *const f64,
-    time: f64,
-    time_step: f64,
-    velocity_out: *mut f64,
-    nr_points: usize,
-) -> i32 {
-    if sail_model.is_null() || wind_condition.is_null() || ship_velocity_vector.is_null() ||
-        velocity_out.is_null()
-    {
-        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "complete_sail_model_freestream_velocity_with_ship_velocity_vector: \
-             one of the input pointers is null"
-        );
-
-        return -STORMBIRD_ERROR_NULL_POINTER;
-    }
-
-    if nr_points == 0 {
-        set_last_error(STORMBIRD_ERROR_INVALID_INPUT, "complete_sail_model_freestream_velocity_with_ship_velocity_vector: \
-             the output array has zero length"
-        );
-
-        return -STORMBIRD_ERROR_INVALID_INPUT;
-    }
-
-    let rust_model = unsafe { &*(sail_model as *const CompleteSailModelImpl) };
-
-    let wind_condition_rust = unsafe { wind_condition_ref(wind_condition) };
-
-    let freestream_velocity = rust_model.freestream_velocity_with_ship_velocity_vector(
-        wind_condition_rust,
-        read_vector(ship_velocity_vector),
-        time,
-        time_step
-    );
-
-    write_vectors(&freestream_velocity, velocity_out, nr_points)
-}
-
-/// Same as `complete_sail_model_do_step`, but with the velocity of the ship given as a vector of 3
-/// doubles.
-///
-/// Returns NULL if a pointer is null.
-///
-/// # Safety
-/// - `ship_velocity_vector` must point to an array with at least 3 doubles.
-/// - The returned pointer must be freed with `simulation_result_drop`
-#[unsafe(no_mangle)]
-pub extern "C" fn complete_sail_model_do_step_with_ship_velocity_vector(
-    sail_model: *mut CompleteSailModel,
-    current_time: f64,
-    time_step: f64,
-    wind_condition: *const WindCondition,
-    ship_velocity_vector: *const f64,
-) -> *mut SimulationResult {
-    if sail_model.is_null() || wind_condition.is_null() || ship_velocity_vector.is_null() {
-        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "complete_sail_model_do_step_with_ship_velocity_vector: \
-             one of the input pointers is null"
-        );
-
-        return std::ptr::null_mut();
-    }
-
-    let rust_model = unsafe { &mut *(sail_model as *mut CompleteSailModelImpl) };
-
-    let wind_condition_rust = unsafe { wind_condition_ref(wind_condition) };
-
-    let result = rust_model.do_step_with_ship_velocity_vector(
-        current_time,
-        time_step,
-        wind_condition_rust,
-        read_vector(ship_velocity_vector)
     );
 
     box_simulation_result(result)

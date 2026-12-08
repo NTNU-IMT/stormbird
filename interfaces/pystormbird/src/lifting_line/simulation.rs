@@ -13,6 +13,8 @@ use stormath::spatial_vector::SpatialVector;
 use stormath::frame::{FrameVector, RigidBodyVelocity};
 use stormbird::common_utils::motion::{BodyVelocityInput, MotionInput, PoseInput, VelocityInput};
 use pyo3::exceptions::PyValueError;
+use stormath::rotation::RotationType;
+use stormbird::wind::inflow_corrections::InflowCorrections;
 
 use crate::result_structs::SimulationResult;
 
@@ -86,68 +88,47 @@ impl Simulation {
         velocity_in_body_frame: bool,
         reference_frame_velocity: Option<[f64; 3]>,
     ) -> PyResult<()> {
-        let velocities_given = velocity_linear.is_some() || velocity_angular.is_some();
-
-        let body_velocity = match body_velocity {
-            "static" | "finite_difference" => {
-                if velocities_given {
-                    return Err(PyValueError::new_err(
-                        "velocity_linear and velocity_angular are only used with \
-                        body_velocity=\"given\""
-                    ));
-                }
-
-                if body_velocity == "static" {
-                    BodyVelocityInput::Static
-                } else {
-                    BodyVelocityInput::FiniteDifference
-                }
-            },
-            "given" => {
-                let (Some(linear), Some(angular)) = (velocity_linear, velocity_angular) else {
-                    return Err(PyValueError::new_err(
-                        "body_velocity=\"given\" requires both velocity_linear and velocity_angular"
-                    ));
-                };
-
-                let linear = SpatialVector::from(linear);
-                let angular = SpatialVector::from(angular);
-
-                BodyVelocityInput::Given(if velocity_in_body_frame {
-                    VelocityInput::Body(RigidBodyVelocity {
-                        linear: FrameVector::from_raw(linear),
-                        angular: FrameVector::from_raw(angular),
-                    })
-                } else {
-                    VelocityInput::World(RigidBodyVelocity {
-                        linear: FrameVector::from_raw(linear),
-                        angular: FrameVector::from_raw(angular),
-                    })
-                })
-            },
-            other => return Err(PyValueError::new_err(format!(
-                "unknown body_velocity: \"{}\". Use \"static\", \"finite_difference\" or \"given\"",
-                other
-            )))
-        };
-
-        let pose = PoseInput::from_euler_angles(
-            SpatialVector::from(translation),
-            SpatialVector::from(rotation),
-            self.data.line_force_model.rotation_type,
-        );
-
-        let motion = MotionInput {
-            pose,
+        let motion = motion_input_from_python(
+            translation,
+            rotation,
             body_velocity,
-            reference_frame_velocity: reference_frame_velocity.map(
-                |velocity| FrameVector::from_raw(SpatialVector::from(velocity))
-            ),
-        };
+            velocity_linear,
+            velocity_angular,
+            velocity_in_body_frame,
+            reference_frame_velocity,
+            self.data.line_force_model.rotation_type,
+        )?;
 
         self.data.set_motion(motion).map_err(
             |e| to_py_err("Failed to set the motion", e)
         )
+    }
+
+    #[pyo3(signature=(setup_string = None))]
+    /// Sets the inflow corrections of the simulation, from a JSON string with the same format as
+    /// the inflow corrections in a wind environment. None removes the corrections.
+    ///
+    /// The corrections are applied to the felt freestream velocity at the control points, in
+    /// body axes, in every following time step. The complete sail model sets them from its wind
+    /// environment, so this method is only needed for a simulation used directly.
+    pub fn set_inflow_corrections(&mut self, setup_string: Option<String>) -> PyResult<()> {
+        let inflow_corrections = match setup_string {
+            Some(setup_string) => {
+                let inflow_corrections: InflowCorrections = serde_json::from_str(&setup_string)
+                    .map_err(|e| to_py_err("Failed to read the inflow corrections", e.into()))?;
+
+                inflow_corrections.check().map_err(
+                    |e| to_py_err("Invalid inflow corrections", e)
+                )?;
+
+                Some(inflow_corrections)
+            },
+            None => None
+        };
+
+        self.data.line_force_model.inflow_corrections = inflow_corrections;
+
+        Ok(())
     }
 
     #[getter]
@@ -309,4 +290,79 @@ impl Simulation {
             |v| [v[0], v[1], v[2]]
         ).collect()
     }
+}
+
+/// Converts the motion arguments used by the Python interface to a motion input. Shared by the
+/// simulation and the complete sail model.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn motion_input_from_python(
+    translation: [f64; 3],
+    rotation: [f64; 3],
+    body_velocity: &str,
+    velocity_linear: Option<[f64; 3]>,
+    velocity_angular: Option<[f64; 3]>,
+    velocity_in_body_frame: bool,
+    reference_frame_velocity: Option<[f64; 3]>,
+    rotation_type: RotationType,
+) -> PyResult<MotionInput> {
+    let velocities_given = velocity_linear.is_some() || velocity_angular.is_some();
+
+    let body_velocity = match body_velocity {
+        "static" | "finite_difference" => {
+            if velocities_given {
+                return Err(PyValueError::new_err(
+                    "velocity_linear and velocity_angular are only used with \
+                    body_velocity=\"given\""
+                ));
+            }
+
+            if body_velocity == "static" {
+                BodyVelocityInput::Static
+            } else {
+                BodyVelocityInput::FiniteDifference
+            }
+        },
+        "given" => {
+            let (Some(linear), Some(angular)) = (velocity_linear, velocity_angular) else {
+                return Err(PyValueError::new_err(
+                    "body_velocity=\"given\" requires both velocity_linear and velocity_angular"
+                ));
+            };
+
+            let linear = SpatialVector::from(linear);
+            let angular = SpatialVector::from(angular);
+
+            BodyVelocityInput::Given(if velocity_in_body_frame {
+                VelocityInput::Body(RigidBodyVelocity {
+                    linear: FrameVector::from_raw(linear),
+                    angular: FrameVector::from_raw(angular),
+                })
+            } else {
+                VelocityInput::World(RigidBodyVelocity {
+                    linear: FrameVector::from_raw(linear),
+                    angular: FrameVector::from_raw(angular),
+                })
+            })
+        },
+        other => return Err(PyValueError::new_err(format!(
+            "unknown body_velocity: \"{}\". Use \"static\", \"finite_difference\" or \"given\"",
+            other
+        )))
+    };
+
+    let pose = PoseInput::from_euler_angles(
+        SpatialVector::from(translation),
+        SpatialVector::from(rotation),
+        rotation_type,
+    );
+
+    let motion = MotionInput {
+        pose,
+        body_velocity,
+        reference_frame_velocity: reference_frame_velocity.map(
+            |velocity| FrameVector::from_raw(SpatialVector::from(velocity))
+        ),
+    };
+
+    Ok(motion)
 }

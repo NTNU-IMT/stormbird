@@ -43,11 +43,10 @@ pub use lifting_line::complete_sail_model::{
     complete_sail_model_set_internal_state_linear,
     complete_sail_model_set_internal_state_piecewise_constant,
     complete_sail_model_has_controller,
-    complete_sail_model_ship_velocity_vector,
-    complete_sail_model_simulate_steady_state_condition_with_ship_velocity_vector,
-    complete_sail_model_simulate_optimal_steady_state_condition_with_ship_velocity_vector,
-    complete_sail_model_freestream_velocity_with_ship_velocity_vector,
-    complete_sail_model_do_step_with_ship_velocity_vector,
+    complete_sail_model_set_motion,
+    complete_sail_model_reference_frame_velocity_from_ship_speed,
+    complete_sail_model_simulate_steady_state_condition_with_reference_frame_velocity,
+    complete_sail_model_simulate_optimal_steady_state_condition_with_reference_frame_velocity,
 };
 
 pub use lifting_line::simulation::{

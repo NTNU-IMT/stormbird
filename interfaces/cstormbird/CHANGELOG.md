@@ -11,13 +11,22 @@ This file contains an overview of the changes made to cstormbird, the C interfac
     - an optional velocity of the reference frame, e.g., a constant ship velocity, as a flag and 3 doubles. The value is kept until it is changed. It must be zero normal to a symmetry plane, otherwise the function returns -3.
 
     The old functions changed the motion directly, and the motion was kept in the following time steps. Now, a time step without a call to `lifting_line_simulation_set_motion` keeps the previous pose with no velocity relative to the reference frame. Calls that set the position with `_set_translation_only` or `_set_rotation_only`, and the velocity with `_set_velocity_linear` and `_set_velocity_angular`, become one call with `STORMBIRD_BODY_VELOCITY_GIVEN`. The finite difference functions become one call with `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE`; the time step is no longer an argument.
-- `complete_sail_model_freestream_velocity` and `complete_sail_model_freestream_velocity_with_ship_velocity_vector` take a new `time_step` argument after `time`, with the time step of the next `complete_sail_model_do_step`. It is only used when the motion of the sails is set with finite difference velocities, to compute the velocity of the sails that is part of the apparent wind direction for the inflow corrections.
+- The complete sail model gives the ship velocity to the simulation as the velocity of the reference frame, see the Stormbird change log. The ship sails along the horizontal part of the `thrust_direction` in the settings, rotated with the current pose, instead of along the global `-zero_direction_vector`.
+    - `complete_sail_model_freestream_velocity` no longer takes the ship velocity, and only gives the true wind at the freestream points.
+    - `complete_sail_model_apply_controller_based_on_freestream` takes a new `ship_velocity` argument, before the freestream velocity.
+    - `complete_sail_model_ship_velocity_vector` and the `_with_ship_velocity_vector` functions are removed. The steady-state versions are replaced by `complete_sail_model_simulate_steady_state_condition_with_reference_frame_velocity` and `complete_sail_model_simulate_optimal_steady_state_condition_with_reference_frame_velocity`.
+- The inflow corrections are applied in the body frame, relative to the ship, with new fields in the setup (`reference_direction`, `rotation_axis` and `apparent_wind_reference_height`). Setups with inflow corrections and a non-default `zero_direction_vector` or `wind_rotation_axis` must set the new fields. See the Stormbird change log.
 - The `output_coordinate_system` of the line force model is removed. The results are always in the body frame, with the moments about the body origin, also the control points from `simulation_result_ctrl_points`. **The old default was `Global`**, so programs that move or rotate the sails must convert the results with the new `simulation_result_to_world` to get the same values as before. Setups with `output_coordinate_system` give an error. See the Stormbird change log.
 
 ### Features
+- New `complete_sail_model_set_motion`, with the same arguments as `lifting_line_simulation_set_motion`, but without the reference frame velocity, which follows the ship velocity. New `complete_sail_model_reference_frame_velocity_from_ship_speed`.
 - New `simulation_result_to_world`, which returns a new result, converted to the world frame: the vectors are rotated with the pose of the sails, the control points are transformed, and the moments are moved to the world origin. The new result must be released with `simulation_result_drop`.
 
+### Bug fixes
+- The inflow corrections of the complete sail model give the same results for every way of giving the velocity of the ship, and are looked up relative to the heading of the ship. See the Stormbird change log.
+
 ### Other changes
+- New tests: the reference frame velocity gives the same results as the ship velocity, and the motion of the complete sail model can be set.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
 
 ## 0.14.0 - 2026-11-27

@@ -21,6 +21,7 @@ use fmu_from_struct::prelude::*;
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::frame::{FrameVector, RigidBodyVelocity};
+use stormbird::common_utils::frames::World;
 
 use stormbird::common_utils::results::simulation::SimulationResult;
 use stormbird::controller::input::ControllerInput;
@@ -416,18 +417,17 @@ impl StormbirdLiftingLine {
         self.set_control_values(&parameters)?;
 
         let wind_condition = self.wind_condition(&parameters);
-        let ship_velocity_vector = self.ship_velocity_vector(&parameters, &motion_input);
+        let reference_frame_velocity = self.reference_frame_velocity(&parameters, &motion_input);
 
-        let freestream_velocity = self.sail_model()?.freestream_velocity_with_ship_velocity_vector(
+        // The true wind. The velocity of the ship is part of the motion, either through the
+        // reference frame velocity, or through the change in the pose.
+        let freestream_velocity = self.sail_model()?.freestream_velocity(
             &wind_condition,
-            ship_velocity_vector,
             model_time,
-            simulation_time_step,
         );
 
         // The velocity felt by the sails, i.e., the freestream minus the motion of the sails, from
-        // the motion that the next time step will use. The ship velocity can be part of either,
-        // depending on the settings.
+        // the motion that the next time step will use.
         let felt_ctrl_points_velocity: Vec<SpatialVector> = {
             let simulation = &self.sail_model()?.lifting_line_simulation;
             let line_force_model = &simulation.line_force_model;
@@ -471,15 +471,15 @@ impl StormbirdLiftingLine {
         let model = self.sail_model_mut()?;
 
         let result = if parameters.steady_state_optimize_loading {
-            model.simulate_optimal_steady_state_condition_with_ship_velocity_vector(
+            model.simulate_optimal_steady_state_condition_with_reference_frame_velocity(
                 &wind_condition,
-                ship_velocity_vector,
+                reference_frame_velocity,
                 controller_loading
             )
         } else if parameters.steady_state {
-            model.simulate_steady_state_condition_with_ship_velocity_vector(
+            model.simulate_steady_state_condition_with_reference_frame_velocity(
                 &wind_condition,
-                ship_velocity_vector,
+                reference_frame_velocity,
                 controller_loading
             )
         } else {
@@ -664,12 +664,13 @@ impl StormbirdLiftingLine {
     /// The pose is the translation and rotation from the input. The velocities are found as
     /// follows:
     ///
-    /// - In the steady state mode: no motion (`Static`), as the ship velocity is given as a
-    ///   freestream velocity.
+    /// - In the steady state mode: no motion (`Static`), as the ship velocity is given as the
+    ///   reference frame velocity.
     /// - With `use_motion_velocity`: the given velocities, also in the first time step. If
-    ///   `use_motion_velocity_linear_as_freestream` is true, the linear velocity is part of the
-    ///   freestream instead, and the linear velocity of the sails is the finite difference of the
-    ///   translation (zero in the first time step).
+    ///   `use_motion_velocity_linear_as_freestream` is true, the linear velocity input is the
+    ///   reference frame velocity instead, and the total linear velocity of the sails is the
+    ///   reference frame velocity plus the finite difference of the translation (zero in the first
+    ///   time step).
     /// - Otherwise: finite differences from the previous translation and rotation, over the given
     ///   time step, which should be the time since the previous sample of the input. In the first
     ///   call, the pose is set with zero velocity, as there is no previous motion. Otherwise, a
@@ -692,6 +693,8 @@ impl StormbirdLiftingLine {
         );
 
         let use_finite_difference = self.motion_is_initialized && !parameters.steady_state;
+
+        let reference_frame_velocity = self.reference_frame_velocity(parameters, motion_input);
 
         let model = self.sail_model_mut()?;
 
@@ -718,11 +721,10 @@ impl StormbirdLiftingLine {
         let body_velocity = if parameters.steady_state {
             BodyVelocityInput::Static
         } else if parameters.use_motion_velocity {
-            // If the linear motion velocity is used as a freestream condition, its effect is
-            // already included in the inflow velocity, and the sails only move with the change in
-            // translation
+            // If the linear motion velocity is the reference frame velocity, the sails move with
+            // the reference frame and the change in translation relative to it
             let linear = if parameters.use_motion_velocity_linear_as_freestream {
-                calculated_velocity_linear
+                calculated_velocity_linear + reference_frame_velocity.raw()
             } else {
                 motion_velocity_linear
             };
@@ -740,7 +742,7 @@ impl StormbirdLiftingLine {
         simulation.set_motion(SimulationMotionInput {
             pose,
             body_velocity,
-            reference_frame_velocity: None,
+            reference_frame_velocity: Some(reference_frame_velocity),
         })?;
 
         // Set the computed velocity to the outputs
@@ -806,19 +808,21 @@ impl StormbirdLiftingLine {
         }
     }
 
-    /// Returns the velocity of the ship that is used when computing the apparent wind. This is the
-    /// linear motion velocity if `use_motion_velocity_linear_as_freestream` is true, or in the
-    /// steady state mode, and zero otherwise. Without it, the velocity of the ship is taken into
-    /// account through the motion of the sails.
-    fn ship_velocity_vector(
+    /// Returns the reference frame velocity, in world axes. This is the linear motion velocity if
+    /// `use_motion_velocity_linear_as_freestream` is true, or in the steady state mode, and zero
+    /// otherwise. Without it, the velocity of the ship is taken into account through the motion
+    /// of the sails.
+    fn reference_frame_velocity(
         &self,
         parameters: &FmuParameters,
         motion_input: &MotionInput
-    ) -> SpatialVector {
+    ) -> FrameVector<World> {
         if parameters.use_motion_velocity_linear_as_freestream || parameters.steady_state {
-            self.motion_velocity_to_global(parameters, motion_input, motion_input.velocity_linear)
+            FrameVector::from_raw(
+                self.motion_velocity_to_global(parameters, motion_input, motion_input.velocity_linear)
+            )
         } else {
-            SpatialVector::default()
+            FrameVector::zero()
         }
     }
 

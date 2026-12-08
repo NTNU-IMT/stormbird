@@ -9,12 +9,12 @@ use serde::{Deserialize, Serialize};
 
 use stormath::statistics;
 use stormath::type_aliases::Float;
+use stormath::spatial_vector::SpatialVector;
 
 use crate::{
     common_utils::results::simulation::SimulationResult,
     error::Error,
     line_force_model::LineForceModel,
-    wind::environment::WindEnvironment,
 };
 
 /// Returns the index of the location that lies closest to the target. Ties are given to the lowest
@@ -199,11 +199,14 @@ impl SpanwiseMeasurement {
         )
     }
     
-    /// Returns the representative apparent wind direction for each wing
+    /// Returns the representative apparent wind direction for each wing, see
+    /// [`apparent_wind_directions_around_wing_axes`]. The velocity is the total felt velocity at
+    /// the control points (including the induced velocities), or the felt freestream velocity (the
+    /// input to the solver) if `use_input_velocity` is true, with the velocity from the rotation of
+    /// the body removed, in body axes.
     pub fn measure_apparent_wind_direction(
         &self,
         simulation_result: &SimulationResult,
-        wind_environment: &WindEnvironment,
         line_force_model: &LineForceModel,
         use_input_velocity: bool,
     ) -> Vec<Float> {
@@ -213,17 +216,47 @@ impl SpanwiseMeasurement {
             simulation_result.felt_velocity_minus_rotational_motion()
         };
     
-        let wind_directions = wind_environment
-            .apparent_wind_direction_from_velocity_and_line_force_model(
-                &relevant_velocities, 
-                line_force_model
-            );
+        let wind_directions = apparent_wind_directions_around_wing_axes(
+            &relevant_velocities, 
+            line_force_model
+        );
     
         self.measure_angle_values(
             &wind_directions, 
             simulation_result.wing_indices.clone()
         )
     }
+}
+
+/// The apparent wind direction at each control point, relative to the wing, for a velocity in
+/// body axes.
+///
+/// The direction is measured around the stored rotation axis of the wing (see
+/// [`WingRotationAxis`](crate::line_force_model::geometry::WingRotationAxis)), from the reference
+/// chord of the first line element of the wing, i.e., the chord before the local wing angle is
+/// applied, to the velocity. Both are projected onto the plane normal to the axis, so that the
+/// velocity along the axis does not affect the direction. A direction of zero means that the flow
+/// is aligned with the non-rotated chord.
+pub fn apparent_wind_directions_around_wing_axes(
+    velocity: &[SpatialVector],
+    line_force_model: &LineForceModel
+) -> Vec<Float> {
+    let nr_span_lines = line_force_model.nr_span_lines();
+
+    velocity.iter().take(nr_span_lines).enumerate().map(|(i, velocity_i)| {
+        let wing_index = line_force_model.wing_index_from_global(i);
+
+        let first_strip_index = line_force_model.wing_indices[wing_index].start;
+
+        let rotation_axis = line_force_model.wing_rotation_axes[wing_index].direction.raw();
+
+        let reference_chord = line_force_model.reference_chord_vectors[first_strip_index].raw();
+
+        reference_chord.project_on_plane(rotation_axis).signed_angle_between(
+            velocity_i.project_on_plane(rotation_axis),
+            rotation_axis
+        )
+    }).collect()
 }
 
 #[cfg(test)]
@@ -234,8 +267,6 @@ mod tests {
     use crate::line_force_model::builder::single_wing::WingBuilder;
     use crate::section_models::SectionModel;
     use crate::section_models::foil::Foil;
-
-    use stormath::spatial_vector::SpatialVector;
 
     /// A model with one wing per entry in `nr_sections`, all of them straight and along the z-axis.
     /// A wing with n sections has its control points at the non-dimensional spanwise locations

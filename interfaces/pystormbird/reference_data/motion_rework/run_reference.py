@@ -38,8 +38,8 @@ ZERO_TOLERANCE = 1e-12
 
 
 def runs_in_python(case):
-    """The complete sail model has no motion setters in pystormbird, so only complete sail model
-    cases without any motion are run"""
+    """Only complete sail model cases without any motion are run, as the mapping of the motion of
+    the complete sail model cases is only implemented in the Rust adapter"""
     if case["kind"] == "Simulation":
         return True
     return all(step["motion"] is None and "local_wing_angles" not in step for step in case["steps"])
@@ -152,9 +152,29 @@ def run_simulation_case(case):
     return outputs
 
 
+def ship_speed(model, reference_frame_velocity, case_name):
+    """The ship speed of a complete sail model case, from the velocity of the reference frame in
+    the case, which must be along the direction of the ship (same as adapter.rs)"""
+    length = sum(v**2 for v in reference_frame_velocity)**0.5
+    if length == 0.0:
+        return 0.0
+
+    direction = model.reference_frame_velocity_from_ship_speed(1.0)
+    speed = sum(u * d for u, d in zip(reference_frame_velocity, direction))
+    error = sum((speed * d - u)**2 for u, d in zip(reference_frame_velocity, direction))**0.5
+
+    if error > 1e-9 * length:
+        raise ValueError(
+            f"The reference frame velocity of the case {case_name}, {reference_frame_velocity}, is "
+            f"not along the direction of the ship, {direction}"
+        )
+
+    return speed
+
+
 def run_complete_sail_model_case(case):
     model = CompleteSailModel(prepare_setup(case))
-    u_ref = case["initial_reference_frame_velocity"]
+    ship_velocity = ship_speed(model, case["initial_reference_frame_velocity"], case["name"])
     outputs = []
 
     for step in case["steps"]:
@@ -173,18 +193,15 @@ def run_complete_sail_model_case(case):
             controller = action["DoStep"]["controller"]
 
             if controller is not None and controller["source"] == "Freestream":
-                freestream = model.freestream_velocity_with_ship_velocity_vector(
-                    wind_condition=wind_condition, ship_velocity_vector=u_ref, time=time,
-                    time_step=time_step
-                )
+                freestream = model.freestream_velocity(wind_condition=wind_condition, time=time)
                 model.apply_controller_based_on_freestream(
                     time=time, time_step=time_step, loading=controller["loading"],
-                    freestream_velocity=freestream
+                    ship_velocity=ship_velocity, freestream_velocity=freestream
                 )
 
-            result = model.do_step_with_ship_velocity_vector(
+            result = model.do_step(
                 time=time, time_step=time_step, wind_condition=wind_condition,
-                ship_velocity_vector=u_ref
+                ship_velocity=ship_velocity
             )
 
             if controller is not None and controller["source"] == "SimulationResult":
@@ -193,13 +210,13 @@ def run_complete_sail_model_case(case):
                     simulation_result=result
                 )
         elif "SteadyState" in action:
-            result = model.simulate_steady_state_condition_with_ship_velocity_vector(
-                wind_condition=wind_condition, ship_velocity_vector=u_ref,
+            result = model.simulate_steady_state_condition(
+                wind_condition=wind_condition, ship_velocity=ship_velocity,
                 controller_loading=action["SteadyState"]["loading"]
             )
         else:
-            result = model.simulate_optimal_steady_state_condition_with_ship_velocity_vector(
-                wind_condition=wind_condition, ship_velocity_vector=u_ref,
+            result = model.simulate_optimal_steady_state_condition(
+                wind_condition=wind_condition, ship_velocity=ship_velocity,
                 max_loading=action["OptimalSteadyState"]["max_loading"]
             )
 

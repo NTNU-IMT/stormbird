@@ -5,18 +5,14 @@
 //! Functionality to represent the constant variables in a wind environment, and methods necessary 
 //! to compute velocities in space.
 
-use std::ops::Range;
-
 use stormath::{
     type_aliases::Float,
     spatial_vector::SpatialVector,
-    frame::FrameVector,
 };
 use serde::{Serialize, Deserialize};
 use serde_json;
 
 use crate::error::Error;
-use crate::line_force_model::LineForceModel;
 use super::inflow_corrections::InflowCorrections;
 use super::wind_condition::WindCondition;
 
@@ -50,7 +46,9 @@ pub struct WindEnvironment {
     pub water_plane_height: Float,
     #[serde(default)]
     /// Optional empirical inflow corrections to use when calculating the effective inflow to each 
-    /// sail
+    /// sail. They are defined in the body frame, i.e., relative to the ship, see
+    /// [`InflowCorrections`]. Used by the complete sail model, which gives them to the line force
+    /// model.
     pub inflow_corrections: Option<InflowCorrections>,
 }
 
@@ -195,99 +193,21 @@ impl WindEnvironment {
         true_wind + linear_velocity
     }
 
-    
-    /// Computes the apparent wind velocity with corrections at the control points. 
-    pub fn apparent_wind_velocity_vectors_at_ctrl_points_with_corrections_applied(
-        &self,
-        condition: &WindCondition,
-        ctrl_points: &[SpatialVector],
-        linear_velocity: SpatialVector,
-        time: Float,
-        wing_indices: &[Range<usize>]
-    ) -> Vec<SpatialVector> {
-        
-        let nr_ctrl_points = ctrl_points.len();
-        
-        let mut wind_velocity = Vec::with_capacity(nr_ctrl_points);
-        let mut average_height = 0.0;
-        
-        for &ctrl_point in ctrl_points {
-            wind_velocity.push(
-                self.unsteady_apparent_wind_velocity_vector_at_location(
-                    condition,
-                    ctrl_point,
-                    linear_velocity,
-                    time
-                )
-            );
 
-            average_height += ctrl_point.dot(self.up_direction);
-        }
-        
-        average_height /= nr_ctrl_points as Float;
-        
-        let apparent_wind_direction = self.apparent_wind_direction_from_condition_and_linear_velocity(
-            condition, linear_velocity, average_height
-        );
-        
-        self.apply_inflow_corrections(
-            apparent_wind_direction,
-            &mut wind_velocity,
-            ctrl_points,
-            wing_indices,
-        );
-
-        wind_velocity
-    }
-
-    /// Applies inflow corrections to the first points in the input freestream velocity
-    pub fn apply_inflow_corrections(
-        &self,
-        apparent_wind_direction: Float,
-        freestream_velocity: &mut [SpatialVector],
-        ctrl_points: &[SpatialVector],
-        wing_indices: &[Range<usize>]
-    ) {
-        if let Some(corrections) = &self.inflow_corrections {
-            let nr_ctrl_points = ctrl_points.len();
-            
-            let mut height_values: Vec<Float> = Vec::with_capacity(
-                nr_ctrl_points
-            );
-            
-            for ctrl_point in ctrl_points {
-                height_values.push(
-                    ctrl_point.dot(self.up_direction)
-                );
-            }
-            
-            for (wing_index, wing_range) in wing_indices.iter().enumerate() {
-                for i in wing_range.clone() {
-                    freestream_velocity[i] = corrections.correct_velocity_single_sail(
-                        wing_index,
-                        apparent_wind_direction,
-                        height_values[i],
-                        freestream_velocity[i],
-                        self.up_direction
-                    )
-                }
-            }
-        }
-    }
-
-    /// Computes the apparent wind direction from the supplied condition and linear velocity.
+    /// Computes the apparent wind direction, in the world frame, from the supplied condition and
+    /// linear velocity, with the steady true wind at the given height above the water plane. The
+    /// direction is measured from the `zero_direction_vector`, around the `wind_rotation_axis`.
     ///
-    /// **Note**: the `height` is used as a coordinate along the up direction, i.e., the location
-    /// `height * up_direction`, and the `water_plane_height` is subtracted from it when the true
-    /// wind is computed. It is therefore not the height above the water plane, unless the water
-    /// plane height is zero. This may be an issue for callers that give a height above the water.
+    /// **Note**: this is the direction relative to the world axes. The
+    /// [inflow corrections](super::inflow_corrections::InflowCorrections) are looked up with a
+    /// direction relative to the ship, in the body frame.
     pub fn apparent_wind_direction_from_condition_and_linear_velocity(
         &self,
         condition: &WindCondition,
         linear_velocity: SpatialVector,
         height: Float
     ) -> Float {
-        let location = height * self.up_direction;
+        let location = (height + self.water_plane_height) * self.up_direction.normalize();
         
         let true_wind_vector = self.steady_true_wind_velocity_vector_at_location(
             condition,
@@ -300,60 +220,6 @@ impl WindEnvironment {
             apparent_velocity_vector,
             self.wind_rotation_axis
         )
-    }
-
-    /// Measures the apparent wind direction based on the input velocity vectors, where the sign and
-    /// magnitude is defined by the zero_direction_vector and the wind_rotation_axis.
-    pub fn apparent_wind_direction_from_velocity_based_on_rotation_axis(
-        &self,
-        velocity: SpatialVector
-    ) -> Float {
-        self.zero_direction_vector.signed_angle_between(
-            velocity,
-            self.wind_rotation_axis
-        )
-    }
-
-    /// Measures the apparent wind direction based on the input velocity vectors, where the sign is
-    /// defined by the local, non-rotated, chord vector and rotation-axis of each wing in the line
-    /// force model. This, then, gives the wind direction relative to the local coordinate system
-    /// for each wing. A direction of zero means that the flow is aligned with the non-rotated chord.
-    /// The direction is measured in the plane normal to the span of each wing.
-    pub fn apparent_wind_direction_from_velocity_and_line_force_model(
-        &self,
-        velocity: &[SpatialVector],
-        line_force_model: &LineForceModel
-    ) -> Vec<Float> {
-
-        let nr_span_lines = line_force_model.nr_span_lines();
-
-        let mut out = Vec::with_capacity(nr_span_lines);
-
-        for (i, &velocity_i) in velocity.iter().enumerate().take(nr_span_lines) {
-            let wing_index = line_force_model.wing_index_from_global(i);
-
-            let first_strip_index = line_force_model.wing_indices[wing_index].start;
-
-            let rotation_axis = line_force_model.world_geometry.span_lines[first_strip_index]
-                .direction().raw();
-
-            let chord_local_non_transformed = line_force_model.reference_chord_vectors[first_strip_index].raw();
-
-            let chord_local_transformed = line_force_model.pose
-                .apply_vector(FrameVector::from_raw(chord_local_non_transformed)).raw();
-
-            // Both vectors are projected onto the plane normal to the span, so that the velocity
-            // along the span does not affect the direction, in the same way as for the angle of
-            // attack
-            out.push(
-                chord_local_transformed.project_on_plane(rotation_axis).signed_angle_between(
-                    velocity_i.project_on_plane(rotation_axis),
-                    rotation_axis
-                )
-            );
-        }
-
-        out
     }
 }
 

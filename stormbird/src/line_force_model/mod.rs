@@ -62,6 +62,7 @@ use crate::common_utils::frames::{Body, World, Pose};
 use force_calculations::ForceCalculationSettings;
 
 use input_power::InputPowerModel;
+use crate::wind::inflow_corrections::InflowCorrections;
 
 #[derive(Clone, Debug)]
 /// The struct holds variables for a model that calculate the forces on wings, under the assumption
@@ -145,6 +146,11 @@ pub struct LineForceModel {
     pub dynamic_stall: Vec<Option<DynamicStallModel>>,
     /// Settings for the force calculation
     pub force_calculation_settings: ForceCalculationSettings,
+    /// Optional empirical corrections of the inflow to the wings, due to disturbances from the
+    /// ship. Applied to the felt translational velocity at the control points, see
+    /// [`felt_ctrl_points_freestream_velocity`](LineForceModel::felt_ctrl_points_freestream_velocity).
+    /// Not part of the builder: set by the complete sail model from its wind environment.
+    pub inflow_corrections: Option<InflowCorrections>,
 }
 
 impl Default for LineForceModel {
@@ -189,7 +195,8 @@ impl LineForceModel {
             added_mass: Vec::new(),
             gyroscopic_moments: Vec::new(),
             dynamic_stall: Vec::new(),
-            force_calculation_settings: ForceCalculationSettings::default()
+            force_calculation_settings: ForceCalculationSettings::default(),
+            inflow_corrections: None,
         }
     }
 

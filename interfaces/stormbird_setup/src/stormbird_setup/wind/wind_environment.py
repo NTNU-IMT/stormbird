@@ -69,14 +69,34 @@ class WindEnvironment(StormbirdSetupBaseModel):
         '''
         return self.steady_true_wind_velocity_vector_at_location(condition, location) + linear_velocity
 
-    def linear_velocity_from_ship_velocity(self, ship_velocity: float) -> SpatialVector:
+    def linear_velocity_from_ship_velocity(
+        self,
+        ship_velocity: float,
+        *,
+        thrust_direction: SpatialVector
+    ) -> SpatialVector:
         '''
-        Returns the linear velocity that is used for the apparent wind for a given ship velocity.
-        The ship is assumed to sail opposite of the zero direction vector, so that the linear
-        velocity is the ship velocity times the zero direction vector. This is the same definition
-        as in the complete sail model in Stormbird.
+        Returns the linear velocity that is used for the apparent wind for a given ship velocity,
+        i.e., the apparent wind is the true wind plus this velocity. The ship sails along the part
+        of the thrust direction that is normal to the up direction, so the linear velocity is the
+        ship velocity times the opposite of this direction. This is the same definition as in the
+        complete sail model in Stormbird, for a ship that is not rotated, and the thrust direction
+        should be the same as in the settings of the complete sail model.
         '''
-        return self.zero_direction_vector * ship_velocity
+        if ship_velocity == 0.0:
+            return SpatialVector()
+
+        up_direction = self.up_direction.normalize()
+
+        horizontal_direction = thrust_direction - up_direction * thrust_direction.dot(up_direction)
+
+        if horizontal_direction.length() < 1e-6 * thrust_direction.length():
+            raise ValueError(
+                f"The thrust direction, {thrust_direction}, is parallel to the up direction, so the "
+                "direction of the ship is not defined"
+            )
+
+        return horizontal_direction.normalize() * -ship_velocity
 
     def apparent_wind_direction_from_condition_and_linear_velocity(
         self,
@@ -85,14 +105,16 @@ class WindEnvironment(StormbirdSetupBaseModel):
         height: float = 10.0
     ) -> float:
         '''
-        Returns the apparent wind direction at the given height, measured from the zero direction
-        vector, around the wind rotation axis. This is the direction that is used to look up the
-        inflow corrections. The default height of 10 m is the same as in the complete sail model in
-        Stormbird.
+        Returns the apparent wind direction from the steady true wind at the given height above the
+        water plane, measured from the zero direction vector, around the wind rotation axis.
+
+        **Note**: this is the direction relative to the global axes. The inflow corrections are
+        looked up with a direction relative to the ship, in body axes, see
+        `InflowCorrections.apparent_wind_direction`.
         '''
         apparent_wind = self.steady_apparent_wind_velocity_vector_at_location(
             condition,
-            self.up_direction * height,
+            self.up_direction.normalize() * (height + self.water_plane_height),
             linear_velocity
         )
 

@@ -134,6 +134,45 @@ impl Simulation {
         )
     }
 
+    /// The same as [`motion_preview`](Simulation::motion_preview), but with the given reference
+    /// frame velocity instead of the one of the next time step
+    pub fn motion_preview_with_reference_frame_velocity(
+        &self,
+        time_step: Float,
+        reference_frame_velocity: FrameVector<World>,
+    ) -> AppliedMotion {
+        self.kinematics.resolve(
+            self.pending_motion.as_ref().map(|motion| &motion.body_velocity),
+            self.line_force_model.pose,
+            self.line_force_model.rotation_type,
+            reference_frame_velocity,
+            time_step,
+        )
+    }
+
+    /// Sets the reference frame velocity of the next time step, in the pending motion input. If no
+    /// motion input is pending, a `Static` input with the current pose is used, which is the same
+    /// as no motion input. Used by the complete sail model, which owns the reference frame velocity.
+    ///
+    /// # Errors
+    /// If the velocity has a component normal to the symmetry plane of the wake.
+    pub(crate) fn set_reference_frame_velocity_of_next_step(
+        &mut self,
+        reference_frame_velocity: FrameVector<World>,
+    ) -> Result<(), Error> {
+        self.wake_data.symmetry_condition().check_reference_frame_velocity(reference_frame_velocity)?;
+
+        let mut motion = self.pending_motion.unwrap_or(
+            MotionInput::static_pose(PoseInput::Pose(self.line_force_model.pose))
+        );
+
+        motion.reference_frame_velocity = Some(reference_frame_velocity);
+
+        self.pending_motion = Some(motion);
+
+        Ok(())
+    }
+
     /// The motion that the next time step would have with the given pose and finite difference
     /// velocities from the pose of the last time step, without changing the state of the
     /// simulation. Used to compute finite difference velocities before the motion is set, e.g., to
@@ -213,6 +252,7 @@ impl Simulation {
         ctrl_points_air_velocity: &[FrameVector<World>],
         time_step: Float,
         motion: &AppliedMotion,
+        use_history: bool,
     ) {
         if let WakeData::Dynamic(wake) = &mut self.wake_data {
             let averaged_air_velocity = ctrl_points_air_velocity.iter()
@@ -239,7 +279,9 @@ impl Simulation {
             );
         }
 
-        self.kinematics.reset_flow_history();
+        if use_history {
+            self.kinematics.reset_flow_history();
+        }
 
         self.first_time_step_completed = true;
 
@@ -274,6 +316,53 @@ impl Simulation {
     ) -> SimulationResult {
         let motion = self.advance_motion(time_step);
 
+        self.solve_time_step(time, time_step, freestream_velocity, &motion, true)
+    }
+
+    /// Runs a time step without any time history, for steady-state simulations: the body is at
+    /// rest relative to the reference frame, at the current pose, and moves with the given
+    /// reference frame velocity, and the flow acceleration is zero.
+    ///
+    /// The [kinematics tracker](Simulation::kinematics) is bypassed: it is neither read nor
+    /// changed, so a later [`do_step`](Simulation::do_step) continues from the history as if this
+    /// call had not been made. A pending motion input is not consumed, and the reference frame
+    /// velocity of the simulation is not changed. The rest of the state is updated as in a normal
+    /// time step, e.g., the wake and the dynamic stall models, if any.
+    ///
+    /// # Arguments
+    /// - `time`: the time of the step, only used in the result and for the wake
+    /// - `time_step`: the time step used to move the wake, if it is dynamic
+    /// - `freestream_velocity`: the air velocity relative to the ground, as in `do_step`
+    /// - `reference_frame_velocity`: the velocity of the reference frame, i.e., of the body,
+    ///   relative to the ground, in world axes
+    pub fn do_steady_state_step(
+        &mut self,
+        time: Float,
+        time_step: Float,
+        freestream_velocity: &[SpatialVector],
+        reference_frame_velocity: FrameVector<World>,
+    ) -> SimulationResult {
+        let motion = AppliedMotion::at_rest(
+            self.line_force_model.pose,
+            self.line_force_model.rotation_type,
+            reference_frame_velocity,
+        );
+
+        self.solve_time_step(time, time_step, freestream_velocity, &motion, false)
+    }
+
+    /// Solves one time step with the given motion. The flow history is only used and updated if
+    /// `use_history` is true.
+    fn solve_time_step(
+        &mut self,
+        time: Float,
+        time_step: Float,
+        freestream_velocity: &[SpatialVector],
+        motion: &AppliedMotion,
+        use_history: bool,
+    ) -> SimulationResult {
+        let motion = *motion;
+
         self.line_force_model.set_dynamic_stall_time_step(time_step);
 
         let nr_ctrl_points = self.line_force_model.nr_span_lines();
@@ -285,7 +374,7 @@ impl Simulation {
         let first_time_step = !self.first_time_step_completed;
 
         if first_time_step {
-            self.initialize(ctrl_points_air_velocity, time_step, &motion);
+            self.initialize(ctrl_points_air_velocity, time_step, &motion, use_history);
         }
 
         let pose = self.line_force_model.pose;
@@ -372,10 +461,11 @@ impl Simulation {
 
         self.previous_circulation_strength = solver_result.circulation_strength.clone();
 
-        let ctrl_point_acceleration = self.flow_acceleration(
-            &solver_result.output_ctrl_points_velocity,
-            time_step
-        );
+        let ctrl_point_acceleration = if use_history {
+            self.flow_acceleration(&solver_result.output_ctrl_points_velocity, time_step)
+        } else {
+            vec![FrameVector::zero(); nr_ctrl_points]
+        };
 
         let simulation_result = self.line_force_model.calculate_simulation_result(
             &solver_result, 

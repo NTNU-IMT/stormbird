@@ -6,9 +6,9 @@
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
-use stormath::frame::{FrameVector, RigidBodyVelocity};
+use stormath::frame::FrameVector;
 
-use crate::common_utils::motion::{MotionInput, PoseInput, VelocityInput};
+use crate::common_utils::motion::{MotionInput, PoseInput};
 
 use crate::controller::builder::ControllerBuilder;
 use crate::controller::measurements::SpanwiseMeasurementBuilder;
@@ -21,10 +21,10 @@ use crate::line_force_model::builder::single_wing::WingBuilder;
 use crate::section_models::SectionModel;
 use crate::section_models::foil::Foil;
 use crate::section_models::rotating_cylinder::RotatingCylinder;
-use crate::wind::inflow_corrections::{InflowCorrections, InflowCorrectionsSingleDirection};
 use crate::wind::wind_condition::discretized_spectrum::DiscretizedSpectrum;
 use crate::wind::environment::WindEnvironment;
 use crate::wind::wind_condition::WindCondition;
+use crate::test_utils::tolerance;
 
 const SHIP_VELOCITY: Float = 6.0;
 
@@ -146,32 +146,91 @@ fn flow_measurements_are_available_without_controller() {
 }
 
 #[test]
-fn scalar_and_vector_ship_velocity_give_the_same_freestream() {
-    let model = model(None);
+/// The freestream is the true wind only, and the ship speed becomes the reference frame velocity of
+/// the simulation, along the heading of the ship
+fn ship_speed_is_the_reference_frame_velocity() {
+    let mut model = model(None);
 
-    let wind_condition = beam_wind();
-
-    let from_scalar = model.freestream_velocity(&wind_condition, SHIP_VELOCITY, 0.0, 0.1);
-    let from_vector = model.freestream_velocity_with_ship_velocity_vector(
-        &wind_condition,
-        model.ship_velocity_vector(SHIP_VELOCITY),
-        0.0,
-        0.1,
-    );
-
-    assert_eq!(from_scalar, from_vector);
-
-    // The ship moves in the opposite direction of the zero direction vector, so the apparent wind
-    // from the ship velocity alone is along the zero direction vector
     let no_wind = WindCondition::new_constant(0.0, 0.0);
 
-    let ship_only = model.freestream_velocity(&no_wind, SHIP_VELOCITY, 0.0, 0.1);
+    let freestream = model.freestream_velocity(&no_wind, 0.0);
 
-    let expected = SHIP_VELOCITY * model.wind_environment.zero_direction_vector;
+    assert!(freestream.iter().all(|velocity| velocity.length() == 0.0));
 
-    for velocity in ship_only.iter().take(model.lifting_line_simulation.line_force_model.nr_span_lines()) {
-        assert!((*velocity - expected).length() < 1e-9);
-    }
+    model.do_step(0.0, 0.1, &no_wind, SHIP_VELOCITY);
+
+    // The default thrust direction is (-1, 0, 0), i.e., opposite of the default zero direction
+    // vector, so the apparent wind from the ship velocity is along the zero direction vector
+    let reference_frame_velocity = model.lifting_line_simulation.reference_frame_velocity().raw();
+
+    assert!((reference_frame_velocity - SpatialVector::new(-SHIP_VELOCITY, 0.0, 0.0)).length() < 1e-12);
+}
+
+#[test]
+/// The ship velocity follows the heading, but not the roll and the pitch
+fn ship_velocity_is_horizontal_along_the_heading() {
+    let mut model = model(None);
+
+    let heading = Float::to_radians(30.0);
+
+    model.set_motion(MotionInput::static_pose(PoseInput::from_euler_angles(
+        SpatialVector::default(),
+        SpatialVector::new(Float::to_radians(10.0), Float::to_radians(-8.0), heading),
+        model.lifting_line_simulation.line_force_model.rotation_type,
+    ))).unwrap();
+
+    let reference_frame_velocity = model.reference_frame_velocity_from_ship_speed(SHIP_VELOCITY).raw();
+
+    let expected = -SHIP_VELOCITY * SpatialVector::new(heading.cos(), heading.sin(), 0.0);
+
+    assert!(
+        (reference_frame_velocity - expected).length() < tolerance(1e-9, 1e-5),
+        "U_ref: {:?}, expected: {:?}", reference_frame_velocity, expected
+    );
+    assert_eq!(reference_frame_velocity[2], 0.0);
+}
+
+#[test]
+fn motion_input_with_a_reference_frame_velocity_is_an_error() {
+    let mut model = model(None);
+
+    let motion = MotionInput::static_pose(PoseInput::Pose(model.lifting_line_simulation.line_force_model.pose))
+        .with_reference_frame_velocity(FrameVector::new(-5.0, 0.0, 0.0));
+
+    assert!(model.set_motion(motion).is_err());
+}
+
+#[test]
+/// A symmetry plane that is not normal to the up direction would be crossed by the ship velocity
+fn symmetry_plane_must_be_normal_to_the_up_direction() {
+    let mut builder = CompleteSailModelBuilder {
+        lifting_line_simulation: simulation_builder(),
+        wind_environment: WindEnvironment::default(),
+        controller: None,
+        settings: Default::default(),
+    };
+
+    let mut json: serde_json::Value = serde_json::to_value(&builder).unwrap();
+
+    json["lifting_line_simulation"]["simulation_settings"]["QuasiSteady"]["wake"]["symmetry_condition"] =
+        serde_json::Value::String("Z".to_string());
+
+    assert!(CompleteSailModel::new_from_string(&json.to_string()).is_ok());
+
+    json["lifting_line_simulation"]["simulation_settings"]["QuasiSteady"]["wake"]["symmetry_condition"] =
+        serde_json::Value::String("Y".to_string());
+
+    assert!(CompleteSailModel::new_from_string(&json.to_string()).is_err());
+
+    builder.wind_environment.up_direction = SpatialVector::new(0.0, 0.0, -1.0);
+    builder.wind_environment.wind_rotation_axis = SpatialVector::new(0.0, 0.0, 1.0);
+
+    let mut json: serde_json::Value = serde_json::to_value(&builder).unwrap();
+
+    json["lifting_line_simulation"]["simulation_settings"]["QuasiSteady"]["wake"]["symmetry_condition"] =
+        serde_json::Value::String("Z".to_string());
+
+    assert!(CompleteSailModel::new_from_string(&json.to_string()).is_ok());
 }
 
 fn relative_difference(a: SpatialVector, b: SpatialVector) -> Float {
@@ -276,85 +335,10 @@ fn steady_state_result_matches_the_final_sail_settings() {
 
     let result = model.simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0);
 
-    let freestream_velocity = model.freestream_velocity(&beam_wind(), SHIP_VELOCITY, 0.0, 0.1);
-
-    let rerun = model.lifting_line_simulation.do_step(0.0, 1.0, &freestream_velocity);
+    let rerun = model.do_step(0.0, 1.0, &beam_wind(), SHIP_VELOCITY);
 
     assert!(
         relative_difference(result.integrated_forces_sum(), rerun.integrated_forces_sum()) < 1e-3,
         "result: {:?}, rerun: {:?}", result.integrated_forces_sum(), rerun.integrated_forces_sum()
-    );
-}
-
-#[test]
-/// The inflow corrections should be looked up with the apparent wind direction that includes the
-/// linear motion of the sails, so that giving the ship velocity as a ship velocity, or as motion of
-/// the sails, gives the same corrections
-fn inflow_corrections_include_the_motion_of_the_sails() {
-    let mut model = model(None);
-
-    let nr_ctrl_points = model.lifting_line_simulation.line_force_model.nr_span_lines();
-
-    let wing_indices = model.lifting_line_simulation.line_force_model.wing_indices.clone();
-
-    let heights: Vec<Float> = model.lifting_line_simulation.line_force_model.world_geometry.ctrl_points
-        .iter()
-        .map(|point| point[2])
-        .collect();
-
-    // Corrections that are different for head wind and beam wind
-    let single_direction = |magnitude: Float| InflowCorrectionsSingleDirection {
-        height_values: heights.clone(),
-        magnitude_corrections: vec![magnitude; nr_ctrl_points],
-        angle_corrections: vec![0.0; nr_ctrl_points],
-        wing_indices: wing_indices.clone(),
-    };
-
-    model.wind_environment.inflow_corrections = Some(InflowCorrections {
-        apparent_wind_directions: vec![-Float::to_radians(180.0), 0.0, Float::to_radians(180.0)],
-        corrections: vec![single_direction(0.5), single_direction(1.5), single_direction(0.5)],
-    });
-
-    let wind_condition = beam_wind();
-    let ship_velocity_vector = model.ship_velocity_vector(SHIP_VELOCITY);
-
-    let with_ship_velocity = model.freestream_velocity_with_ship_velocity_vector(
-        &wind_condition,
-        ship_velocity_vector,
-        0.0,
-        0.1,
-    );
-
-    // The sails move with the ship velocity, given as a body velocity with a fixed pose
-    let pose = PoseInput::Pose(model.lifting_line_simulation.line_force_model.pose);
-
-    model.lifting_line_simulation.set_motion(MotionInput::given(
-        pose,
-        VelocityInput::World(RigidBodyVelocity {
-            linear: FrameVector::from_raw(ship_velocity_vector),
-            angular: FrameVector::zero(),
-        })
-    )).unwrap();
-
-    let with_sail_motion = model.freestream_velocity_with_ship_velocity_vector(
-        &wind_condition,
-        SpatialVector::default(),
-        0.0,
-        0.1,
-    );
-
-    // The freestream with the sail motion does not include the ship velocity, so the corrected
-    // velocities differ, but the correction factor should be the same
-    let true_wind = model.wind_environment.steady_true_wind_velocity_vector_at_location(
-        &wind_condition,
-        model.lifting_line_simulation.line_force_model.world_geometry.ctrl_points[0].raw()
-    );
-
-    let factor_ship_velocity = with_ship_velocity[0].length() / (true_wind - ship_velocity_vector).length();
-    let factor_sail_motion = with_sail_motion[0].length() / true_wind.length();
-
-    assert!(
-        (factor_ship_velocity - factor_sail_motion).abs() < 1e-9,
-        "factor with ship velocity: {}, with sail motion: {}", factor_ship_velocity, factor_sail_motion
     );
 }

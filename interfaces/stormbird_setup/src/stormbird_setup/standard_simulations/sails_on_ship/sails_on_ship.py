@@ -133,7 +133,8 @@ class SailsOnShip(StormbirdSetupBaseModel):
         WindEnvironment.linear_velocity_from_ship_velocity.
         '''
         return self.wind_environment().linear_velocity_from_ship_velocity(
-            float(condition.ship_velocity)
+            float(condition.ship_velocity),
+            thrust_direction = self.forward_direction.vector()
         )
 
     def apparent_wind_at_mid_span(self, condition: ShipTestCondition) -> list[SpatialVector]:

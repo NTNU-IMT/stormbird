@@ -54,8 +54,9 @@ class ForceTuningCase(StormbirdSetupBaseModel):
     """
     ship_velocity: float = 0.0
     """
-    The ship velocity in the measurement. The ship is assumed to sail opposite of the zero direction
-    vector in the wind environment, as in the complete sail model.
+    The ship velocity in the measurement. The ship sails along the horizontal part of the thrust
+    direction in the settings, as in the complete sail model. The ship is not rotated, so the body
+    axes are the same as the global axes.
     """
     local_wing_angles: list[float]
     """
@@ -98,7 +99,29 @@ class ForceTuningSettings(StormbirdSetupBaseModel):
     reference_height: float = 10.0
     """
     The height where the apparent wind direction of each case is computed, which is the direction
-    that the corrections belong to. The default is the same as in the complete sail model.
+    that the corrections belong to. Used as the `apparent_wind_reference_height` of the tuned
+    corrections. The default is the same as the default in the inflow corrections.
+    """
+    reference_direction: SpatialVector = Field(
+        default_factory=lambda: SpatialVector(x=1.0)
+    )
+    """
+    The reference direction of the tuned corrections, in body axes, see
+    `InflowCorrections.reference_direction`.
+    """
+    rotation_axis: SpatialVector = Field(
+        default_factory=lambda: SpatialVector(z=-1.0)
+    )
+    """
+    The rotation axis of the tuned corrections, in body axes, see `InflowCorrections.rotation_axis`.
+    The up direction of the corrections, which gives the heights, is the opposite direction.
+    """
+    thrust_direction: SpatialVector = Field(
+        default_factory=lambda: SpatialVector(x=-1.0)
+    )
+    """
+    The thrust direction of the ship, which gives the direction of the ship velocity. Should be the
+    same as in the settings of the complete sail model that the corrections are used in.
     """
     finite_difference_step: float = 1e-4
     """
@@ -113,7 +136,8 @@ class ForceTuningCaseResult(StormbirdSetupBaseModel):
     '''
     apparent_wind_direction: float
     """
-    The apparent wind direction of the case, computed at the reference height
+    The apparent wind direction of the case, computed at the reference height, relative to the
+    ship, as in the inflow corrections
     """
     magnitude_corrections: list[float]
     """
@@ -190,14 +214,45 @@ class InflowCorrectionsForceTuner(StormbirdSetupBaseModel):
                 "The force tuning of the inflow corrections requires quasi-steady simulation settings"
             )
 
+    def linear_velocity(self, case: ForceTuningCase) -> SpatialVector:
+        '''
+        Returns the linear velocity that is added to the true wind for the apparent wind of a case
+        '''
+        return self.wind_environment.linear_velocity_from_ship_velocity(
+            case.ship_velocity,
+            thrust_direction = self.settings.thrust_direction
+        )
+
     def apparent_wind_direction(self, case: ForceTuningCase) -> float:
         '''
-        Returns the apparent wind direction of a case, computed at the reference height
+        Returns the apparent wind direction of a case, relative to the ship, as in the inflow
+        corrections. It is computed from the steady apparent wind at the reference height, along
+        the up direction of the corrections from the body origin.
+
+        **Note**: Stormbird interpolates the apparent wind at the reference height from the control
+        points of each sail, so the direction there can differ slightly when the wind varies with
+        height.
         '''
-        return self.wind_environment.apparent_wind_direction_from_condition_and_linear_velocity(
+        corrections = self.empty_inflow_corrections()
+
+        apparent_wind = self.wind_environment.steady_apparent_wind_velocity_vector_at_location(
             case.wind_condition,
-            self.wind_environment.linear_velocity_from_ship_velocity(case.ship_velocity),
-            self.settings.reference_height
+            corrections.up_direction() * self.settings.reference_height,
+            self.linear_velocity(case)
+        )
+
+        return corrections.apparent_wind_direction(apparent_wind)
+
+    def empty_inflow_corrections(self) -> InflowCorrections:
+        '''
+        Inflow corrections without any corrections, but with the conventions in the settings
+        '''
+        return InflowCorrections(
+            apparent_wind_directions = [],
+            corrections = [],
+            reference_direction = self.settings.reference_direction,
+            rotation_axis = self.settings.rotation_axis,
+            apparent_wind_reference_height = self.settings.reference_height
         )
 
     def sail_forces(
@@ -277,11 +332,13 @@ class InflowCorrectionsForceTuner(StormbirdSetupBaseModel):
                     "separately, e.g., with tune_case."
                 )
 
-        inflow_corrections = InflowCorrections(
-            apparent_wind_directions = [
-                result.apparent_wind_direction for result in sorted_results
-            ],
-            corrections = [result.inflow_corrections() for result in sorted_results]
+        inflow_corrections = self.empty_inflow_corrections().model_copy(
+            update = {
+                "apparent_wind_directions": [
+                    result.apparent_wind_direction for result in sorted_results
+                ],
+                "corrections": [result.inflow_corrections() for result in sorted_results]
+            }
         )
 
         return ForceTuningResult(
@@ -352,16 +409,36 @@ class _CaseEvaluator:
         if case.internal_states is not None:
             self.simulation.set_internal_state(case.internal_states)
 
-        # Only the control points, as the simulation is quasi-steady
-        self.ctrl_points = self.simulation.get_freestream_velocity_points()
+        # The ship velocity is the velocity of the reference frame, and the ship is not rotated
+        reference_frame_velocity = tuner.linear_velocity(case) * -1.0
 
-        self.wind_condition = pystormbird.wind.WindCondition.from_json_string(
+        self.simulation.set_motion(
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0],
+            reference_frame_velocity = reference_frame_velocity.as_list()
+        )
+
+        wind_condition = pystormbird.wind.WindCondition.from_json_string(
             case.wind_condition.to_json_string()
         )
 
-        self.linear_velocity = tuner.wind_environment.linear_velocity_from_ship_velocity(
-            case.ship_velocity
-        ).as_list()
+        wind_environment = tuner.wind_environment.model_copy(
+            update = {"inflow_corrections": None}
+        )
+
+        wind_environment_rust = pystormbird.wind.WindEnvironment(
+            wind_environment.to_json_string()
+        )
+
+        # The freestream is the true wind, as the simulation adds the velocity of the ship. Only
+        # the control points, as the simulation is quasi-steady.
+        self.freestream_velocity = [
+            wind_environment_rust.steady_true_wind_velocity_vector_at_location(
+                condition = wind_condition,
+                location = point
+            )
+            for point in self.simulation.get_freestream_velocity_points()
+        ]
 
         self.reference_force = sum(
             force.length() for force in case.target_forces
@@ -376,26 +453,14 @@ class _CaseEvaluator:
         angle_corrections: list[float]
     ) -> list[SpatialVector]:
         # The corrections are given for a single direction, so they are used for all directions
-        inflow_corrections = InflowCorrections(
-            apparent_wind_directions = [0.0],
-            corrections = [_constant_corrections(magnitude_corrections, angle_corrections)]
+        inflow_corrections = self.tuner.empty_inflow_corrections().model_copy(
+            update = {
+                "apparent_wind_directions": [0.0],
+                "corrections": [_constant_corrections(magnitude_corrections, angle_corrections)]
+            }
         )
 
-        wind_environment = self.tuner.wind_environment.model_copy(
-            update = {"inflow_corrections": inflow_corrections}
-        )
-
-        wind_environment_rust = self.pystormbird.wind.WindEnvironment(
-            wind_environment.to_json_string()
-        )
-
-        freestream_velocity = wind_environment_rust.apparent_wind_velocity_vectors_at_ctrl_points_with_corrections_applied(
-            condition = self.wind_condition,
-            ctrl_points = self.ctrl_points,
-            linear_velocity = self.linear_velocity,
-            time = 0.0,
-            wing_indices = self.wing_indices
-        )
+        self.simulation.set_inflow_corrections(inflow_corrections.to_json_string())
 
         # Makes the result independent of the previous evaluations, which is needed for the finite
         # difference approximations in the optimization
@@ -404,7 +469,7 @@ class _CaseEvaluator:
         result = self.simulation.do_step(
             time = 0.0,
             time_step = 1.0,
-            freestream_velocity = freestream_velocity
+            freestream_velocity = self.freestream_velocity
         )
 
         return [

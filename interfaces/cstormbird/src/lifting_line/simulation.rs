@@ -274,51 +274,15 @@ pub extern "C" fn lifting_line_simulation_set_motion(
         -STORMBIRD_ERROR_INVALID_INPUT
     };
 
-    let velocities_given = !velocity_linear.is_null() || !velocity_angular.is_null();
-
-    let body_velocity = match body_velocity_type {
-        STORMBIRD_BODY_VELOCITY_STATIC | STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE => {
-            if velocities_given {
-                return invalid_input(
-                    "the velocities are only used with STORMBIRD_BODY_VELOCITY_GIVEN, and must \
-                    be null otherwise".to_string()
-                );
-            }
-
-            if body_velocity_type == STORMBIRD_BODY_VELOCITY_STATIC {
-                BodyVelocityInput::Static
-            } else {
-                BodyVelocityInput::FiniteDifference
-            }
-        },
-        STORMBIRD_BODY_VELOCITY_GIVEN => {
-            if velocity_linear.is_null() || velocity_angular.is_null() {
-                set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!(
-                    "{}: both velocities must be given with STORMBIRD_BODY_VELOCITY_GIVEN",
-                    function_name
-                ));
-
-                return -STORMBIRD_ERROR_NULL_POINTER;
-            }
-
-            let linear = unsafe { vector_from_c(velocity_linear) };
-            let angular = unsafe { vector_from_c(velocity_angular) };
-
-            let velocity = if velocity_in_body_frame {
-                VelocityInput::Body(RigidBodyVelocity {
-                    linear: FrameVector::from_raw(linear),
-                    angular: FrameVector::from_raw(angular),
-                })
-            } else {
-                VelocityInput::World(RigidBodyVelocity {
-                    linear: FrameVector::from_raw(linear),
-                    angular: FrameVector::from_raw(angular),
-                })
-            };
-
-            BodyVelocityInput::Given(velocity)
-        },
-        _ => return invalid_input(format!("unknown body velocity type: {}", body_velocity_type))
+    let body_velocity = match body_velocity_from_c(
+        function_name,
+        body_velocity_type,
+        velocity_linear,
+        velocity_angular,
+        velocity_in_body_frame,
+    ) {
+        Ok(body_velocity) => body_velocity,
+        Err(code) => return code,
     };
 
     let reference_frame_velocity = if set_reference_frame_velocity {
@@ -788,4 +752,70 @@ pub extern "C" fn lifting_line_simulation_set_internal_state_piecewise_constant(
         values,
         nr_values
     )
+}
+
+/// The body velocity input from the arguments of the C functions that set the motion, see
+/// `lifting_line_simulation_set_motion`. Returns the negative error code on error, with the last
+/// error set.
+pub(crate) fn body_velocity_from_c(
+    function_name: &str,
+    body_velocity_type: i32,
+    velocity_linear: *const f64,
+    velocity_angular: *const f64,
+    velocity_in_body_frame: bool,
+) -> Result<BodyVelocityInput, i32> {
+    let invalid_input = |message: String| {
+        set_last_error(STORMBIRD_ERROR_INVALID_INPUT, format!("{}: {}", function_name, message));
+
+        -STORMBIRD_ERROR_INVALID_INPUT
+    };
+
+    let velocities_given = !velocity_linear.is_null() || !velocity_angular.is_null();
+
+    let body_velocity = match body_velocity_type {
+        STORMBIRD_BODY_VELOCITY_STATIC | STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE => {
+            if velocities_given {
+                return Err(invalid_input(
+                    "the velocities are only used with STORMBIRD_BODY_VELOCITY_GIVEN, and must \
+                    be null otherwise".to_string()
+                ));
+            }
+
+            if body_velocity_type == STORMBIRD_BODY_VELOCITY_STATIC {
+                BodyVelocityInput::Static
+            } else {
+                BodyVelocityInput::FiniteDifference
+            }
+        },
+        STORMBIRD_BODY_VELOCITY_GIVEN => {
+            if velocity_linear.is_null() || velocity_angular.is_null() {
+                set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!(
+                    "{}: both velocities must be given with STORMBIRD_BODY_VELOCITY_GIVEN",
+                    function_name
+                ));
+
+                return Err(-STORMBIRD_ERROR_NULL_POINTER);
+            }
+
+            let linear = unsafe { vector_from_c(velocity_linear) };
+            let angular = unsafe { vector_from_c(velocity_angular) };
+
+            let velocity = if velocity_in_body_frame {
+                VelocityInput::Body(RigidBodyVelocity {
+                    linear: FrameVector::from_raw(linear),
+                    angular: FrameVector::from_raw(angular),
+                })
+            } else {
+                VelocityInput::World(RigidBodyVelocity {
+                    linear: FrameVector::from_raw(linear),
+                    angular: FrameVector::from_raw(angular),
+                })
+            };
+
+            BodyVelocityInput::Given(velocity)
+        },
+        _ => return Err(invalid_input(format!("unknown body velocity type: {}", body_velocity_type)))
+    };
+
+    Ok(body_velocity)
 }

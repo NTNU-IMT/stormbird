@@ -14,6 +14,8 @@ use super::CompleteSailModel;
 use super::settings::CompleteSailModelSettings;
 
 use crate::error::Error;
+use crate::lifting_line::simulation::Simulation as LiftingLineSimulation;
+use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,13 +52,27 @@ impl CompleteSailModelBuilder {
 
     /// Builds the complete sail model
     ///
+    /// The inflow corrections of the wind environment, if any, are given to the line force model,
+    /// where they are applied to the felt velocity.
+    ///
     /// # Errors
-    /// If the settings are not valid, see [`CompleteSailModelSettings::check_settings`], or if the
-    /// lifting line simulation or the controller can not be built.
+    /// If the settings are not valid, see [`CompleteSailModelSettings::check_settings`], if the
+    /// inflow corrections are not valid, if the lifting line simulation or the controller can not
+    /// be built, or if the wake has a symmetry plane that is not normal to the `up_direction` of
+    /// the wind environment, as the ship then moves through the plane.
     pub fn build(&self) -> Result<CompleteSailModel, Error> {
         self.settings.check_settings()?;
 
-        let lifting_line_simulation = self.lifting_line_simulation.build()?;
+        if let Some(inflow_corrections) = &self.wind_environment.inflow_corrections {
+            inflow_corrections.check()?;
+        }
+
+        let mut lifting_line_simulation = self.lifting_line_simulation.build()?;
+
+        self.check_symmetry_plane(&lifting_line_simulation)?;
+
+        lifting_line_simulation.line_force_model.inflow_corrections =
+            self.wind_environment.inflow_corrections.clone();
 
         let line_force_model = &lifting_line_simulation.line_force_model;
 
@@ -75,5 +91,31 @@ impl CompleteSailModelBuilder {
             settings: self.settings.clone(),
             default_spanwise_measurement,
         })
+    }
+
+    /// Checks that the symmetry plane of the wake, if any, is normal to the up direction of the
+    /// wind environment, so that the ship velocity, which is horizontal, is along the plane
+    fn check_symmetry_plane(&self, simulation: &LiftingLineSimulation) -> Result<(), Error> {
+        let normal_index = match simulation.wake_data.symmetry_condition() {
+            SymmetryCondition::NoSymmetry => return Ok(()),
+            SymmetryCondition::X => 0,
+            SymmetryCondition::Y => 1,
+            SymmetryCondition::Z => 2,
+        };
+
+        let up_direction = self.wind_environment.up_direction;
+
+        let normal_to_plane = (0..3)
+            .filter(|index| *index != normal_index)
+            .all(|index| up_direction[index] == 0.0);
+
+        if !normal_to_plane {
+            return Err(Error::invalid_input(format!(
+                "The symmetry plane of the wake ({:?}) must be normal to the up direction of the                  wind environment ({:?}), as the ship moves horizontally",
+                simulation.wake_data.symmetry_condition(), up_direction
+            )));
+        }
+
+        Ok(())
     }
 }

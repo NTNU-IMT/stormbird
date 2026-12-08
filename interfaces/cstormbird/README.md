@@ -66,12 +66,13 @@ The main functions are:
 
 - `complete_sail_model_simulate_steady_state_condition` and `complete_sail_model_simulate_optimal_steady_state_condition`: steady state simulations, where the controller, if any, is iterated until it converges. The `_simple_output` versions write the total force, moment and input power of each sail to an array of `SingleSailResult`.
 - `complete_sail_model_do_step` and `complete_sail_model_do_multiple_steps`: time-domain simulations with the current sail settings.
-- `complete_sail_model_freestream_velocity`: the apparent wind at all the points where the simulation needs it.
+- `complete_sail_model_freestream_velocity`: the true wind at all the points where the simulation needs it. The ship velocity, the motion and the inflow corrections are applied inside the simulation.
+- `complete_sail_model_set_motion`: the motion of the ship for the next time step (pose and body velocity, see `lifting_line_simulation_set_motion`), without the reference frame velocity, which follows the ship speed.
 - `complete_sail_model_apply_controller_based_on_wind_condition`, `_based_on_freestream` and `_based_on_simulation_result`: updates of the sail settings with the controller.
 - `complete_sail_model_set_local_wing_angles`, `complete_sail_model_set_internal_state`, and the getters `complete_sail_model_local_wing_angles` and `complete_sail_model_internal_state`.
 - `complete_sail_model_set_internal_state_linear` and `complete_sail_model_set_internal_state_piecewise_constant`: internal states that vary along the span of a single sail.
 
-By default, the ship velocity is a scalar, and the ship is assumed to move in the opposite direction of the `zero_direction_vector` in the wind environment. The versions of the functions that end with `_with_ship_velocity_vector` take the velocity of the ship as a vector of 3 doubles instead, e.g., when it comes from an external motion simulation: `complete_sail_model_simulate_steady_state_condition_with_ship_velocity_vector`, `complete_sail_model_simulate_optimal_steady_state_condition_with_ship_velocity_vector`, `complete_sail_model_do_step_with_ship_velocity_vector` and `complete_sail_model_freestream_velocity_with_ship_velocity_vector`. `complete_sail_model_ship_velocity_vector` returns the vector that corresponds to a scalar ship velocity.
+The ship velocity is given as a scalar ship speed in each call. The ship moves along the `thrust_direction` in the settings of the model (body axes), rotated with the current pose and projected onto the horizontal plane of the wind environment, so that it follows the heading, but not the roll and the pitch. The ship velocity is the velocity of the reference frame that the pose is relative to, which `complete_sail_model_reference_frame_velocity_from_ship_speed` returns. For a general velocity of the ship, e.g., from an external motion simulation, the steady state functions have versions that end with `_with_reference_frame_velocity`, which take the velocity as a vector of 3 doubles in world axes: `complete_sail_model_simulate_steady_state_condition_with_reference_frame_velocity` and `complete_sail_model_simulate_optimal_steady_state_condition_with_reference_frame_velocity`. In the time domain, a general reference frame velocity is set on a `LiftingLineSimulation` with `lifting_line_simulation_set_motion`.
 
 ```c
 #include "cstormbird.h"
@@ -86,11 +87,11 @@ complete_sail_model_simulate_steady_state_condition_simple_output(
     model, wind, 5.0, 1.0, results, nr_sails
 );
 
-/* The same condition, with the ship velocity given as a vector */
-double ship_velocity_vector[3] = {-5.0, 0.0, 0.0};
+/* The same condition, with the ship velocity given as a vector in world axes */
+double reference_frame_velocity[3] = {-5.0, 0.0, 0.0};
 
-SimulationResult *result = complete_sail_model_simulate_steady_state_condition_with_ship_velocity_vector(
-    model, wind, ship_velocity_vector, 1.0
+SimulationResult *result = complete_sail_model_simulate_steady_state_condition_with_reference_frame_velocity(
+    model, wind, reference_frame_velocity, 1.0
 );
 
 simulation_result_drop(result);

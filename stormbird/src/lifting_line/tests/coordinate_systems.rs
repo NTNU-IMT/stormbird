@@ -145,20 +145,20 @@ fn compare_coordinate_systems(angle_of_attack: Float, check_viscous_lift: bool) 
         );
     }
 
-    // The felt velocity minus the rotational motion is returned in world axes, as it is used
-    // together with the world geometry, e.g., in the measurements of the apparent wind direction
+    // The felt velocity minus the rotational motion is returned in body axes, as it is used
+    // together with the body geometry, e.g., in the measurements of the apparent wind direction
     // for the controller. There is no rotational motion here, so it is the felt velocity of the
-    // world result.
+    // body result.
     let felt_velocity_from_helper = result_body.felt_velocity_minus_rotational_motion();
 
-    let felt_velocities = felt_velocity_from_helper.iter().zip(&result_world.force_input.velocity);
+    let felt_velocities = felt_velocity_from_helper.iter().zip(&result_body.force_input.velocity);
 
     for (i, (from_helper, expected)) in felt_velocities.enumerate() {
         let difference = (*from_helper - *expected).length();
 
         assert!(
             difference < 1.0e-6 * expected.length(),
-            "Felt velocity at control point {}: from the helper {:?}, world result {:?}",
+            "Felt velocity at control point {}: from the helper {:?}, body result {:?}",
             i, from_helper, expected
         );
     }

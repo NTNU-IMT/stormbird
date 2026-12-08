@@ -103,14 +103,11 @@ class WindEnvironment:
         condition: WindCondition,
         linear_velocity: list[float],
         height: float = 10.0
-    ) -> float: ...
-
-    def apparent_wind_velocity_vectors_at_ctrl_points_with_corrections_applied(
-        self,
-        *,
-        condition: WindCondition,
-        ctrl_points: list[list[float]],
-        linear_velocity: list[float],
-        time: float,
-        wing_indices: list[list[int]]
-    ) -> list[list[float]]: ...
+    ) -> float:
+        """
+        The apparent wind direction in the global coordinate system, from the steady true wind at
+        the given height above the water plane and the linear velocity. Measured from the
+        `zero_direction_vector`, around the `wind_rotation_axis`. The inflow corrections are looked
+        up with a direction relative to the ship, in body axes, instead.
+        """
+        ...

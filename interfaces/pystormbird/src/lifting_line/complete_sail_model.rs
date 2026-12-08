@@ -9,6 +9,9 @@ use crate::error::to_py_err;
 
 use stormbird::lifting_line::complete_sail_model::CompleteSailModel as CompleteSailModelRust;
 use stormath::spatial_vector::SpatialVector;
+use stormath::frame::FrameVector;
+
+use super::simulation::motion_input_from_python;
 
 use crate::wind::wind_condition::WindCondition;
 
@@ -164,41 +167,37 @@ impl CompleteSailModel {
         );
     }
 
-    /// The freestream velocity at all the points where it is needed by the simulation. That is,
-    /// the apparent wind, including the effect of the ship velocity and inflow corrections.
-    ///
-    /// The `time_step` is the time step of the next `do_step`. It is only used when the motion of
-    /// the sails is set with finite difference velocities, to compute the velocity of the sails,
-    /// which is part of the apparent wind direction used for the inflow corrections.
+    /// The freestream velocity at all the points where it is needed by the simulation, in the
+    /// global coordinate system. This is the true wind only. The velocity of the ship and the
+    /// motion of the sails are added by the simulation itself, as is the effect of the inflow
+    /// corrections.
     #[pyo3(signature=(
         *,
         wind_condition,
-        ship_velocity,
-        time,
-        time_step
+        time
     ))]
     pub fn freestream_velocity(
         &self,
         wind_condition: WindCondition,
-        ship_velocity: f64,
         time: f64,
-        time_step: f64
     ) -> Vec<[f64; 3]> {
         let freestream_velocity = self.data.freestream_velocity(
             &wind_condition.data,
-            ship_velocity,
             time,
-            time_step
         );
 
         freestream_velocity.iter().map(|v| v.0).collect()
     }
 
+    /// Applies the controller based on a freestream velocity, e.g., from `freestream_velocity`.
+    /// The `ship_velocity` is the speed of the ship, which gives the velocity of the reference
+    /// frame used for the apparent wind.
     #[pyo3(signature=(
         *,
         time,
         time_step,
         loading,
+        ship_velocity,
         freestream_velocity
     ))]
     pub fn apply_controller_based_on_freestream(
@@ -206,6 +205,7 @@ impl CompleteSailModel {
         time: f64,
         time_step: f64,
         loading: f64,
+        ship_velocity: f64,
         freestream_velocity: Vec<[f64; 3]>
     ) {
         let freestream_velocity_rs: Vec<SpatialVector> = freestream_velocity.iter().map(
@@ -216,6 +216,7 @@ impl CompleteSailModel {
             time,
             time_step,
             loading,
+            ship_velocity,
             &freestream_velocity_rs
         );
     }
@@ -309,29 +310,68 @@ impl CompleteSailModel {
         self.data.has_controller()
     }
 
-    /// The velocity vector of the ship for the given ship velocity. The ship is assumed to move in
-    /// the opposite direction of the `zero_direction_vector` in the wind environment.
-    pub fn ship_velocity_vector(&self, ship_velocity: f64) -> [f64; 3] {
-        self.data.ship_velocity_vector(ship_velocity).0
+    #[pyo3(signature=(
+        translation,
+        rotation,
+        *,
+        body_velocity = "static",
+        velocity_linear = None,
+        velocity_angular = None,
+        velocity_in_body_frame = true,
+    ))]
+    /// Sets the motion of the sails for the next time step, with the same arguments as
+    /// `Simulation.set_motion`. The velocity of the ship is not part of the motion, as it is given
+    /// by the ship velocity in each call to the model. Given linear velocities are therefore the
+    /// velocities relative to the moving ship.
+    pub fn set_motion(
+        &mut self,
+        translation: [f64; 3],
+        rotation: [f64; 3],
+        body_velocity: &str,
+        velocity_linear: Option<[f64; 3]>,
+        velocity_angular: Option<[f64; 3]>,
+        velocity_in_body_frame: bool,
+    ) -> PyResult<()> {
+        let motion = motion_input_from_python(
+            translation,
+            rotation,
+            body_velocity,
+            velocity_linear,
+            velocity_angular,
+            velocity_in_body_frame,
+            None,
+            self.data.lifting_line_simulation.line_force_model.rotation_type,
+        )?;
+
+        self.data.set_motion(motion).map_err(
+            |e| to_py_err("Failed to set the motion", e)
+        )
     }
 
-    /// Same as `simulate_steady_state_condition`, but with the velocity of the ship given as a
-    /// vector
+    /// The velocity of the reference frame, in the global coordinate system, for the given ship
+    /// velocity. The ship moves along the thrust direction in the settings, rotated with the
+    /// current pose and projected onto the horizontal plane.
+    pub fn reference_frame_velocity_from_ship_speed(&self, ship_velocity: f64) -> [f64; 3] {
+        self.data.reference_frame_velocity_from_ship_speed(ship_velocity).raw().0
+    }
+
+    /// Same as `simulate_steady_state_condition`, but with the velocity of the reference frame
+    /// given as a vector in the global coordinate system.
     #[pyo3(signature=(
         *,
         wind_condition,
-        ship_velocity_vector,
+        reference_frame_velocity,
         controller_loading
     ))]
-    pub fn simulate_steady_state_condition_with_ship_velocity_vector(
+    pub fn simulate_steady_state_condition_with_reference_frame_velocity(
         &mut self,
         wind_condition: WindCondition,
-        ship_velocity_vector: [f64; 3],
+        reference_frame_velocity: [f64; 3],
         controller_loading: f64
     ) -> SimulationResult {
-        let result_rs = self.data.simulate_steady_state_condition_with_ship_velocity_vector(
+        let result_rs = self.data.simulate_steady_state_condition_with_reference_frame_velocity(
             &wind_condition.data,
-            SpatialVector::from(ship_velocity_vector),
+            FrameVector::from_raw(SpatialVector::from(reference_frame_velocity)),
             controller_loading
         );
 
@@ -340,77 +380,25 @@ impl CompleteSailModel {
         }
     }
 
-    /// Same as `simulate_optimal_steady_state_condition`, but with the velocity of the ship given
-    /// as a vector. The delivered power is the thrust times the component of the ship velocity
-    /// along the thrust direction in the settings.
+    /// Same as `simulate_optimal_steady_state_condition`, but with the velocity of the reference
+    /// frame given as a vector in the global coordinate system. The delivered power is the thrust
+    /// times the component of the velocity along the thrust direction.
     #[pyo3(signature=(
         *,
         wind_condition,
-        ship_velocity_vector,
+        reference_frame_velocity,
         max_loading
     ))]
-    pub fn simulate_optimal_steady_state_condition_with_ship_velocity_vector(
+    pub fn simulate_optimal_steady_state_condition_with_reference_frame_velocity(
         &mut self,
         wind_condition: WindCondition,
-        ship_velocity_vector: [f64; 3],
+        reference_frame_velocity: [f64; 3],
         max_loading: f64
     ) -> SimulationResult {
-        let result_rs = self.data.simulate_optimal_steady_state_condition_with_ship_velocity_vector(
+        let result_rs = self.data.simulate_optimal_steady_state_condition_with_reference_frame_velocity(
             &wind_condition.data,
-            SpatialVector::from(ship_velocity_vector),
+            FrameVector::from_raw(SpatialVector::from(reference_frame_velocity)),
             max_loading
-        );
-
-        SimulationResult {
-            data: result_rs
-        }
-    }
-
-    /// Same as `freestream_velocity`, but with the velocity of the ship given as a vector
-    #[pyo3(signature=(
-        *,
-        wind_condition,
-        ship_velocity_vector,
-        time,
-        time_step
-    ))]
-    pub fn freestream_velocity_with_ship_velocity_vector(
-        &self,
-        wind_condition: WindCondition,
-        ship_velocity_vector: [f64; 3],
-        time: f64,
-        time_step: f64
-    ) -> Vec<[f64; 3]> {
-        let freestream_velocity = self.data.freestream_velocity_with_ship_velocity_vector(
-            &wind_condition.data,
-            SpatialVector::from(ship_velocity_vector),
-            time,
-            time_step
-        );
-
-        freestream_velocity.iter().map(|v| v.0).collect()
-    }
-
-    /// Same as `do_step`, but with the velocity of the ship given as a vector
-    #[pyo3(signature=(
-        *,
-        time,
-        time_step,
-        wind_condition,
-        ship_velocity_vector
-    ))]
-    pub fn do_step_with_ship_velocity_vector(
-        &mut self,
-        time: f64,
-        time_step: f64,
-        wind_condition: WindCondition,
-        ship_velocity_vector: [f64; 3]
-    ) -> SimulationResult {
-        let result_rs = self.data.do_step_with_ship_velocity_vector(
-            time,
-            time_step,
-            &wind_condition.data,
-            SpatialVector::from(ship_velocity_vector)
         );
 
         SimulationResult {

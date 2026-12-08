@@ -10,10 +10,10 @@
 //! passed through unchanged for `Simulation` cases: the true wind as the freestream, and the pose,
 //! the body velocity and the reference frame velocity `U_ref` as a `MotionInput`.
 //!
-//! The complete sail model keeps the ship velocity in the freestream until step 8 of the rework, so
-//! `CompleteSailModel` cases use the same mapping as the step 0 adapter: `U_ref` is the ship velocity
-//! vector of the complete sail model (and the reference frame velocity of the simulation stays
-//! zero), and `Given` velocities are converted to world axes with the new pose, minus `U_ref`.
+//! The complete sail model owns the reference frame velocity from step 8 of the rework: it follows
+//! a scalar ship speed along the heading of the ship. `CompleteSailModel` cases therefore give the
+//! rest of the motion unchanged, and `U_ref` of the case as the ship speed, which must be along the
+//! direction of the ship in the model (checked).
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::rotation::RotationType;
@@ -29,6 +29,7 @@ use crate::lifting_line::complete_sail_model::CompleteSailModel;
 use crate::lifting_line::simulation::Simulation;
 use crate::lifting_line::simulation_builder::SimulationBuilder;
 use crate::wind::wind_condition::WindCondition;
+use crate::test_utils::tolerance;
 
 use super::case::*;
 use super::output::*;
@@ -72,8 +73,9 @@ fn initial_rotation(line_force_model: &Value) -> SpatialVector {
 enum MotionMapping {
     /// The case semantics, unchanged (`Simulation` cases)
     Direct,
-    /// `U_ref` as the ship velocity in the freestream (`CompleteSailModel` cases, until step 8)
-    ShipVelocityInFreestream,
+    /// `U_ref` as the ship speed of the complete sail model, and not in the motion input
+    /// (`CompleteSailModel` cases)
+    ShipSpeed,
 }
 
 /// The state of the case that the adapter keeps track of between the steps
@@ -136,19 +138,6 @@ fn apply_step_inputs(
                 }),
             };
 
-            let velocity = match mapping {
-                MotionMapping::Direct => velocity,
-                MotionMapping::ShipVelocityInFreestream => {
-                    // The total velocity minus the ship velocity, in world axes
-                    let world = velocity.in_body_axes(&pose.pose()).rotated(&pose.pose());
-
-                    lib_motion::VelocityInput::World(RigidBodyVelocity {
-                        linear: world.linear - FrameVector::from_raw(state.reference_frame_velocity),
-                        angular: world.angular,
-                    })
-                },
-            };
-
             lib_motion::BodyVelocityInput::Given(velocity)
         },
     };
@@ -156,7 +145,7 @@ fn apply_step_inputs(
     let reference_frame_velocity = match mapping {
         MotionMapping::Direct => motion.reference_frame_velocity
             .map(|velocity| FrameVector::from_raw(to_vector(velocity))),
-        MotionMapping::ShipVelocityInFreestream => None,
+        MotionMapping::ShipSpeed => None,
     };
 
     simulation.set_motion(lib_motion::MotionInput {
@@ -337,7 +326,7 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
             case,
             step,
             &mut state,
-            MotionMapping::ShipVelocityInFreestream,
+            MotionMapping::ShipSpeed,
         );
 
         let wind = step.wind_condition.or(case.wind_condition)
@@ -353,30 +342,21 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
 
         let action = step.action.as_ref().expect("Complete sail model steps must have an action");
 
-        let reference_frame_velocity = state.reference_frame_velocity;
+        let ship_speed = ship_speed(&model, state.reference_frame_velocity, case);
 
         let result = match action {
             Action::DoStep { controller } => {
-                let freestream_velocity = model.freestream_velocity_with_ship_velocity_vector(
-                    &wind_condition,
-                    reference_frame_velocity,
-                    time,
-                    time_step,
-                );
-
                 if let Some(update) = controller {
                     if update.source == ControllerSource::Freestream {
+                        let freestream_velocity = model.freestream_velocity(&wind_condition, time);
+
                         model.apply_controller_based_on_freestream(
-                            time, time_step, update.loading as Float, &freestream_velocity
+                            time, time_step, update.loading as Float, ship_speed, &freestream_velocity
                         );
                     }
                 }
 
-                let result = model.lifting_line_simulation.do_step(
-                    time,
-                    time_step,
-                    &freestream_velocity
-                );
+                let result = model.do_step(time, time_step, &wind_condition, ship_speed);
 
                 if let Some(update) = controller {
                     if update.source == ControllerSource::SimulationResult {
@@ -389,16 +369,16 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
                 result
             },
             Action::SteadyState { loading } => {
-                model.simulate_steady_state_condition_with_ship_velocity_vector(
+                model.simulate_steady_state_condition(
                     &wind_condition,
-                    reference_frame_velocity,
+                    ship_speed,
                     *loading as Float
                 )
             },
             Action::OptimalSteadyState { max_loading } => {
-                model.simulate_optimal_steady_state_condition_with_ship_velocity_vector(
+                model.simulate_optimal_steady_state_condition(
                     &wind_condition,
-                    reference_frame_velocity,
+                    ship_speed,
                     *max_loading as Float
                 )
             },
@@ -408,6 +388,28 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
     }
 
     outputs
+}
+
+/// The ship speed of the complete sail model that gives the reference frame velocity of the case,
+/// at the current pose. The case must have its reference frame velocity along the direction of the
+/// ship in the model.
+fn ship_speed(model: &CompleteSailModel, reference_frame_velocity: SpatialVector, case: &Case) -> Float {
+    if reference_frame_velocity.length() == 0.0 {
+        return 0.0;
+    }
+
+    let ship_direction = model.ship_direction().raw();
+
+    let ship_speed = reference_frame_velocity.dot(ship_direction);
+
+    let error = (ship_speed * ship_direction - reference_frame_velocity).length();
+
+    assert!(
+        error <= tolerance(1e-9, 1e-5) * reference_frame_velocity.length(),
+        "The reference frame velocity of the case {}, {:?}, is not along the direction of the ship,          {:?}", case.name, reference_frame_velocity, ship_direction
+    );
+
+    ship_speed
 }
 
 /// Runs a case, with the outputs for both output coordinate systems

@@ -8,7 +8,6 @@ use std::ops::Range;
 use stormath::{
     type_aliases::Float,
     spatial_vector::SpatialVector,
-    frame::FrameVector,
 };
 use serde::{Serialize, Deserialize};
 
@@ -22,7 +21,6 @@ use crate::common_utils::forces_and_moments::{
 
 use crate::common_utils::results::simplfied::SingleSailResult;
 use crate::common_utils::motion::AppliedMotion;
-use crate::common_utils::frames::Body;
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 /// Structures used to return results from simulations. 
@@ -147,38 +145,30 @@ impl SimulationResult {
         angles_of_attack
     }
 
-    /// Returns the felt velocity at each control point, but with the motion due to rotational
-    /// motion subtracted.
+    /// Returns the total felt velocity at each control point (including the induced velocities),
+    /// but with the velocity due to the rotation of the body removed, in body axes.
     ///
-    /// The result must be in the body frame. The returned velocities are in world axes.
+    /// The result must be in the body frame.
     pub fn felt_velocity_minus_rotational_motion(&self) -> Vec<SpatialVector> {
-        self.velocity_minus_rotational_motion_in_world_axes(&self.force_input.velocity)
+        self.velocity_minus_rotational_motion(&self.force_input.velocity)
     }
 
-    /// Returns the felt input velocity at each control point, but with the motion due to rotational 
-    /// motion subtracted.
+    /// Returns the felt freestream velocity at each control point (the input to the solver), but
+    /// with the velocity due to the rotation of the body removed, in body axes.
     ///
-    /// The result must be in the body frame. The returned velocities are in world axes.
+    /// The result must be in the body frame.
     pub fn felt_input_velocity_minus_rotational_motion(&self) -> Vec<SpatialVector> {
-        self.velocity_minus_rotational_motion_in_world_axes(&self.solver_input_ctrl_points_velocity)
+        self.velocity_minus_rotational_motion(&self.solver_input_ctrl_points_velocity)
     }
 
     /// Adds the velocity of each control point due to the rotation of the body to the given felt
-    /// velocity at the control points, in body axes, and returns the sum in world axes
-    fn velocity_minus_rotational_motion_in_world_axes(
-        &self,
-        velocity: &[SpatialVector]
-    ) -> Vec<SpatialVector> {
-        let angular_velocity = self.motion.body_velocity.angular;
+    /// velocity at the control points, all in body axes
+    fn velocity_minus_rotational_motion(&self, velocity: &[SpatialVector]) -> Vec<SpatialVector> {
+        let angular_velocity = self.motion.body_velocity.angular.raw();
 
-        let body_values: Vec<FrameVector<Body>> = velocity.iter().zip(&self.ctrl_points)
-            .map(|(velocity, point)| {
-                FrameVector::from_raw(*velocity) +
-                    angular_velocity.cross(FrameVector::from_raw(*point))
-            })
-            .collect();
-
-        FrameVector::slice_as_raw(&self.motion.pose.apply_vectors(&body_values)).to_vec()
+        velocity.iter().zip(&self.ctrl_points)
+            .map(|(velocity, point)| *velocity + angular_velocity.cross(*point))
+            .collect()
     }
 
     /// Converts the result to the world frame, with the pose of the body in the

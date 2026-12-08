@@ -91,18 +91,60 @@ impl LineForceModel {
         }).collect()
     }
 
-    /// The [felt freestream velocity](LineForceModel::felt_freestream_velocity) at the control
-    /// points, from the air velocity at the control points
+    /// The felt freestream velocity at the control points, from the air velocity at the control
+    /// points. This is the velocity that the solver, the controller and the inflow checks use.
+    ///
+    /// It is the [felt freestream velocity](LineForceModel::felt_freestream_velocity), with the
+    /// [inflow corrections](LineForceModel::inflow_corrections), if any, applied to the
+    /// translational part, before the velocity from the rotation of the body is subtracted:
+    ///
+    /// ```text
+    /// u_felt_B = C(Rᵀ u_air_W − v_B) − ω_B × x_B
+    /// ```
+    ///
+    /// The corrections model the disturbance from the ship, so they are looked up with the
+    /// apparent wind direction of the translational part, relative to the ship (see
+    /// [`InflowCorrections`]).
     pub fn felt_ctrl_points_freestream_velocity(
         &self,
         air_velocity: &[FrameVector<World>],
         body_velocity: &RigidBodyVelocity<Body>,
     ) -> Vec<FrameVector<Body>> {
-        self.felt_freestream_velocity(&self.body_geometry.ctrl_points, air_velocity, body_velocity)
+        let Some(inflow_corrections) = &self.inflow_corrections else {
+            return self.felt_freestream_velocity(
+                &self.body_geometry.ctrl_points, air_velocity, body_velocity
+            );
+        };
+
+        let to_body = self.pose.inverse().rotation_matrix();
+
+        let mut translational_velocity: Vec<SpatialVector> = air_velocity.iter()
+            .map(|air| to_body.apply(air.raw()) - body_velocity.linear.raw())
+            .collect();
+
+        // The heights are measured on the reference geometry, so that they do not depend on the
+        // motion or the wing angles
+        let reference_ctrl_points: Vec<SpatialVector> = self.reference_span_lines.iter()
+            .map(|line| line.ctrl_point().raw())
+            .collect();
+
+        inflow_corrections.correct_velocity(
+            &mut translational_velocity,
+            &reference_ctrl_points,
+            &self.wing_indices,
+        );
+
+        translational_velocity.iter().zip(self.body_geometry.ctrl_points.iter())
+            .map(|(velocity, point)| {
+                FrameVector::from_raw(*velocity) -
+                    body_velocity.angular.cross(point.vector_from_origin())
+            })
+            .collect()
     }
 
     /// The [felt freestream velocity](LineForceModel::felt_freestream_velocity) at the span
-    /// points, from the air velocity at the span points
+    /// points, from the air velocity at the span points. The inflow corrections are not applied,
+    /// as they are defined at the control points.
     pub fn felt_span_points_freestream_velocity(
         &self,
         air_velocity: &[FrameVector<World>],

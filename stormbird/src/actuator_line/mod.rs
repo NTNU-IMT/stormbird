@@ -33,7 +33,6 @@ use crate::line_force_model::LineForceModel;
 
 use crate::common_utils::prelude::*;
 use crate::controller::prelude::*;
-use crate::wind::environment::WindEnvironment;
 
 use crate::io_utils;
 use crate::error::Error;
@@ -230,14 +229,11 @@ impl ActuatorLine {
                     "The controller in the actuator line model can only be updated after the first                     call to do_step, as it depends on the simulation result"
                 );
 
-                let wind_environment = WindEnvironment::default();
-
                 let inputs = ControllerInput::new_from_simulation_result(
                     1.0,
                     &self.line_force_model,
                     simulation_result,
                     &controller.spanwise_measurement,
-                    &wind_environment,
                     false
                 );
 

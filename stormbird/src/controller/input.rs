@@ -5,15 +5,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    wind::environment::WindEnvironment,
     line_force_model::LineForceModel,
     common_utils::results::simulation::SimulationResult,
-    common_utils::frames::World,
 };
 
-use super::measurements::SpanwiseMeasurement;
+use super::measurements::{SpanwiseMeasurement, apparent_wind_directions_around_wing_axes};
 
-use stormath::{spatial_vector::SpatialVector, type_aliases::Float, frame::FrameVector};
+use stormath::{spatial_vector::SpatialVector, type_aliases::Float};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -43,7 +41,6 @@ impl ControllerInput {
         line_force_model: &LineForceModel,
         simulation_result: &SimulationResult,
         spanwise_measurement: &SpanwiseMeasurement,
-        wind_environment: &WindEnvironment,
         use_input_velocity_for_apparent_wind_direction: bool,
     ) -> Vec<Self> {        
         let nr_wings = line_force_model.nr_wings();
@@ -54,7 +51,6 @@ impl ControllerInput {
         
         let apparent_wind_directions = spanwise_measurement.measure_apparent_wind_direction(
             simulation_result,
-            wind_environment, 
             line_force_model,
             use_input_velocity_for_apparent_wind_direction
         );
@@ -81,25 +77,23 @@ impl ControllerInput {
     /// case is mostly to be able to create controller input based only on the freestream conditions,
     /// which then do not include induced velocities.
     ///
-    /// The velocity at the control points is in world axes. It is rotated to body axes with the
-    /// current pose of the line force model for the angles of attack.
+    /// The velocity is the felt velocity at the control points, in body axes, e.g., the felt
+    /// freestream velocity from
+    /// [`felt_ctrl_points_freestream_velocity`](LineForceModel::felt_ctrl_points_freestream_velocity).
+    /// The angles of attack, the velocity magnitude and the apparent wind direction are all
+    /// measured on this velocity.
     pub fn new_from_velocity(
         loading: Float,
         line_force_model: &LineForceModel,
         velocity: &[SpatialVector],
         spanwise_measurement: &SpanwiseMeasurement,
-        wind_environment: &WindEnvironment,
     ) -> Vec<Self> {
         let nr_wings = line_force_model.nr_wings();
         let wing_indices = line_force_model.wing_indices.clone();
         
         let velocities_all_sections: Vec<Float> = velocity.iter().map(|v| v.length()).collect();
-        let body_velocity = line_force_model.pose.inverse()
-            .apply_vectors(FrameVector::<World>::slice_from_raw(velocity));
 
-        let angles_of_attack_all_sections = line_force_model.angles_of_attack(
-            FrameVector::slice_as_raw(&body_velocity)
-        );
+        let angles_of_attack_all_sections = line_force_model.angles_of_attack(velocity);
         
         let angles_of_attack = spanwise_measurement.measure_float_values(
             &angles_of_attack_all_sections, 
@@ -111,7 +105,7 @@ impl ControllerInput {
             wing_indices.clone(),
         );
         
-        let wind_directions = wind_environment.apparent_wind_direction_from_velocity_and_line_force_model(
+        let wind_directions = apparent_wind_directions_around_wing_axes(
             velocity,
             line_force_model
         );
