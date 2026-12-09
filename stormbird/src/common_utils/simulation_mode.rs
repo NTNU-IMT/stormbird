@@ -1,0 +1,225 @@
+// Copyright (C) 2024, NTNU
+// Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
+// License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
+
+//! The simulation modes of Stormbird, as marker types for the typestate pattern.
+//!
+//! Many structures in the library are used both for steady cases and for time-domain simulations.
+//! A structure that behaves differently in the two cases takes the mode as a type parameter, e.g.,
+//! `Model<M: SimulationMode>`, so that the difference is checked by the compiler:
+//!
+//! - [`Steady`]: a truly steady case. The result only depends on the current input, and there is
+//!   no time, no time step and no history. Calling a steady model twice with the same input gives
+//!   the same result.
+//! - [`Dynamic`]: a time-domain simulation, i.e., a sequence of time steps where the state from
+//!   earlier steps may affect the next. This also covers *quasi-steady* time-domain simulations,
+//!   e.g., with a quasi-steady wake together with added mass, a controller with rate limits, or
+//!   gusts. The quasi-steady parts are then a choice of model *within* the dynamic mode.
+//!
+//! The marker types are empty, so they cost nothing at runtime. The mode is known at compile time,
+//! and the code is compiled separately for each mode. The [`SimulationMode`] trait is sealed, so
+//! [`Steady`] and [`Dynamic`] are the only modes, and code can rely on the two cases being
+//! complete.
+//!
+//! # How the mode is used
+//!
+//! - **Behaviour that is the same in both modes** goes in a generic `impl<M: SimulationMode>`
+//!   block.
+//! - **Behaviour that only exists in one mode** goes in a mode-specific `impl` block, e.g.,
+//!   `impl Model<Steady>` and `impl Model<Dynamic>`. The two modes can then have different method
+//!   names, arguments and receivers, e.g., a steady solve without a time step that takes `&self`,
+//!   and a dynamic time step that takes `&mut self`. Calling a method of the wrong mode is a compile
+//!   error.
+//! - **State that only exists in the dynamic mode**, e.g., time history, is stored in a field of
+//!   type [`SimulationMode::DynamicOnly<T>`]. This is `T` in the dynamic mode, and the zero-sized
+//!   [`NotUsed`] in the steady mode, so a steady structure has no such state at all.
+//! - **Structures that contain a part with a mode** take the same mode parameter, and pass it on to
+//!   the part, so that a steady structure can only contain steady parts.
+//!
+//! Structures that behave the same in both modes do not take a mode parameter.
+//!
+//! # Example
+//!
+//! A coefficient with a first-order time lag, where the history only exists in the dynamic mode:
+//!
+//! ```
+//! use stormbird::common_utils::simulation_mode::{SimulationMode, Steady, Dynamic};
+//!
+//! #[derive(Debug, Clone, Default)]
+//! struct LagHistory {
+//!     previous_output: Option<f64>,
+//! }
+//!
+//! #[derive(Debug, Clone)]
+//! struct LaggedCoefficient<M: SimulationMode> {
+//!     slope: f64,
+//!     time_constant: f64,
+//!     history: M::DynamicOnly<LagHistory>,
+//! }
+//!
+//! impl<M: SimulationMode> LaggedCoefficient<M> {
+//!     fn new(slope: f64, time_constant: f64) -> Self {
+//!         Self { slope, time_constant, history: Default::default() }
+//!     }
+//!
+//!     fn static_value(&self, input: f64) -> f64 {
+//!         self.slope * input
+//!     }
+//! }
+//!
+//! impl LaggedCoefficient<Steady> {
+//!     fn value(&self, input: f64) -> f64 {
+//!         self.static_value(input)
+//!     }
+//! }
+//!
+//! impl LaggedCoefficient<Dynamic> {
+//!     fn step(&mut self, input: f64, time_step: f64) -> f64 {
+//!         let target = self.static_value(input);
+//!
+//!         let output = match self.history.previous_output {
+//!             None => target,
+//!             Some(previous) => {
+//!                 let factor = (-time_step / self.time_constant).exp();
+//!
+//!                 target + (previous - target) * factor
+//!             }
+//!         };
+//!
+//!         self.history.previous_output = Some(output);
+//!
+//!         output
+//!     }
+//! }
+//!
+//! let steady = LaggedCoefficient::<Steady>::new(2.0, 1.0);
+//! let mut dynamic = LaggedCoefficient::<Dynamic>::new(2.0, 1.0);
+//!
+//! assert_eq!(steady.value(1.0), 2.0);
+//! assert_eq!(dynamic.step(1.0, 0.1), 2.0);
+//! assert!(dynamic.step(0.0, 0.1) > 0.0);
+//! ```
+
+use std::fmt::Debug;
+
+mod private {
+    /// Seals [`super::SimulationMode`], so that it can only be implemented in this module.
+    pub trait Sealed {}
+}
+
+/// The simulation mode of a structure. Only implemented by [`Steady`] and [`Dynamic`].
+///
+/// See the [module documentation](self) for how the mode is used.
+pub trait SimulationMode: private::Sealed + Copy + Clone + Debug + Default + PartialEq + 'static {
+    /// A value that only exists in the dynamic mode, e.g., time history: [`NotUsed`] in the steady
+    /// mode, and `T` in the dynamic mode.
+    ///
+    /// The value is opaque in code that is generic over the mode, and can only be used in code for
+    /// the dynamic mode, where it has the type `T`. It is created with `Default::default()` in
+    /// generic code.
+    type DynamicOnly<T: Clone + Debug + Default>: Clone + Debug + Default;
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+/// The steady mode: no time, no time step and no history. See the
+/// [module documentation](self).
+pub struct Steady;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+/// The dynamic mode: a time-domain simulation, where the state from earlier time steps may affect
+/// the next. Also used for quasi-steady time-domain simulations. See the
+/// [module documentation](self).
+pub struct Dynamic;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+/// Placeholder for a value that does not exist in the current mode, i.e., the
+/// [`SimulationMode::DynamicOnly`] value in the steady mode. Zero-sized.
+pub struct NotUsed;
+
+impl private::Sealed for Steady {}
+impl private::Sealed for Dynamic {}
+
+impl SimulationMode for Steady {
+    type DynamicOnly<T: Clone + Debug + Default> = NotUsed;
+}
+
+impl SimulationMode for Dynamic {
+    type DynamicOnly<T: Clone + Debug + Default> = T;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::any::TypeId;
+    use std::mem::size_of;
+
+    #[derive(Debug, Clone, Default, PartialEq)]
+    struct History {
+        values: Vec<f64>,
+    }
+
+    #[derive(Debug, Clone)]
+    struct WithHistory<M: SimulationMode> {
+        parameter: f64,
+        history: M::DynamicOnly<History>,
+    }
+
+    impl<M: SimulationMode> WithHistory<M> {
+        fn new(parameter: f64) -> Self {
+            Self { parameter, history: Default::default() }
+        }
+    }
+
+    impl WithHistory<Dynamic> {
+        fn push(&mut self, value: f64) {
+            self.history.values.push(value);
+        }
+    }
+
+    #[test]
+    fn markers_are_zero_sized() {
+        assert_eq!(size_of::<Steady>(), 0);
+        assert_eq!(size_of::<Dynamic>(), 0);
+        assert_eq!(size_of::<NotUsed>(), 0);
+    }
+
+    #[test]
+    fn dynamic_only_is_not_used_in_steady_mode() {
+        assert_eq!(
+            TypeId::of::<<Steady as SimulationMode>::DynamicOnly<History>>(),
+            TypeId::of::<NotUsed>()
+        );
+
+        assert_eq!(
+            size_of::<WithHistory<Steady>>(),
+            size_of::<f64>(),
+            "the steady structure should only contain the parameter"
+        );
+    }
+
+    #[test]
+    fn dynamic_only_is_the_value_in_dynamic_mode() {
+        assert_eq!(
+            TypeId::of::<<Dynamic as SimulationMode>::DynamicOnly<History>>(),
+            TypeId::of::<History>()
+        );
+
+        let mut model = WithHistory::<Dynamic>::new(1.0);
+
+        model.push(2.0);
+        model.push(3.0);
+
+        assert_eq!(model.history, History { values: vec![2.0, 3.0] });
+        assert_eq!(model.parameter, 1.0);
+    }
+
+    #[test]
+    fn generic_construction_gives_default_state() {
+        let steady = WithHistory::<Steady>::new(1.0);
+        let dynamic = WithHistory::<Dynamic>::new(1.0);
+
+        assert_eq!(steady.history, NotUsed);
+        assert_eq!(dynamic.history, History::default());
+    }
+}

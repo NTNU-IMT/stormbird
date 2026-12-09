@@ -4,8 +4,10 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 
 **Current state:** plan written with the user (2026-12-08 and 2026-12-09): the typestate pattern,
 the scope, the builders with mode-dependent defaults, the interfaces (including the split into two
-FMUs) and the steps, reviewed for inconsistencies (2026-12-09). Nothing is implemented yet.
-**The next step is step 0.** The work is done collaboratively with the user, one small step (or
+FMUs) and the steps, reviewed for inconsistencies (2026-12-09). Step 0 is done in the core
+stormbird crate (2026-12-09): the mode types exist, but are not used yet (see
+[Step 0 decisions](#step-0-decisions) and [Step 0 progress](#step-0-progress)). **The next step
+is step 1** (1a first). The work is done collaboratively with the user, one small step (or
 commit) at a time: settle the open points of a step with the user before it is implemented, and
 update this plan as the work goes. For each step, add a short `### Step N decisions` section (what
 was settled with the user, and why) and a `### Step N progress` section (what was done, which
@@ -623,7 +625,7 @@ defaults (see [Builders and mode-dependent defaults](#builders-and-mode-dependen
 setups that rely on the defaults, done in its own commit. Any other change in results is a
 regression, unless it is explained and added to this plan before it is accepted.
 
-0. [ ] **Mode types.** `SimulationMode` (sealed), `Steady`, `Dynamic`, `NotUsed` and
+0. [x] **Mode types.** `SimulationMode` (sealed), `Steady`, `Dynamic`, `NotUsed` and
    `DynamicOnly<T>` in stormbird (e.g., `common_utils::simulation_mode`), with tests and
    documentation.
 1. [ ] **`CompleteSailModel<M>`.** Split the methods into shared, steady and dynamic `impl` blocks
@@ -673,6 +675,38 @@ regression, unless it is explained and added to this plan before it is accepted.
    `sectional_models/dynamic_stall.md` and the interface chapters, and the item about the missing
    separation in `known_missing_features_and_minor_bugs.md`.
 
+### Step 0 decisions
+
+Settled with the user (2026-12-09):
+
+1. **Gradual scope.** Step 0 only adds the mode types to the core stormbird crate, with doc
+   strings and tests. They are not used by any other structure yet; that starts in step 1. The
+   book and the interfaces are not touched in this step (the book is updated in step 5, the
+   interfaces in the steps where an API changes).
+2. **Module and names as in the plan:** `common_utils::simulation_mode`, with `SimulationMode`
+   (sealed), `Steady`, `Dynamic`, `NotUsed` and the generic associated type
+   `SimulationMode::DynamicOnly<T>`.
+3. **`PartialEq` in the trait bounds** (a small addition to the sketch): `SimulationMode` requires
+   `Copy + Clone + Debug + Default + PartialEq + 'static`, as the `Frame` trait of the typed frames
+   requires `PartialEq`, so that structures with a mode parameter can derive `PartialEq` through
+   the marker.
+4. **Not in the `common_utils` prelude yet.** The names `Steady` and `Dynamic` are also used as
+   enum variants (e.g., `SimulationSettings::Dynamic`, `WakeBuilder::Dynamic`), so whether the
+   mode types are exported in the prelude is decided in step 1, when they are first used.
+
+### Step 0 progress
+
+- [x] 2026-12-09: `stormbird/src/common_utils/simulation_mode.rs`, with the module documentation
+  (the two modes, how the mode is used, and the lagged-coefficient example as a doc test), doc
+  strings on all items, and unit tests (zero-sized markers, `DynamicOnly<T>` is `NotUsed` in the
+  steady mode and `T` in the dynamic mode, the steady structure only contains its parameters, and
+  generic construction gives the default state). Change log entry in `stormbird/CHANGELOG.md`.
+  - Tests: `cargo test --release` in stormbird, also with `--features parallel`,
+    `--features single_precision` and `--features padded_spatial_vectors`: all pass (295 tests,
+    293 with single precision, and the doc test). `cargo doc --no-deps`: no new warnings (the one
+    warning, a redundant explicit link, was there before). No reference cases changed, as the new
+    types are not used yet. The interfaces were not built, as nothing they use has changed.
+
 ## Relation to the motion rework
 
 The remaining steps of the motion rework are step 11 (interfaces) and step 12 (book, change logs,
@@ -693,8 +727,10 @@ removal of the reference harness). Decided with the user (2026-12-08):
 
 ## Open decisions
 
-- The name and module of the mode types (to be settled at the start of step 0), and the names of the steady methods (e.g., `solve` vs
-  `simulate_steady_state`).
+- The names of the steady methods (e.g., `solve` vs `simulate_steady_state`). (The name and
+  module of the mode types are settled, see [Step 0 decisions](#step-0-decisions).)
+- Whether the mode types are exported in the `common_utils` prelude (step 1, see
+  [Step 0 decisions](#step-0-decisions), item 4).
 - The names of the Python classes and C types per mode (the split itself is decided, see
   [Interfaces](#interfaces)).
 - Which one-mode settings are rejected by `build::<Steady>()`, and which are allowed and unused.

@@ -9,6 +9,7 @@ pub mod frames;
 pub mod results;
 pub mod forces_and_moments;
 pub mod motion;
+pub mod simulation_mode;
 
 /// Re-exports of commonly used structures, to simplify imports
 pub mod prelude {
