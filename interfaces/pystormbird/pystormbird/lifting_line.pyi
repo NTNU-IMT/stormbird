@@ -91,73 +91,21 @@ class Simulation:
         ...
 
 
-class CompleteSailModel:
+class CompleteSailModelSteady:
+    """
+    The complete sail model in the steady mode, for steady-state conditions: the ship is at a
+    fixed pose, and moves with a constant speed, without any time history.
+    """
+
     def __init__(self, setup_string: str) -> None: ...
 
     def get_number_of_sails(self) -> int:
         """The number of sails in the model."""
         ...
 
-    def simulate_optimal_steady_state_condition(
-        self,
-        *,
-        wind_condition: WindCondition,
-        ship_velocity: float,
-        max_loading: float
-    ) -> SimulationResult:
-        """
-        Runs multiple steady state simulations with different controller loadings, and returns the
-        result with the highest effective power. That is, the power delivered by the thrust, minus
-        the power that is used by the sails. The number of loadings that are tested is defined by
-        the model settings.
-        """
+    def has_controller(self) -> bool:
+        """True if the model has a controller."""
         ...
-
-    def simulate_steady_state_condition(
-        self,
-        *,
-        wind_condition: WindCondition,
-        ship_velocity: float,
-        controller_loading: float
-    ) -> SimulationResult:
-        """Applies the controller and simulates a single steady state condition."""
-        ...
-
-    def simulate_steady_state_condition_simple_output(
-        self,
-        *,
-        wind_condition: WindCondition,
-        ship_velocity: float,
-        controller_loading: float
-    ) -> list[SingleSailResult]:
-        """
-        Same as `simulate_steady_state_condition`, but the result is simplified to the total force
-        and moment and the input power for each sail.
-        """
-        ...
-
-    def simulate_optimal_steady_state_condition_simple_output(
-        self,
-        *,
-        wind_condition: WindCondition,
-        ship_velocity: float,
-        max_loading: float
-    ) -> list[SingleSailResult]:
-        """
-        Same as `simulate_optimal_steady_state_condition`, but the result is simplified to the
-        total force and moment and the input power for each sail.
-        """
-        ...
-
-    def apply_controller_based_on_wind_condition(
-        self,
-        *,
-        time: float,
-        time_step: float,
-        wind_condition: WindCondition,
-        ship_velocity: float,
-        controller_loading: float
-    ) -> None: ...
 
     def freestream_velocity(
         self,
@@ -172,6 +120,210 @@ class CompleteSailModel:
         corrections.
         """
         ...
+
+    def reference_frame_velocity_from_ship_speed(self, ship_velocity: float) -> list[float]:
+        """
+        The velocity of the reference frame, in the global coordinate system, for the given ship
+        velocity. The ship moves along the thrust direction in the settings, rotated with the
+        current pose and projected onto the horizontal plane.
+        """
+        ...
+
+    def internal_state(self) -> list[float]: ...
+    def local_wing_angles(self) -> list[float]: ...
+    def set_local_wing_angles(self, local_wing_angles: list[float]) -> None: ...
+    def set_internal_state(self, internal_state: list[float]) -> None: ...
+    def set_internal_state_linear(
+        self, wing_index: int, locations: list[float], values: list[float]
+    ) -> None: ...
+    def set_internal_state_piecewise_constant(
+        self, wing_index: int, boundaries: list[float], values: list[float]
+    ) -> None: ...
+    def get_wind_environment(self) -> WindEnvironment: ...
+
+    def set_pose(self, translation: list[float], rotation: list[float]) -> None:
+        """
+        Sets the pose of the ship, e.g., the heading and the heel, which is used by the following
+        simulations. The pose is given by the translation and the rotation as Euler angles, with
+        the rotation type of the model, and is relative to a reference frame that moves with the
+        ship velocity of each simulation.
+        """
+        ...
+
+    def simulate(
+        self,
+        *,
+        wind_condition: WindCondition,
+        ship_velocity: float,
+        controller_loading: float
+    ) -> SimulationResult:
+        """Applies the controller and simulates a single steady state condition."""
+        ...
+
+    def simulate_optimal(
+        self,
+        *,
+        wind_condition: WindCondition,
+        ship_velocity: float,
+        max_loading: float
+    ) -> SimulationResult:
+        """
+        Runs multiple steady state simulations with different controller loadings, and returns the
+        result with the highest effective power. That is, the power delivered by the thrust, minus
+        the power that is used by the sails. The number of loadings that are tested is defined by
+        the model settings.
+        """
+        ...
+
+    def simulate_simple_output(
+        self,
+        *,
+        wind_condition: WindCondition,
+        ship_velocity: float,
+        controller_loading: float
+    ) -> list[SingleSailResult]:
+        """
+        Same as `simulate`, but the result is simplified to the total force and moment and the
+        input power for each sail.
+        """
+        ...
+
+    def simulate_optimal_simple_output(
+        self,
+        *,
+        wind_condition: WindCondition,
+        ship_velocity: float,
+        max_loading: float
+    ) -> list[SingleSailResult]:
+        """
+        Same as `simulate_optimal`, but the result is simplified to the total force and moment and
+        the input power for each sail.
+        """
+        ...
+
+    def simulate_with_reference_frame_velocity(
+        self,
+        *,
+        wind_condition: WindCondition,
+        reference_frame_velocity: list[float],
+        controller_loading: float
+    ) -> SimulationResult:
+        """
+        Same as `simulate`, but with the velocity of the reference frame given as a vector in the
+        global coordinate system.
+        """
+        ...
+
+    def simulate_optimal_with_reference_frame_velocity(
+        self,
+        *,
+        wind_condition: WindCondition,
+        reference_frame_velocity: list[float],
+        max_loading: float
+    ) -> SimulationResult:
+        """
+        Same as `simulate_optimal`, but with the velocity of the reference frame given as a vector
+        in the global coordinate system. The delivered power is the thrust times the component of
+        the velocity along the thrust direction.
+        """
+        ...
+
+
+class CompleteSailModelDynamic:
+    """
+    The complete sail model in the dynamic mode, for time-domain simulations, also with
+    quasi-steady models.
+    """
+
+    def __init__(self, setup_string: str) -> None: ...
+
+    def get_number_of_sails(self) -> int:
+        """The number of sails in the model."""
+        ...
+
+    def has_controller(self) -> bool:
+        """True if the model has a controller."""
+        ...
+
+    def freestream_velocity(
+        self,
+        *,
+        wind_condition: WindCondition,
+        time: float
+    ) -> list[list[float]]:
+        """
+        The freestream velocity at all the points where it is needed by the simulation, in the
+        global coordinate system. This is the true wind only. The velocity of the ship and the
+        motion of the sails are added by the simulation itself, as is the effect of the inflow
+        corrections.
+        """
+        ...
+
+    def reference_frame_velocity_from_ship_speed(self, ship_velocity: float) -> list[float]:
+        """
+        The velocity of the reference frame, in the global coordinate system, for the given ship
+        velocity. The ship moves along the thrust direction in the settings, rotated with the
+        current pose and projected onto the horizontal plane.
+        """
+        ...
+
+    def internal_state(self) -> list[float]: ...
+    def local_wing_angles(self) -> list[float]: ...
+    def set_local_wing_angles(self, local_wing_angles: list[float]) -> None: ...
+    def set_internal_state(self, internal_state: list[float]) -> None: ...
+    def set_internal_state_linear(
+        self, wing_index: int, locations: list[float], values: list[float]
+    ) -> None: ...
+    def set_internal_state_piecewise_constant(
+        self, wing_index: int, boundaries: list[float], values: list[float]
+    ) -> None: ...
+    def get_wind_environment(self) -> WindEnvironment: ...
+
+    def set_motion(
+        self,
+        translation: list[float],
+        rotation: list[float],
+        *,
+        body_velocity: Literal["static", "finite_difference", "given"] = "static",
+        velocity_linear: list[float] | None = None,
+        velocity_angular: list[float] | None = None,
+        velocity_in_body_frame: bool = True
+    ) -> None:
+        """
+        Sets the motion of the sails for the next time step, with the same arguments as
+        `Simulation.set_motion`. The velocity of the ship is not part of the motion, as it is given
+        by the ship velocity in each call to the model. Given linear velocities are therefore the
+        velocities relative to the moving ship.
+        """
+        ...
+
+    def do_step(
+        self,
+        *,
+        time: float,
+        time_step: float,
+        wind_condition: WindCondition,
+        ship_velocity: float
+    ) -> SimulationResult: ...
+
+    def do_multiple_steps(
+        self,
+        *,
+        end_time: float,
+        time_step: float,
+        wind_condition: WindCondition,
+        ship_velocity: float
+    ) -> list[SimulationResult]: ...
+
+    def apply_controller_based_on_wind_condition(
+        self,
+        *,
+        time: float,
+        time_step: float,
+        wind_condition: WindCondition,
+        ship_velocity: float,
+        controller_loading: float
+    ) -> None: ...
 
     def apply_controller_based_on_freestream(
         self,
@@ -197,90 +349,3 @@ class CompleteSailModel:
         loading: float,
         simulation_result: SimulationResult
     ) -> None: ...
-
-    def do_step(
-        self,
-        *,
-        time: float,
-        time_step: float,
-        wind_condition: WindCondition,
-        ship_velocity: float
-    ) -> SimulationResult: ...
-
-    def do_multiple_steps(
-        self,
-        *,
-        end_time: float,
-        time_step: float,
-        wind_condition: WindCondition,
-        ship_velocity: float
-    ) -> list[SimulationResult]: ...
-
-    def has_controller(self) -> bool:
-        """True if the model has a controller."""
-        ...
-
-    def set_motion(
-        self,
-        translation: list[float],
-        rotation: list[float],
-        *,
-        body_velocity: Literal["static", "finite_difference", "given"] = "static",
-        velocity_linear: list[float] | None = None,
-        velocity_angular: list[float] | None = None,
-        velocity_in_body_frame: bool = True
-    ) -> None:
-        """
-        Sets the motion of the sails for the next time step, with the same arguments as
-        `Simulation.set_motion`. The velocity of the ship is not part of the motion, as it is given
-        by the ship velocity in each call to the model. Given linear velocities are therefore the
-        velocities relative to the moving ship.
-        """
-        ...
-
-    def reference_frame_velocity_from_ship_speed(self, ship_velocity: float) -> list[float]:
-        """
-        The velocity of the reference frame, in the global coordinate system, for the given ship
-        velocity. The ship moves along the thrust direction in the settings, rotated with the
-        current pose and projected onto the horizontal plane.
-        """
-        ...
-
-    def simulate_steady_state_condition_with_reference_frame_velocity(
-        self,
-        *,
-        wind_condition: WindCondition,
-        reference_frame_velocity: list[float],
-        controller_loading: float
-    ) -> SimulationResult:
-        """
-        Same as `simulate_steady_state_condition`, but with the velocity of the reference frame
-        given as a vector in the global coordinate system.
-        """
-        ...
-
-    def simulate_optimal_steady_state_condition_with_reference_frame_velocity(
-        self,
-        *,
-        wind_condition: WindCondition,
-        reference_frame_velocity: list[float],
-        max_loading: float
-    ) -> SimulationResult:
-        """
-        Same as `simulate_optimal_steady_state_condition`, but with the velocity of the reference
-        frame given as a vector in the global coordinate system. The delivered power is the thrust
-        times the component of the velocity along the thrust direction.
-        """
-        ...
-
-    def internal_state(self) -> list[float]: ...
-    def local_wing_angles(self) -> list[float]: ...
-    def set_local_wing_angles(self, local_wing_angles: list[float]) -> None: ...
-    def set_internal_state(self, internal_state: list[float]) -> None: ...
-    def set_internal_state_linear(
-        self, wing_index: int, locations: list[float], values: list[float]
-    ) -> None: ...
-    def set_internal_state_piecewise_constant(
-        self, wing_index: int, boundaries: list[float], values: list[float]
-    ) -> None: ...
-    def get_wind_environment(self) -> WindEnvironment: ...

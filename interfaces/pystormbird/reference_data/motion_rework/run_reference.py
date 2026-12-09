@@ -19,7 +19,7 @@ import math
 import sys
 from pathlib import Path
 
-from pystormbird.lifting_line import Simulation, CompleteSailModel
+from pystormbird.lifting_line import Simulation, CompleteSailModelSteady, CompleteSailModelDynamic
 from pystormbird.wind import WindCondition
 
 HERE = Path(__file__).resolve().parent
@@ -173,7 +173,17 @@ def ship_speed(model, reference_frame_velocity, case_name):
 
 
 def run_complete_sail_model_case(case):
-    model = CompleteSailModel(prepare_setup(case))
+    # The model is steady if all steps are steady-state calls, and dynamic if all steps are time
+    # steps, as each class only has the methods of its mode
+    is_time_step = ["DoStep" in step["action"] for step in case["steps"]]
+
+    if all(is_time_step):
+        model = CompleteSailModelDynamic(prepare_setup(case))
+    elif not any(is_time_step):
+        model = CompleteSailModelSteady(prepare_setup(case))
+    else:
+        raise ValueError(f"The case {case['name']} mixes time steps and steady-state calls")
+
     ship_velocity = ship_speed(model, case["initial_reference_frame_velocity"], case["name"])
     outputs = []
 
@@ -210,12 +220,12 @@ def run_complete_sail_model_case(case):
                     simulation_result=result
                 )
         elif "SteadyState" in action:
-            result = model.simulate_steady_state_condition(
+            result = model.simulate(
                 wind_condition=wind_condition, ship_velocity=ship_velocity,
                 controller_loading=action["SteadyState"]["loading"]
             )
         else:
-            result = model.simulate_optimal_steady_state_condition(
+            result = model.simulate_optimal(
                 wind_condition=wind_condition, ship_velocity=ship_velocity,
                 max_loading=action["OptimalSteadyState"]["max_loading"]
             )

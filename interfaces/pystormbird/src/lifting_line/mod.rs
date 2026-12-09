@@ -10,7 +10,8 @@ pub mod complete_sail_model;
 #[pymodule]
 pub fn lifting_line(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<simulation::Simulation>()?;
-    m.add_class::<complete_sail_model::CompleteSailModel>()?;
+    m.add_class::<complete_sail_model::CompleteSailModelSteady>()?;
+    m.add_class::<complete_sail_model::CompleteSailModelDynamic>()?;
     
     Ok(())
 }

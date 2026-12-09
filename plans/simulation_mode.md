@@ -7,11 +7,13 @@ the scope, the builders with mode-dependent defaults, the interfaces (including 
 FMUs) and the steps, reviewed for inconsistencies (2026-12-09). Step 0 is done in the core
 stormbird crate (2026-12-09). Step 1 is in progress: 1a (2026-12-09) gives the
 `CompleteSailModel` its mode in the core crate, with the methods split by mode, the steady
-methods renamed (`simulate`, `simulate_optimal`, ...) and `set_pose` / `set_motion` per mode;
-**pystormbird, cstormbird and the lifting line FMU do not compile until they are updated** (see
-[Step 1 decisions](#step-1-decisions) and [Step 1 progress](#step-1-progress)). **Next:** the
-rest of part 2 of 1a (any other signature changes from the user's review, and which settings
-`build::<Steady>()` rejects), then the interfaces (1b–1d). The work is done collaboratively with the user, one small step (or
+methods renamed (`simulate`, `simulate_optimal`, ...) and `set_pose` / `set_motion` per mode, and
+1b and 1c (2026-12-09) give pystormbird and cstormbird one type per mode
+(`CompleteSailModelSteady` / `CompleteSailModelDynamic`). **The lifting line FMU does not compile
+until it is split into the two FMUs**, which the user does as a dedicated step when everything
+else is ready (see [Step 1 decisions](#step-1-decisions) and [Step 1 progress](#step-1-progress)).
+**Next:** decided by the user; open in step 1 are the builders (which settings `build::<Steady>()`
+rejects) and any other signature changes. The work is done collaboratively with the user, one small step (or
 commit) at a time: settle the open points of a step with the user before it is implemented, and
 update this plan as the work goes. For each step, add a short `### Step N decisions` section (what
 was settled with the user, and why) and a `### Step N progress` section (what was done, which
@@ -534,8 +536,9 @@ the separation is also visible, and as far as possible checked, outside Rust. Th
 the FMU (decided with the user, 2026-12-09): **two FMUs, one per mode**, see below. No interface
 then needs a runtime enum over the modes (building block 6 is only kept as a fallback).
 
-- **pystormbird: two classes per structure with a mode**, e.g., `SteadySailModel` /
-  `DynamicSailModel`, and the same for `Simulation` (names to be settled). Reasons:
+- **pystormbird: two classes per structure with a mode**: `CompleteSailModelSteady` /
+  `CompleteSailModelDynamic` (settled in [Step 1 decisions](#step-1-decisions), item 12), and the
+  same for `Simulation` (names to be settled in step 2). Reasons:
   - pystormbird ships `.pyi` stubs, so with two classes, static checkers (mypy, pyright) and IDE
     autocompletion only show the methods of each mode, and a call from the wrong mode is flagged
     before the code runs. One class with an enum inside would show all methods, and only fail at
@@ -550,9 +553,9 @@ then needs a runtime enum over the modes (building block 6 is only kept as a fal
   generated for both classes with a small Rust macro, instead of a PyO3 base class (`extends`),
   as a base class would have to hold an enum internally, which brings the runtime checks back.
   Code that accepts either model can use a `typing.Union` or `Protocol` alias in the stubs.
-- **cstormbird: separate opaque types per mode**, e.g., `SteadySailModel*` / `DynamicSailModel*`,
-  with function prefixes per mode (e.g., `steady_sail_model_simulate(...)`,
-  `dynamic_sail_model_do_step(...)`, and the shared functions for both). The C compiler then checks
+- **cstormbird: separate opaque types per mode**, `CompleteSailModelSteady*` / `CompleteSailModelDynamic*`,
+  with function prefixes per mode (e.g., `complete_sail_model_steady_simulate(...)`,
+  `complete_sail_model_dynamic_do_step(...)`, and the shared functions for both). The C compiler then checks
   the handle types, so C users also get a compile-time check instead of an error code.
 - **FMU: two FMUs**, one steady and one dynamic (the dynamic one also covers quasi-steady
   time-domain simulations), instead of one FMU with the `steady_state` parameter. See
@@ -648,12 +651,15 @@ regression, unless it is explained and added to this plan before it is accepted.
          mode and `set_motion` in the dynamic mode.
        - [ ] Any other signature changes from the user's review.
        - [ ] The settings that `build::<Steady>()` rejects.
-   - [ ] 1b. pystormbird: two classes, the macro for the shared methods, the `.pyi` stubs, and the
+   - [x] 1b. pystormbird: two classes, the macro for the shared methods, the `.pyi` stubs, and the
      Python reference adapter.
-   - [ ] 1c. cstormbird: two opaque types, the functions per mode, and `cstormbird.h`.
-   - [ ] 1d. FMU: still one FMU with an unchanged interface, which uses the typed complete sail
-     model of the mode chosen by `steady_state` (a temporary internal enum, removed in 1f), and
-     stormbird_setup, if affected; removal of the temporary alias and path from 1a.
+   - [x] 1c. cstormbird: two opaque types, the functions per mode, and `cstormbird.h` (with a
+     generic core and thin wrappers instead of a macro, see [Step 1 decisions](#step-1-decisions),
+     item 13).
+   - [ ] 1d. FMU: **replaced** (decided with the user, 2026-12-09): the FMU is not given a temporary
+     internal enum; it is left as it is (not compiling) until it is split into the two FMUs in a
+     dedicated step (1e and 1f), when everything else is ready. stormbird_setup only writes the
+     builder JSON, which does not depend on the mode, and is not affected.
    - [ ] 1e. FMU shared crate: the shared code is moved to the library crate, without any change
      in behaviour, checked against the FMU reference.
    - [ ] 1f. Two FMUs: the steady and the dynamic FMU crates, with their own inputs, parameters,
@@ -792,6 +798,43 @@ Settled with the user (2026-12-09), for part 2 of 1a:
       case still gives finite-difference motion inputs, as the adapter sets the motion on the
       simulation of the model directly.
 
+Settled with the user (2026-12-09), for 1b and 1c:
+
+12. **Names per mode:** `CompleteSailModelSteady` and `CompleteSailModelDynamic` in Python, and the
+    same opaque types in C, with the function prefixes `complete_sail_model_steady_*` and
+    `complete_sail_model_dynamic_*`, as they match `CompleteSailModel<Steady>` /
+    `CompleteSailModel<Dynamic>` on the Rust side, and the names of both modes sort together.
+    (First chosen as `SteadyCompleteSailModel` / `DynamicCompleteSailModel`, and changed by the
+    user before the commit.) The methods follow the Rust
+    names of decisions 10 and 11 (`simulate`, `simulate_optimal`, `set_pose`, ...); the Python
+    keyword arguments are unchanged (e.g., `ship_velocity`). The old `CompleteSailModel` class and
+    the `complete_sail_model_*` functions are removed, without aliases.
+13. **Sharing the functions of both types.**
+    - pystormbird: a `macro_rules!` macro (`complete_sail_model_class!`) defines each class and
+      its single `#[pymethods]` block, with the shared methods and the methods of the mode passed
+      to the macro (PyO3 allows one `#[pymethods]` block per class without the
+      `multiple-pymethods` feature).
+    - cstormbird: **not a macro**, as cbindgen does not see functions generated by
+      `macro_rules!` without macro expansion, which needs a nightly toolchain (or
+      `RUSTC_BOOTSTRAP=1`) and compiles the crate a second time in `build.rs`. Instead, the shared
+      logic is written once as generic functions over the mode (`complete_sail_model/shared.rs`,
+      with a small `OpaqueCompleteSailModel` trait that maps each opaque type to its mode), and
+      each C function is a short explicit wrapper with its own doc comment, so that cbindgen
+      includes it, with the documentation, in the header. Each of `steady.rs` and `dynamic.rs` is
+      the complete C API of one type.
+14. **Python stubs:** the shared methods are repeated in both classes of the `.pyi` file; there
+    is no base class or `Union` alias, as neither exists at runtime.
+15. **The pystormbird examples are steady** (corrected by the user: both examples that use the
+    complete sail model compute steady coefficients and thrust, so they use
+    `CompleteSailModelSteady` only). Where the sail settings are set directly (the lift and drag
+    curves, and the spin ratio sweep of `compare_tillig_empirical_model.py`), the steady model is
+    built without the controller (`model_copy(update={"controller": None})` of the builder), as the
+    controller of the default sails would otherwise override the settings in `simulate`. The
+    internal state at the maximum set point of `compare_default_sail_models.py` comes from
+    `simulate` on the model with the controller, instead of a time-domain controller update on the
+    freestream alone. The Python reference adapter picks the class from the actions of each case,
+    as the Rust adapter.
+
 ### Step 1 progress
 
 - [x] 2026-12-09, 1a part 1: `CompleteSailModel<M: SimulationMode>`, the shared methods in
@@ -811,6 +854,28 @@ Settled with the user (2026-12-09), for part 2 of 1a:
   calls) updated.
   - Tests: as for part 1, all pass, including `motion_rework_reference_matches`. No new compiler
     or `cargo doc` warnings. No reference cases changed.
+- [x] 2026-12-09, 1b and 1c: pystormbird and cstormbird with one type per mode (decisions 12–15).
+  - pystormbird: `CompleteSailModelSteady` and `CompleteSailModelDynamic` (macro), the `.pyi`
+    stubs, the Python reference adapter and the two examples (`compare_default_sail_models.py`,
+    `compare_tillig_empirical_model.py`, both steady, decision 15). Compared with the plotted data
+    before the change to steady models: the Tillig example is identical; in the default sails
+    example, only the suction sail changes (its lift and drag curves, by up to 0.03 in a lift
+    coefficient of about 7), as its internal state at the maximum set point now comes from the
+    converged steady controller, which includes the induced velocities. Built with maturin in a new venv outside the repository
+    (`C:/tmp/sb_venv_work/venv`, Python 3.12, as in the motion rework; the old venv was gone).
+    Checked: each class has exactly the methods of its mode; mypy on the stubs; `stubtest` finds
+    no signature differences (only the `@final` / `__new__` remarks that the existing `Simulation`
+    stub also has); `run_reference.py compare`: all 22 cases match; both examples run.
+  - cstormbird: `complete_sail_model/` with `mod.rs` (the opaque types), `shared.rs`, `steady.rs`
+    and `dynamic.rs` (41 functions), `lib.rs` re-exports, the tests (both types, a new test of
+    `complete_sail_model_steady_set_pose` and of the simple output), the README and its example.
+    `cargo test --release`: all pass. The generated header has all 41 functions with their docs,
+    and no old names; with gcc, the header and the README example compile, and a
+    `CompleteSailModelDynamic*` passed to a steady function is a compile error
+    (incompatible pointer types).
+  - Change logs of pystormbird and cstormbird: a new breaking-change entry, and the earlier
+    0.15.0 entries that named the old class or functions.
+  - Not built: the lifting line FMU (see 1d).
 
 ## Relation to the motion rework
 
@@ -837,8 +902,6 @@ removal of the reference harness). Decided with the user (2026-12-08):
   the steady methods of the complete sail model in [Step 1 decisions](#step-1-decisions).)
 - Whether the mode types are exported in the `common_utils` prelude (step 1, see
   [Step 0 decisions](#step-0-decisions), item 4).
-- The names of the Python classes and C types per mode (the split itself is decided, see
-  [Interfaces](#interfaces)).
 - Which one-mode settings are rejected by `build::<Steady>()`, and which are allowed and unused.
 - Mode-dependent defaults (see [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)):
   - the default solver variant per mode (today `Linearized` with a quasi-steady wake and

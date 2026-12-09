@@ -17,14 +17,14 @@ from stormbird_setup.section_models import RotatingCylinder, ActiveAirFlowFoil
 from stormbird_setup.spatial_vector import SpatialVector
 from stormbird_setup.utils import revolutions_per_second_from_spin_ratio
 
-from pystormbird.lifting_line import CompleteSailModel
+from pystormbird.lifting_line import CompleteSailModelSteady
 from pystormbird.wind import WindCondition
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 def wing_internal_state_at_max_set_point(
-    model: CompleteSailModel,
+    model: CompleteSailModelSteady,
     wind_velocity: float
 ) -> float:
     '''
@@ -35,9 +35,7 @@ def wing_internal_state_at_max_set_point(
     as the angle of attack set points, so the absolute value is returned, to be used together with
     positive angles of attack.
     '''
-    model.apply_controller_based_on_wind_condition(
-        time = 0,
-        time_step = 1,
+    model.simulate(
         wind_condition = WindCondition.new_constant(
             direction_coming_from = np.radians(90.0),
             velocity = wind_velocity
@@ -87,7 +85,14 @@ if __name__ == "__main__":
             symmetry_condition = SymmetryCondition.Z,
         )
 
-        model = CompleteSailModel(model_builder.to_json_string())
+        # The model with the controller is used for the thrust and power, where the controller
+        # loading is optimized. The lift and drag curves are computed with the sail settings set
+        # directly, so they use a model without a controller, which would otherwise override them.
+        model = CompleteSailModelSteady(model_builder.to_json_string())
+
+        model_without_controller = CompleteSailModelSteady(
+            model_builder.model_copy(update = {"controller": None}).to_json_string()
+        )
 
         wind_environment = model.get_wind_environment()
 
@@ -108,7 +113,7 @@ if __name__ == "__main__":
             max_angle_of_attack = np.max(controller_set_points.angle_of_attack_data)
 
             if controller_set_points.internal_state_data is not None:
-                model.set_internal_state(
+                model_without_controller.set_internal_state(
                     [wing_internal_state_at_max_set_point(model, wind_velocity)]
                 )
 
@@ -130,15 +135,15 @@ if __name__ == "__main__":
                     velocity = wind_velocity
                 )
 
-                model.set_internal_state([rps])
+                model_without_controller.set_internal_state([rps])
             else:
-                model.set_local_wing_angles([-alpha_test[i_test]])
+                model_without_controller.set_local_wing_angles([-alpha_test[i_test]])
 
-            result = model.do_step(
-                time = 0,
-                time_step = 1,
+            # Without a controller, the loading has no effect
+            result = model_without_controller.simulate(
                 wind_condition = wind_condition,
-                ship_velocity = 0.0
+                ship_velocity = 0.0,
+                controller_loading = 1.0
             )
 
             forces = result.integrated_forces_sum()
@@ -190,7 +195,7 @@ if __name__ == "__main__":
 
             # The model tests different controller loadings, and returns the result with the
             # highest net power. The thrust is in the negative x-direction.
-            results = model.simulate_optimal_steady_state_condition_simple_output(
+            results = model.simulate_optimal_simple_output(
                 wind_condition = wind_condition,
                 ship_velocity = ship_velocity,
                 max_loading = 1.0

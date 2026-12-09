@@ -4,15 +4,21 @@ This file contains an overview of the changes made to pystormbird, the Python in
 
 ## 0.15.0 - unreleased
 ### Breaking changes
+- The complete sail model has one class per simulation mode, following the simulation modes in Stormbird: `CompleteSailModelSteady` for steady-state conditions, and `CompleteSailModelDynamic` for time-domain simulations, both in `pystormbird.lifting_line` and created from the same setup string. `CompleteSailModel` is removed. Each class only has the methods of its mode, also in the type stubs, so static type checkers flag a call from the wrong mode.
+    - Both classes: `get_number_of_sails`, `has_controller`, `freestream_velocity`, `reference_frame_velocity_from_ship_speed`, `internal_state`, `local_wing_angles`, the setters for the wing angles and internal states, and `get_wind_environment`.
+    - `CompleteSailModelSteady` only, with the steady-state methods renamed without `steady_state_condition`: `simulate` (was `simulate_steady_state_condition`), `simulate_optimal` (was `simulate_optimal_steady_state_condition`), and the same for their `_simple_output` and `_with_reference_frame_velocity` versions. The new `set_pose(translation, rotation)` sets the pose of the ship.
+    - `CompleteSailModelDynamic` only: `set_motion`, `do_step`, `do_multiple_steps`, `apply_controller_based_on_wind_condition`, `apply_controller_based_on_freestream` and `apply_controller_based_on_simulation_result`.
+
+    Scripts that use both steady-state calls and time steps need one model of each class.
 - The motion setters of `Simulation` in `pystormbird.lifting_line` are replaced by one method, `Simulation.set_motion(translation, rotation, *, body_velocity="static", velocity_linear=None, velocity_angular=None, velocity_in_body_frame=True, reference_frame_velocity=None)`. The removed methods are `set_translation_and_rotation_with_finite_difference_for_the_velocity`, `set_translation_with_velocity_using_finite_difference`, `set_rotation_with_velocity_using_finite_difference`, `set_translation_only`, `set_rotation_only`, `set_velocity_linear` and `set_velocity_angular`.
     - The pose (translation and rotation angles) is applied at once. The velocities are applied in the next `do_step`, which also gives the time step for finite differences.
     - `body_velocity` is `"static"` (no velocity relative to the reference frame), `"finite_difference"` (from the change in the pose since the previous time step) or `"given"`, which requires `velocity_linear` and `velocity_angular`. Given velocities in the body fixed coordinate system are converted with the rotation of the same call, so the order of the calls no longer matters.
     - `reference_frame_velocity` sets the velocity of the reference frame, e.g., a constant ship velocity, which is kept until it is changed. The freestream velocity given to `do_step` is the true wind, and the sails feel the true wind minus their total velocity. The new property `Simulation.reference_frame_velocity` gives the current value.
     - A time step without `set_motion` keeps the previous pose, with no velocity relative to the reference frame. Before, the velocities were kept until they were changed.
-- The `CompleteSailModel` gives the ship velocity to the simulation as the velocity of the reference frame, see the Stormbird change log. The ship sails along the horizontal part of the `thrust_direction` in the settings, rotated with the current pose, instead of along the global `-zero_direction_vector`.
-    - `CompleteSailModel.freestream_velocity(wind_condition=..., time=...)` no longer takes the ship velocity, and only gives the true wind at the freestream points.
-    - `CompleteSailModel.apply_controller_based_on_freestream` takes a new, required, keyword argument `ship_velocity`.
-    - `ship_velocity_vector` and the `_with_ship_velocity_vector` methods are removed. The steady-state versions are replaced by `simulate_steady_state_condition_with_reference_frame_velocity` and `simulate_optimal_steady_state_condition_with_reference_frame_velocity`.
+- The complete sail model gives the ship velocity to the simulation as the velocity of the reference frame, see the Stormbird change log. The ship sails along the horizontal part of the `thrust_direction` in the settings, rotated with the current pose, instead of along the global `-zero_direction_vector`.
+    - `freestream_velocity(wind_condition=..., time=...)` no longer takes the ship velocity, and only gives the true wind at the freestream points.
+    - `CompleteSailModelDynamic.apply_controller_based_on_freestream` takes a new, required, keyword argument `ship_velocity`.
+    - `ship_velocity_vector` and the `_with_ship_velocity_vector` methods are removed. The steady-state versions are replaced by `CompleteSailModelSteady.simulate_with_reference_frame_velocity` and `simulate_optimal_with_reference_frame_velocity`.
 - The inflow corrections are applied in the body frame, relative to the ship, with new fields in the setup (`reference_direction`, `rotation_axis` and `apparent_wind_reference_height`). Setups with inflow corrections and a non-default `zero_direction_vector` or `wind_rotation_axis` must set the new fields. `WindEnvironment.apparent_wind_velocity_vectors_at_ctrl_points_with_corrections_applied` is removed; use `Simulation.set_inflow_corrections` and the true wind as freestream instead. See the Stormbird change log.
 - `WindEnvironment.apparent_wind_direction_from_condition_and_linear_velocity` uses the wind at the given height above the water plane, instead of above the origin.
 - The `output_coordinate_system` of the line force model is removed. The results are always in the body frame, with the moments about the body origin, and `SimulationResult.to_world()` converts them to the world frame, which gives the same values as the old `Global` output. **The old default was `Global`**, so scripts that move or rotate the model must call `to_world()` to get the same values as before. Setups with `output_coordinate_system` give an error. `SimulationResult.ctrl_points` is in the body frame, like the forces. The `coordinate_system` fields are no longer in the result JSON. See the Stormbird change log.
@@ -20,14 +26,14 @@ This file contains an overview of the changes made to pystormbird, the Python in
 
 ### Features
 - New `SimulationResult.to_world()`, which converts a body-frame result to the world frame.
-- New `CompleteSailModel.set_motion`, with the same arguments as `Simulation.set_motion`, but without the reference frame velocity, which follows the ship velocity. New `CompleteSailModel.reference_frame_velocity_from_ship_speed`.
+- New `CompleteSailModelDynamic.set_motion`, with the same arguments as `Simulation.set_motion`, but without the reference frame velocity, which follows the ship velocity. New `reference_frame_velocity_from_ship_speed` in both complete sail model classes.
 - New `Simulation.set_inflow_corrections`, which sets the inflow corrections of a simulation from a JSON string, e.g., for the force tuning in stormbird_setup.
 
 ### Bug fixes
-- The inflow corrections of the `CompleteSailModel` give the same results for every way of giving the velocity of the ship, and are looked up relative to the heading of the ship. See the Stormbird change log.
-- The steady-state calls of the `CompleteSailModel` no longer use or change the time history, so they give no false added-mass forces, and a motion set before them is kept for the next time step. See the Stormbird change log.
-- The thrust in the loading optimization of the `CompleteSailModel` is computed in the body frame, so it follows the heading of the ship. See the Stormbird change log.
-- The controller input from the freestream (`CompleteSailModel.apply_controller_based_on_freestream` and `apply_controller_based_on_wind_condition`) includes the motion of the sails set with `set_motion`. See the Stormbird change log.
+- The inflow corrections of the complete sail model give the same results for every way of giving the velocity of the ship, and are looked up relative to the heading of the ship. See the Stormbird change log.
+- The steady-state calls of the complete sail model no longer use or change the time history, so they give no false added-mass forces. See the Stormbird change log.
+- The thrust in the loading optimization of the complete sail model is computed in the body frame, so it follows the heading of the ship. See the Stormbird change log.
+- The controller input from the freestream (`CompleteSailModelDynamic.apply_controller_based_on_freestream` and `apply_controller_based_on_wind_condition`) includes the motion of the sails set with `set_motion`. See the Stormbird change log.
 
 ### Changes
 - The `wing_sails/dynamic_wake_shape`, `wing_sails/interaction` and `wing_sails/moving_wing` examples use `set_motion`.

@@ -47,8 +47,16 @@ const CONTROLLER: &str = r#"{
     ]
 }"#;
 
-fn new_model(controller: Option<&str>) -> *mut CompleteSailModel {
-    let model = complete_sail_model_new(setup_string(controller).as_ptr());
+fn new_steady_model(controller: Option<&str>) -> *mut CompleteSailModelSteady {
+    let model = complete_sail_model_steady_new(setup_string(controller).as_ptr());
+
+    assert!(!model.is_null(), "model could not be created: {:?}", last_error_message());
+
+    model
+}
+
+fn new_dynamic_model(controller: Option<&str>) -> *mut CompleteSailModelDynamic {
+    let model = complete_sail_model_dynamic_new(setup_string(controller).as_ptr());
 
     assert!(!model.is_null(), "model could not be created: {:?}", last_error_message());
 
@@ -87,26 +95,36 @@ fn assert_close(a: [f64; 3], b: [f64; 3]) {
 
 #[test]
 fn the_controller_is_optional() {
-    let with_controller = new_model(Some(CONTROLLER));
-    let without_controller = new_model(None);
+    let steady_with_controller = new_steady_model(Some(CONTROLLER));
+    let steady_without_controller = new_steady_model(None);
 
-    assert_eq!(complete_sail_model_has_controller(with_controller), 1);
-    assert_eq!(complete_sail_model_has_controller(without_controller), 0);
-    assert_eq!(complete_sail_model_has_controller(std::ptr::null()), -STORMBIRD_ERROR_NULL_POINTER);
+    assert_eq!(complete_sail_model_steady_has_controller(steady_with_controller), 1);
+    assert_eq!(complete_sail_model_steady_has_controller(steady_without_controller), 0);
+    assert_eq!(complete_sail_model_steady_has_controller(std::ptr::null()), -STORMBIRD_ERROR_NULL_POINTER);
 
-    complete_sail_model_drop(with_controller);
-    complete_sail_model_drop(without_controller);
+    complete_sail_model_steady_drop(steady_with_controller);
+    complete_sail_model_steady_drop(steady_without_controller);
+
+    let dynamic_with_controller = new_dynamic_model(Some(CONTROLLER));
+    let dynamic_without_controller = new_dynamic_model(None);
+
+    assert_eq!(complete_sail_model_dynamic_has_controller(dynamic_with_controller), 1);
+    assert_eq!(complete_sail_model_dynamic_has_controller(dynamic_without_controller), 0);
+    assert_eq!(complete_sail_model_dynamic_has_controller(std::ptr::null()), -STORMBIRD_ERROR_NULL_POINTER);
+
+    complete_sail_model_dynamic_drop(dynamic_with_controller);
+    complete_sail_model_dynamic_drop(dynamic_without_controller);
 }
 
 #[test]
 fn reference_frame_velocity_gives_the_same_results_as_ship_speed() {
-    let model = new_model(Some(CONTROLLER));
+    let model = new_steady_model(Some(CONTROLLER));
     let wind = beam_wind();
 
     let mut reference_frame_velocity = [0.0; 3];
 
     assert_eq!(
-        complete_sail_model_reference_frame_velocity_from_ship_speed(
+        complete_sail_model_steady_reference_frame_velocity_from_ship_speed(
             model, SHIP_VELOCITY, reference_frame_velocity.as_mut_ptr()
         ),
         0
@@ -115,8 +133,8 @@ fn reference_frame_velocity_gives_the_same_results_as_ship_speed() {
     assert_close(reference_frame_velocity, [-SHIP_VELOCITY, 0.0, 0.0]);
 
     // Steady state
-    let scalar = complete_sail_model_simulate_steady_state_condition(model, wind, SHIP_VELOCITY, 1.0);
-    let vector = complete_sail_model_simulate_steady_state_condition_with_reference_frame_velocity(
+    let scalar = complete_sail_model_steady_simulate(model, wind, SHIP_VELOCITY, 1.0);
+    let vector = complete_sail_model_steady_simulate_with_reference_frame_velocity(
         model, wind, reference_frame_velocity.as_ptr(), 1.0
     );
 
@@ -127,8 +145,8 @@ fn reference_frame_velocity_gives_the_same_results_as_ship_speed() {
     simulation_result_drop(vector);
 
     // Optimal steady state
-    let scalar = complete_sail_model_simulate_optimal_steady_state_condition(model, wind, SHIP_VELOCITY, 1.0);
-    let vector = complete_sail_model_simulate_optimal_steady_state_condition_with_reference_frame_velocity(
+    let scalar = complete_sail_model_steady_simulate_optimal(model, wind, SHIP_VELOCITY, 1.0);
+    let vector = complete_sail_model_steady_simulate_optimal_with_reference_frame_velocity(
         model, wind, reference_frame_velocity.as_ptr(), 1.0
     );
 
@@ -138,12 +156,12 @@ fn reference_frame_velocity_gives_the_same_results_as_ship_speed() {
     simulation_result_drop(vector);
 
     // The freestream velocity is the true wind only
-    let nr_points = complete_sail_model_get_number_of_freestream_velocity_points(model) as usize;
+    let nr_points = complete_sail_model_steady_get_number_of_freestream_velocity_points(model) as usize;
 
     let mut freestream = vec![0.0; 3 * nr_points];
 
     assert_eq!(
-        complete_sail_model_freestream_velocity(model, wind, 0.0, freestream.as_mut_ptr(), nr_points),
+        complete_sail_model_steady_freestream_velocity(model, wind, 0.0, freestream.as_mut_ptr(), nr_points),
         nr_points as i32
     );
 
@@ -152,38 +170,67 @@ fn reference_frame_velocity_gives_the_same_results_as_ship_speed() {
     // Null pointers
     stormbird_clear_last_error();
 
-    assert!(complete_sail_model_simulate_steady_state_condition_with_reference_frame_velocity(
+    assert!(complete_sail_model_steady_simulate_with_reference_frame_velocity(
         model, wind, std::ptr::null(), 1.0
     ).is_null());
 
-    assert!(last_error_message().unwrap().contains("with_reference_frame_velocity"));
+    assert!(last_error_message().unwrap().contains("complete_sail_model_steady_simulate_with_reference_frame_velocity"));
 
     wind_condition_drop(wind);
-    complete_sail_model_drop(model);
+    complete_sail_model_steady_drop(model);
 }
 
 #[test]
-/// The motion of the ship is set on the complete sail model, while the ship speed gives the
-/// reference frame velocity, along the heading
-fn motion_can_be_set() {
-    let model = new_model(None);
+/// The simplified results of the steady-state calls are the totals of the full results
+fn simple_output_matches_the_full_result() {
+    let model = new_steady_model(Some(CONTROLLER));
+    let wind = beam_wind();
+
+    let full = complete_sail_model_steady_simulate(model, wind, SHIP_VELOCITY, 1.0);
+
+    let mut simple = vec![SingleSailResult::default(); 2];
+
+    assert_eq!(
+        complete_sail_model_steady_simulate_simple_output(
+            model, wind, SHIP_VELOCITY, 1.0, simple.as_mut_ptr(), simple.len()
+        ),
+        2
+    );
+
+    let simple_sum = [0, 1, 2].map(|i| simple.iter().map(|result| result.force[i]).sum::<f64>());
+
+    assert_close(simple_sum, forces_sum(full));
+
+    simulation_result_drop(full);
+
+    assert_eq!(
+        complete_sail_model_steady_simulate_optimal_simple_output(
+            model, wind, SHIP_VELOCITY, 1.0, simple.as_mut_ptr(), 0
+        ),
+        -STORMBIRD_ERROR_INVALID_INPUT
+    );
+
+    wind_condition_drop(wind);
+    complete_sail_model_steady_drop(model);
+}
+
+#[test]
+/// The pose of the ship is set on the steady model, while the ship speed gives the reference frame
+/// velocity, along the heading
+fn pose_can_be_set() {
+    let model = new_steady_model(None);
     let wind = beam_wind();
 
     let heading = 0.5;
     let translation = [0.0; 3];
     let rotation = [0.0, 0.0, heading];
 
-    assert_eq!(
-        complete_sail_model_set_motion(
-            model, translation.as_ptr(), rotation.as_ptr(), 0, std::ptr::null(), std::ptr::null(), true
-        ),
-        0
-    );
+    assert_eq!(complete_sail_model_steady_set_pose(model, translation.as_ptr(), rotation.as_ptr()), 0);
 
     let mut reference_frame_velocity = [0.0; 3];
 
     assert_eq!(
-        complete_sail_model_reference_frame_velocity_from_ship_speed(
+        complete_sail_model_steady_reference_frame_velocity_from_ship_speed(
             model, SHIP_VELOCITY, reference_frame_velocity.as_mut_ptr()
         ),
         0
@@ -194,7 +241,7 @@ fn motion_can_be_set() {
         [-SHIP_VELOCITY * heading.cos(), -SHIP_VELOCITY * heading.sin(), 0.0]
     );
 
-    let result = complete_sail_model_do_step(model, 0.0, 1.0, wind, SHIP_VELOCITY);
+    let result = complete_sail_model_steady_simulate(model, wind, SHIP_VELOCITY, 1.0);
 
     assert!(!result.is_null());
 
@@ -204,38 +251,90 @@ fn motion_can_be_set() {
     stormbird_clear_last_error();
 
     assert_eq!(
-        complete_sail_model_set_motion(
+        complete_sail_model_steady_set_pose(model, std::ptr::null(), rotation.as_ptr()),
+        -STORMBIRD_ERROR_NULL_POINTER
+    );
+
+    assert!(last_error_message().unwrap().contains("complete_sail_model_steady_set_pose"));
+
+    wind_condition_drop(wind);
+    complete_sail_model_steady_drop(model);
+}
+
+#[test]
+/// The motion of the ship is set on the complete sail model, while the ship speed gives the
+/// reference frame velocity, along the heading
+fn motion_can_be_set() {
+    let model = new_dynamic_model(None);
+    let wind = beam_wind();
+
+    let heading = 0.5;
+    let translation = [0.0; 3];
+    let rotation = [0.0, 0.0, heading];
+
+    assert_eq!(
+        complete_sail_model_dynamic_set_motion(
+            model, translation.as_ptr(), rotation.as_ptr(), 0, std::ptr::null(), std::ptr::null(), true
+        ),
+        0
+    );
+
+    let mut reference_frame_velocity = [0.0; 3];
+
+    assert_eq!(
+        complete_sail_model_dynamic_reference_frame_velocity_from_ship_speed(
+            model, SHIP_VELOCITY, reference_frame_velocity.as_mut_ptr()
+        ),
+        0
+    );
+
+    assert_close(
+        reference_frame_velocity,
+        [-SHIP_VELOCITY * heading.cos(), -SHIP_VELOCITY * heading.sin(), 0.0]
+    );
+
+    let result = complete_sail_model_dynamic_do_step(model, 0.0, 1.0, wind, SHIP_VELOCITY);
+
+    assert!(!result.is_null());
+
+    simulation_result_drop(result);
+
+    // Errors
+    stormbird_clear_last_error();
+
+    assert_eq!(
+        complete_sail_model_dynamic_set_motion(
             model, std::ptr::null(), rotation.as_ptr(), 0, std::ptr::null(), std::ptr::null(), true
         ),
         -STORMBIRD_ERROR_NULL_POINTER
     );
 
     assert_eq!(
-        complete_sail_model_set_motion(
+        complete_sail_model_dynamic_set_motion(
             model, translation.as_ptr(), rotation.as_ptr(), 17, std::ptr::null(), std::ptr::null(), true
         ),
         -STORMBIRD_ERROR_INVALID_INPUT
     );
 
     wind_condition_drop(wind);
-    complete_sail_model_drop(model);
+    complete_sail_model_dynamic_drop(model);
 }
 
 #[test]
 fn span_varying_internal_states_can_be_set() {
-    let model = new_model(None);
+    let model = new_steady_model(None);
 
     let locations = [-0.5, 0.5];
     let values = [1.0, 3.0];
 
     assert_eq!(
-        complete_sail_model_set_internal_state_linear(model, 1, locations.as_ptr(), values.as_ptr(), 2),
+        complete_sail_model_steady_set_internal_state_linear(model, 1, locations.as_ptr(), values.as_ptr(), 2),
         0
     );
 
     let mut internal_state = [0.0; 2];
 
-    assert_eq!(complete_sail_model_internal_state(model, internal_state.as_mut_ptr(), 2), 2);
+    assert_eq!(complete_sail_model_steady_internal_state(model, internal_state.as_mut_ptr(), 2), 2);
 
     // The representative value is the mean over the span
     assert!((internal_state[1] - 2.0).abs() < TOLERANCE, "{:?}", internal_state);
@@ -244,20 +343,20 @@ fn span_varying_internal_states_can_be_set() {
     let zone_values = [1.0, 5.0];
 
     assert_eq!(
-        complete_sail_model_set_internal_state_piecewise_constant(
+        complete_sail_model_steady_set_internal_state_piecewise_constant(
             model, 0, boundaries.as_ptr(), 3, zone_values.as_ptr(), 2
         ),
         0
     );
 
-    assert_eq!(complete_sail_model_internal_state(model, internal_state.as_mut_ptr(), 2), 2);
+    assert_eq!(complete_sail_model_steady_internal_state(model, internal_state.as_mut_ptr(), 2), 2);
     assert!((internal_state[0] - 3.0).abs() < TOLERANCE, "{:?}", internal_state);
 
     // Errors
     stormbird_clear_last_error();
 
     assert_eq!(
-        complete_sail_model_set_internal_state_linear(model, 2, locations.as_ptr(), values.as_ptr(), 2),
+        complete_sail_model_steady_set_internal_state_linear(model, 2, locations.as_ptr(), values.as_ptr(), 2),
         -STORMBIRD_ERROR_INVALID_INPUT
     );
 
@@ -266,41 +365,41 @@ fn span_varying_internal_states_can_be_set() {
     let decreasing = [0.5, -0.5];
 
     assert_eq!(
-        complete_sail_model_set_internal_state_linear(model, 0, decreasing.as_ptr(), values.as_ptr(), 2),
+        complete_sail_model_steady_set_internal_state_linear(model, 0, decreasing.as_ptr(), values.as_ptr(), 2),
         -STORMBIRD_ERROR_INVALID_INPUT
     );
 
     assert!(last_error_message().unwrap().contains("increasing"));
 
     assert_eq!(
-        complete_sail_model_set_internal_state_piecewise_constant(
+        complete_sail_model_steady_set_internal_state_piecewise_constant(
             model, 0, boundaries.as_ptr(), 3, zone_values.as_ptr(), 1
         ),
         -STORMBIRD_ERROR_INVALID_INPUT
     );
 
     assert_eq!(
-        complete_sail_model_set_internal_state_linear(model, 0, std::ptr::null(), values.as_ptr(), 2),
+        complete_sail_model_steady_set_internal_state_linear(model, 0, std::ptr::null(), values.as_ptr(), 2),
         -STORMBIRD_ERROR_NULL_POINTER
     );
 
     assert_eq!(
-        complete_sail_model_set_internal_state_linear(model, 0, locations.as_ptr(), values.as_ptr(), 0),
+        complete_sail_model_steady_set_internal_state_linear(model, 0, locations.as_ptr(), values.as_ptr(), 0),
         -STORMBIRD_ERROR_INVALID_INPUT
     );
 
-    complete_sail_model_drop(model);
+    complete_sail_model_steady_drop(model);
 }
 
 #[test]
 fn the_simulation_result_can_be_queried() {
-    let model = new_model(None);
+    let model = new_dynamic_model(None);
     let wind = beam_wind();
 
     let angles = [0.2, 0.2];
-    assert_eq!(complete_sail_model_set_local_wing_angles(model, angles.as_ptr(), 2), 0);
+    assert_eq!(complete_sail_model_dynamic_set_local_wing_angles(model, angles.as_ptr(), 2), 0);
 
-    let result = complete_sail_model_do_step(model, 0.0, 1.0, wind, SHIP_VELOCITY);
+    let result = complete_sail_model_dynamic_do_step(model, 0.0, 1.0, wind, SHIP_VELOCITY);
 
     assert!(!result.is_null());
 
@@ -308,7 +407,7 @@ fn the_simulation_result_can_be_queried() {
     let nr_span_lines = simulation_result_nr_of_span_lines(result) as usize;
 
     assert_eq!(nr_wings, 2);
-    assert_eq!(nr_span_lines, complete_sail_model_get_number_of_span_lines(model) as usize);
+    assert_eq!(nr_span_lines, complete_sail_model_dynamic_get_number_of_span_lines(model) as usize);
 
     assert!(simulation_result_iterations(result) >= 1);
     assert!(simulation_result_residual(result).is_finite());
@@ -390,7 +489,7 @@ fn the_simulation_result_can_be_queried() {
 
     simulation_result_drop(result);
     wind_condition_drop(wind);
-    complete_sail_model_drop(model);
+    complete_sail_model_dynamic_drop(model);
 }
 
 #[test]
