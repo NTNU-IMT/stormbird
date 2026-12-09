@@ -23,6 +23,7 @@ use crate::common_utils::frames::World;
 use crate::controller::builder::ControllerBuilder;
 use crate::controller::measurements::SpanwiseMeasurementBuilder;
 use crate::controller::set_points::ControllerSetPoints;
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::complete_sail_model::builder::CompleteSailModelBuilder;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
@@ -376,7 +377,7 @@ fn controller_rate_limit_limits_the_wing_angle_rate() {
             use_input_velocity_for_apparent_wind_direction: false,
         }),
         settings: Default::default(),
-    }.build().unwrap();
+    }.build::<Dynamic>().unwrap();
 
     let wind = WindCondition::new_constant(Float::to_radians(60.0), 8.0);
     let ship_speed = 5.0;

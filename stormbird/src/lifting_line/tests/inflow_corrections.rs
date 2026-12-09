@@ -9,6 +9,7 @@ use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
 
 use crate::common_utils::motion::{MotionInput, PoseInput};
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::complete_sail_model::CompleteSailModel;
 use crate::lifting_line::complete_sail_model::builder::CompleteSailModelBuilder;
 use crate::lifting_line::simulation_builder::{SimulationBuilder, SimulationSettings};
@@ -45,7 +46,7 @@ fn inflow_corrections() -> InflowCorrections {
     })).unwrap()
 }
 
-fn model() -> CompleteSailModel {
+fn model() -> CompleteSailModel<Dynamic> {
     let mut line_force_model = LineForceModelBuilder::new(8);
 
     for x in [-20.0, 20.0] {

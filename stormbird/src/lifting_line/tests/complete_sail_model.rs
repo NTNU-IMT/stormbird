@@ -9,6 +9,7 @@ use stormath::type_aliases::Float;
 use stormath::frame::FrameVector;
 
 use crate::common_utils::motion::{BodyVelocityInput, MotionInput, PoseInput};
+use crate::common_utils::simulation_mode::{SimulationMode, Steady, Dynamic};
 use crate::controller::input::ControllerInput;
 
 use crate::controller::builder::ControllerBuilder;
@@ -65,7 +66,7 @@ fn controller_builder() -> ControllerBuilder {
     }
 }
 
-fn model(controller: Option<ControllerBuilder>) -> CompleteSailModel {
+fn model<M: SimulationMode>(controller: Option<ControllerBuilder>) -> CompleteSailModel<M> {
     CompleteSailModelBuilder {
         lifting_line_simulation: simulation_builder(),
         wind_environment: WindEnvironment::default(),
@@ -94,14 +95,14 @@ fn controller_and_wind_environment_are_optional_in_json() {
     object.remove("wind_environment");
     object.remove("settings");
 
-    let model = CompleteSailModel::new_from_string(&json.to_string()).unwrap();
+    let model = CompleteSailModel::<Steady>::new_from_string(&json.to_string()).unwrap();
 
     assert!(!model.has_controller());
 }
 
 #[test]
 fn steady_state_without_controller_uses_the_given_wing_angles() {
-    let mut model = model(None);
+    let mut model = model::<Steady>(None);
 
     let local_wing_angles = vec![Float::to_radians(5.0), Float::to_radians(-3.0)];
 
@@ -126,7 +127,7 @@ fn steady_state_without_controller_uses_the_given_wing_angles() {
 
 #[test]
 fn steady_state_with_controller_changes_the_wing_angles() {
-    let mut model = model(Some(controller_builder()));
+    let mut model = model::<Steady>(Some(controller_builder()));
 
     model.simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0);
 
@@ -137,7 +138,7 @@ fn steady_state_with_controller_changes_the_wing_angles() {
 
 #[test]
 fn flow_measurements_are_available_without_controller() {
-    let mut model = model(None);
+    let mut model = model::<Dynamic>(None);
 
     let result = model.do_step(0.0, 1.0, &beam_wind(), SHIP_VELOCITY);
 
@@ -151,7 +152,7 @@ fn flow_measurements_are_available_without_controller() {
 /// The freestream is the true wind only, and the ship speed becomes the reference frame velocity of
 /// the simulation, along the heading of the ship
 fn ship_speed_is_the_reference_frame_velocity() {
-    let mut model = model(None);
+    let mut model = model::<Dynamic>(None);
 
     let no_wind = WindCondition::new_constant(0.0, 0.0);
 
@@ -171,7 +172,7 @@ fn ship_speed_is_the_reference_frame_velocity() {
 #[test]
 /// The ship velocity follows the heading, but not the roll and the pitch
 fn ship_velocity_is_horizontal_along_the_heading() {
-    let mut model = model(None);
+    let mut model = model::<Dynamic>(None);
 
     let heading = Float::to_radians(30.0);
 
@@ -194,7 +195,7 @@ fn ship_velocity_is_horizontal_along_the_heading() {
 
 #[test]
 fn motion_input_with_a_reference_frame_velocity_is_an_error() {
-    let mut model = model(None);
+    let mut model = model::<Dynamic>(None);
 
     let motion = MotionInput::static_pose(PoseInput::Pose(model.lifting_line_simulation.line_force_model.pose))
         .with_reference_frame_velocity(FrameVector::new(-5.0, 0.0, 0.0));
@@ -217,12 +218,12 @@ fn symmetry_plane_must_be_normal_to_the_up_direction() {
     json["lifting_line_simulation"]["simulation_settings"]["QuasiSteady"]["wake"]["symmetry_condition"] =
         serde_json::Value::String("Z".to_string());
 
-    assert!(CompleteSailModel::new_from_string(&json.to_string()).is_ok());
+    assert!(CompleteSailModel::<Dynamic>::new_from_string(&json.to_string()).is_ok());
 
     json["lifting_line_simulation"]["simulation_settings"]["QuasiSteady"]["wake"]["symmetry_condition"] =
         serde_json::Value::String("Y".to_string());
 
-    assert!(CompleteSailModel::new_from_string(&json.to_string()).is_err());
+    assert!(CompleteSailModel::<Dynamic>::new_from_string(&json.to_string()).is_err());
 
     builder.wind_environment.up_direction = SpatialVector::new(0.0, 0.0, -1.0);
     builder.wind_environment.wind_rotation_axis = SpatialVector::new(0.0, 0.0, 1.0);
@@ -232,7 +233,7 @@ fn symmetry_plane_must_be_normal_to_the_up_direction() {
     json["lifting_line_simulation"]["simulation_settings"]["QuasiSteady"]["wake"]["symmetry_condition"] =
         serde_json::Value::String("Z".to_string());
 
-    assert!(CompleteSailModel::new_from_string(&json.to_string()).is_ok());
+    assert!(CompleteSailModel::<Dynamic>::new_from_string(&json.to_string()).is_ok());
 }
 
 fn relative_difference(a: SpatialVector, b: SpatialVector) -> Float {
@@ -256,11 +257,11 @@ fn steady_state_is_independent_of_time_domain_settings_and_history() {
     let starboard_wind = WindCondition::new_constant(Float::to_radians(90.0), 8.0);
     let port_wind = WindCondition::new_constant(Float::to_radians(-90.0), 8.0);
 
-    let reference = model(Some(controller_builder()))
+    let reference = model::<Steady>(Some(controller_builder()))
         .simulate_steady_state_condition(&port_wind, SHIP_VELOCITY, 1.0)
         .integrated_forces_sum();
 
-    let mut model_with_history = model(Some(time_domain_controller));
+    let mut model_with_history = model::<Steady>(Some(time_domain_controller));
 
     model_with_history.simulate_steady_state_condition(&starboard_wind, SHIP_VELOCITY, 1.0);
 
@@ -289,11 +290,11 @@ fn steady_state_neglects_gusts() {
         phases: vec![0.5],
     });
 
-    let steady = model(Some(controller_builder()))
+    let steady = model::<Steady>(Some(controller_builder()))
         .simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0)
         .integrated_forces_sum();
 
-    let with_gusts = model(Some(controller_builder()))
+    let with_gusts = model::<Steady>(Some(controller_builder()))
         .simulate_steady_state_condition(&gusty_wind, SHIP_VELOCITY, 1.0)
         .integrated_forces_sum();
 
@@ -325,7 +326,7 @@ fn steady_state_result_matches_the_final_sail_settings() {
         ..Default::default()
     };
 
-    let mut model = CompleteSailModelBuilder {
+    let builder = CompleteSailModelBuilder {
         lifting_line_simulation: SimulationBuilder::new(line_force_model, SimulationSettings::default()),
         wind_environment: WindEnvironment::default(),
         controller: Some(ControllerBuilder {
@@ -333,11 +334,23 @@ fn steady_state_result_matches_the_final_sail_settings() {
             ..controller_builder()
         }),
         settings: Default::default(),
-    }.build().unwrap();
+    };
+
+    let mut model = builder.build::<Steady>().unwrap();
 
     let result = model.simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0);
 
-    let rerun = model.do_step(0.0, 1.0, &beam_wind(), SHIP_VELOCITY);
+    // A single time step, with the final sail settings of the steady state, and without the
+    // controller
+    let final_line_force_model = &model.lifting_line_simulation.line_force_model;
+
+    let mut rerun_model = builder.build::<Dynamic>().unwrap();
+
+    rerun_model.set_local_wing_angles(&final_line_force_model.local_wing_angles);
+    rerun_model.lifting_line_simulation.line_force_model.internal_state =
+        final_line_force_model.internal_state.clone();
+
+    let rerun = rerun_model.do_step(0.0, 1.0, &beam_wind(), SHIP_VELOCITY);
 
     assert!(
         relative_difference(result.integrated_forces_sum(), rerun.integrated_forces_sum()) < 1e-3,
@@ -351,7 +364,7 @@ fn steady_state_result_matches_the_final_sail_settings() {
 /// velocity of the result of the time step. Before, the motion relative to the reference frame
 /// (here, translation and rotation with finite differences) was left out of the freestream path.
 fn controller_inputs_from_freestream_and_from_the_result_agree_with_motion() {
-    let mut model = model(Some(controller_builder()));
+    let mut model = model::<Dynamic>(Some(controller_builder()));
 
     let rotation_type = model.lifting_line_simulation.line_force_model.rotation_type;
 
@@ -425,7 +438,7 @@ fn controller_inputs_from_freestream_and_from_the_result_agree_with_motion() {
 fn optimal_steady_state_is_independent_of_the_heading() {
     let wind_direction = -Float::to_radians(60.0);
 
-    let mut identity_model = model(Some(controller_builder()));
+    let mut identity_model = model::<Steady>(Some(controller_builder()));
 
     let identity_result = identity_model.simulate_optimal_steady_state_condition(
         &WindCondition::new_constant(wind_direction, 8.0), SHIP_VELOCITY, 1.0
@@ -437,7 +450,7 @@ fn optimal_steady_state_is_independent_of_the_heading() {
     assert!(identity_thrust > 0.0, "thrust: {}", identity_thrust);
 
     for heading in [Float::to_radians(40.0), Float::to_radians(120.0), Float::to_radians(-150.0)] {
-        let mut rotated_model = model(Some(controller_builder()));
+        let mut rotated_model = model::<Steady>(Some(controller_builder()));
 
         rotated_model.set_motion(MotionInput::static_pose(PoseInput::from_euler_angles(
             SpatialVector::new(3.0, -2.0, 0.0),
@@ -465,7 +478,7 @@ fn optimal_steady_state_is_independent_of_the_heading() {
 }
 
 /// The default model without a controller, with added mass on both wings
-fn model_with_added_mass() -> CompleteSailModel {
+fn model_with_added_mass<M: SimulationMode>() -> CompleteSailModel<M> {
     let mut lifting_line_simulation = simulation_builder();
 
     for wing_builder in lifting_line_simulation.line_force_model.wing_builders.iter_mut() {
@@ -485,27 +498,26 @@ fn model_with_added_mass() -> CompleteSailModel {
 
 #[test]
 /// Bug 9: steady-state calls neither use nor change the time history of the simulation. Repeated
-/// steady-state calls with added mass, after a time history with motion, give the same results as
-/// a fresh model (no added mass forces, as there is no acceleration), the kinematics tracker is
-/// unchanged, and a pending motion input is kept, so that the following time step is the same as
-/// without the steady-state calls. Before, the steady-state iterations were normal time steps,
-/// which used and changed the history, and consumed the pending motion.
+/// steady-state calls with added mass, where the ship moves between the calls with motion inputs
+/// that use finite differences, give the same results as a fresh model at the same pose (no added
+/// mass forces, as there is no acceleration), and the kinematics tracker is unchanged. Before, the
+/// steady-state iterations were normal time steps, which used and changed the history.
+///
+/// A steady model has no time steps, so a time step after the steady-state calls, which should
+/// continue from the history as if the calls had not been made, is not possible (it is a compile
+/// error).
 fn steady_state_calls_do_not_use_or_change_the_time_history() {
     let wind = |velocity: Float| WindCondition::new_constant(-Float::to_radians(60.0), velocity);
 
     let wind_velocities = [6.0, 8.0, 10.0];
 
-    // Two models with the same time history of heave and pitch motion, where only one of them
-    // gets the steady-state calls
-    let mut model = model_with_added_mass();
-    let mut reference_model = model_with_added_mass();
-
-    let time_step = 0.5;
+    let mut model = model_with_added_mass::<Steady>();
 
     let rotation_type = model.lifting_line_simulation.line_force_model.rotation_type;
 
+    // Heave and pitch motion, which would give an acceleration in a time-domain simulation
     let motion = |step: usize| {
-        let time = step as Float * time_step;
+        let time = step as Float * 0.5;
 
         MotionInput {
             pose: PoseInput::from_euler_angles(
@@ -518,38 +530,25 @@ fn steady_state_calls_do_not_use_or_change_the_time_history() {
         }
     };
 
-    let nr_time_steps = 4;
-
-    for step in 0..nr_time_steps {
-        let time = step as Float * time_step;
-
-        for simulation in [&mut model, &mut reference_model] {
-            simulation.set_motion(motion(step)).unwrap();
-            simulation.do_step(time, time_step, &wind(8.0), SHIP_VELOCITY);
-        }
-    }
-
-    // The motion of the next time step is set before the steady-state calls
-    model.set_motion(motion(nr_time_steps)).unwrap();
-    reference_model.set_motion(motion(nr_time_steps)).unwrap();
-
     let tracker_before = format!("{:?}", model.lifting_line_simulation.kinematics);
 
-    // Fresh models at the same pose, without any history
-    let pose = model.lifting_line_simulation.line_force_model.pose;
+    for (step, velocity) in wind_velocities.iter().enumerate() {
+        model.set_motion(motion(step + 1)).unwrap();
 
-    let fresh_results: Vec<_> = wind_velocities.iter().map(|velocity| {
-        let mut fresh_model = model_with_added_mass();
+        let pose = model.lifting_line_simulation.line_force_model.pose;
 
-        fresh_model.set_motion(MotionInput::static_pose(PoseInput::Pose(pose))).unwrap();
-
-        fresh_model.simulate_steady_state_condition(&wind(*velocity), SHIP_VELOCITY, 1.0)
-    }).collect();
-
-    for (velocity, fresh_result) in wind_velocities.iter().zip(fresh_results.iter()) {
         let result = model.simulate_steady_state_condition(&wind(*velocity), SHIP_VELOCITY, 1.0);
 
         assert_eq!(format!("{:?}", model.lifting_line_simulation.kinematics), tracker_before);
+
+        // A fresh model at the same pose, without any history
+        let mut fresh_model = model_with_added_mass::<Steady>();
+
+        fresh_model.set_motion(MotionInput::static_pose(PoseInput::Pose(pose))).unwrap();
+
+        let fresh_result = fresh_model.simulate_steady_state_condition(
+            &wind(*velocity), SHIP_VELOCITY, 1.0
+        );
 
         for wing_index in 0..2 {
             assert_eq!(result.integrated_forces[wing_index].added_mass, SpatialVector::default());
@@ -560,41 +559,9 @@ fn steady_state_calls_do_not_use_or_change_the_time_history() {
 
             assert!(
                 relative_difference(force, fresh_force) < tolerance(1e-9, 1e-4),
-                "wind velocity: {}, wing: {}, after history: {:?}, fresh: {:?}",
+                "wind velocity: {}, wing: {}, after motion: {:?}, fresh: {:?}",
                 velocity, wing_index, force, fresh_force
             );
         }
     }
-
-    // The next time step uses the pending motion and the history, as without the steady-state
-    // calls
-    let time = nr_time_steps as Float * time_step;
-
-    let result = model.do_step(time, time_step, &wind(8.0), SHIP_VELOCITY);
-    let reference_result = reference_model.do_step(time, time_step, &wind(8.0), SHIP_VELOCITY);
-
-    assert_ne!(reference_result.integrated_forces_sum(), SpatialVector::default());
-
-    for wing_index in 0..2 {
-        for (name, value, reference) in [
-            (
-                "total",
-                result.integrated_forces[wing_index].total,
-                reference_result.integrated_forces[wing_index].total
-            ),
-            (
-                "added mass",
-                result.integrated_forces[wing_index].added_mass,
-                reference_result.integrated_forces[wing_index].added_mass
-            ),
-        ] {
-            assert!(
-                relative_difference(value, reference) < tolerance(1e-9, 1e-4),
-                "wing: {}, {}: {:?}, without steady-state calls: {:?}",
-                wing_index, name, value, reference
-            );
-        }
-    }
-
-    assert!(reference_result.integrated_forces[0].added_mass.length() > 0.0);
 }

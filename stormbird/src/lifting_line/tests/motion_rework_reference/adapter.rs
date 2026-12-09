@@ -25,6 +25,7 @@ use serde_json::Value;
 
 use crate::common_utils::motion as lib_motion;
 use crate::common_utils::results::simulation::SimulationResult;
+use crate::common_utils::simulation_mode::{SimulationMode, Steady, Dynamic};
 use crate::lifting_line::complete_sail_model::CompleteSailModel;
 use crate::lifting_line::simulation::Simulation;
 use crate::lifting_line::simulation_builder::SimulationBuilder;
@@ -306,11 +307,75 @@ fn run_simulation_case(case: &Case) -> Vec<StepOutputs> {
     outputs
 }
 
+/// Runs a complete sail model case. The model is built in the steady mode if all steps are
+/// steady-state calls, and in the dynamic mode if all steps are time steps. A case can not mix the
+/// two, as a model only has the methods of its mode.
 fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
+    let is_steady = |step: &Step| !matches!(step.action, Some(Action::DoStep { .. }));
+
+    if case.steps.iter().all(is_steady) {
+        run_complete_sail_model_case_in_mode::<Steady>(case, |model, step, wind_condition, ship_speed| {
+            match step.action.as_ref().unwrap() {
+                Action::SteadyState { loading } => model.simulate_steady_state_condition(
+                    wind_condition,
+                    ship_speed,
+                    *loading as Float
+                ),
+                Action::OptimalSteadyState { max_loading } => model.simulate_optimal_steady_state_condition(
+                    wind_condition,
+                    ship_speed,
+                    *max_loading as Float
+                ),
+                Action::DoStep { .. } => unreachable!(),
+            }
+        })
+    } else {
+        assert!(
+            !case.steps.iter().any(is_steady),
+            "The case {} mixes time steps and steady-state calls", case.name
+        );
+
+        run_complete_sail_model_case_in_mode::<Dynamic>(case, |model, step, wind_condition, ship_speed| {
+            let Some(Action::DoStep { controller }) = step.action.as_ref() else { unreachable!() };
+
+            let time = step.time as Float;
+            let time_step = step.time_step as Float;
+
+            if let Some(update) = controller {
+                if update.source == ControllerSource::Freestream {
+                    let freestream_velocity = model.freestream_velocity(wind_condition, time);
+
+                    model.apply_controller_based_on_freestream(
+                        time, time_step, update.loading as Float, ship_speed, &freestream_velocity
+                    );
+                }
+            }
+
+            let result = model.do_step(time, time_step, wind_condition, ship_speed);
+
+            if let Some(update) = controller {
+                if update.source == ControllerSource::SimulationResult {
+                    model.apply_controller_based_on_simulation_result(
+                        time, time_step, update.loading as Float, &result
+                    );
+                }
+            }
+
+            result
+        })
+    }
+}
+
+/// Runs a complete sail model case with a model in the given mode, where `run_step` runs the action
+/// of a step, with the wind condition and the ship speed of the step
+fn run_complete_sail_model_case_in_mode<M: SimulationMode>(
+    case: &Case,
+    mut run_step: impl FnMut(&mut CompleteSailModel<M>, &Step, &WindCondition, Float) -> SimulationResult,
+) -> Vec<StepOutputs> {
     let mut setup = case.setup.clone();
     prepare_line_force_model_setup(&mut setup["lifting_line_simulation"]["line_force_model"], case);
 
-    let mut model = CompleteSailModel::new_from_string(&setup.to_string())
+    let mut model = CompleteSailModel::<M>::new_from_string(&setup.to_string())
         .unwrap_or_else(|e| panic!("Could not build the case {}: {:?}", case.name, e));
 
     let mut state = CaseState {
@@ -337,52 +402,11 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
             wind.velocity as Float
         );
 
-        let time = step.time as Float;
-        let time_step = step.time_step as Float;
-
-        let action = step.action.as_ref().expect("Complete sail model steps must have an action");
+        assert!(step.action.is_some(), "Complete sail model steps must have an action");
 
         let ship_speed = ship_speed(&model, state.reference_frame_velocity, case);
 
-        let result = match action {
-            Action::DoStep { controller } => {
-                if let Some(update) = controller {
-                    if update.source == ControllerSource::Freestream {
-                        let freestream_velocity = model.freestream_velocity(&wind_condition, time);
-
-                        model.apply_controller_based_on_freestream(
-                            time, time_step, update.loading as Float, ship_speed, &freestream_velocity
-                        );
-                    }
-                }
-
-                let result = model.do_step(time, time_step, &wind_condition, ship_speed);
-
-                if let Some(update) = controller {
-                    if update.source == ControllerSource::SimulationResult {
-                        model.apply_controller_based_on_simulation_result(
-                            time, time_step, update.loading as Float, &result
-                        );
-                    }
-                }
-
-                result
-            },
-            Action::SteadyState { loading } => {
-                model.simulate_steady_state_condition(
-                    &wind_condition,
-                    ship_speed,
-                    *loading as Float
-                )
-            },
-            Action::OptimalSteadyState { max_loading } => {
-                model.simulate_optimal_steady_state_condition(
-                    &wind_condition,
-                    ship_speed,
-                    *max_loading as Float
-                )
-            },
-        };
+        let result = run_step(&mut model, step, &wind_condition, ship_speed);
 
         outputs.push(record(&result, &model.lifting_line_simulation, &state));
     }
@@ -393,7 +417,7 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
 /// The ship speed of the complete sail model that gives the reference frame velocity of the case,
 /// at the current pose. The case must have its reference frame velocity along the direction of the
 /// ship in the model.
-fn ship_speed(model: &CompleteSailModel, reference_frame_velocity: SpatialVector, case: &Case) -> Float {
+fn ship_speed<M: SimulationMode>(model: &CompleteSailModel<M>, reference_frame_velocity: SpatialVector, case: &Case) -> Float {
     if reference_frame_velocity.length() == 0.0 {
         return 0.0;
     }

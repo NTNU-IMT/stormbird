@@ -3,6 +3,8 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 
+use std::marker::PhantomData;
+
 use serde::{Serialize, Deserialize};
 
 use crate::lifting_line::simulation_builder::SimulationBuilder;
@@ -13,6 +15,7 @@ use crate::controller::measurements::SpanwiseMeasurementBuilder;
 use super::CompleteSailModel;
 use super::settings::CompleteSailModelSettings;
 
+use crate::common_utils::simulation_mode::SimulationMode;
 use crate::error::Error;
 use crate::lifting_line::simulation::Simulation as LiftingLineSimulation;
 use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
@@ -50,7 +53,9 @@ impl CompleteSailModelBuilder {
         Self::new_from_string(&string)
     }
 
-    /// Builds the complete sail model
+    /// Builds the complete sail model in the given
+    /// [simulation mode](crate::common_utils::simulation_mode), e.g., `build::<Steady>()` or
+    /// `build::<Dynamic>()`. The builder itself does not depend on the mode.
     ///
     /// The inflow corrections of the wind environment, if any, are given to the line force model,
     /// where they are applied to the felt velocity.
@@ -60,7 +65,7 @@ impl CompleteSailModelBuilder {
     /// inflow corrections are not valid, if the lifting line simulation or the controller can not
     /// be built, or if the wake has a symmetry plane that is not normal to the `up_direction` of
     /// the wind environment, as the ship then moves through the plane.
-    pub fn build(&self) -> Result<CompleteSailModel, Error> {
+    pub fn build<M: SimulationMode>(&self) -> Result<CompleteSailModel<M>, Error> {
         self.settings.check_settings()?;
 
         if let Some(inflow_corrections) = &self.wind_environment.inflow_corrections {
@@ -90,6 +95,7 @@ impl CompleteSailModelBuilder {
             controller,
             settings: self.settings.clone(),
             default_spanwise_measurement,
+            _mode: PhantomData,
         })
     }
 

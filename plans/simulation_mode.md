@@ -5,9 +5,11 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 **Current state:** plan written with the user (2026-12-08 and 2026-12-09): the typestate pattern,
 the scope, the builders with mode-dependent defaults, the interfaces (including the split into two
 FMUs) and the steps, reviewed for inconsistencies (2026-12-09). Step 0 is done in the core
-stormbird crate (2026-12-09): the mode types exist, but are not used yet (see
-[Step 0 decisions](#step-0-decisions) and [Step 0 progress](#step-0-progress)). **The next step
-is step 1** (1a first). The work is done collaboratively with the user, one small step (or
+stormbird crate (2026-12-09). Step 1 is in progress: the first part of 1a (2026-12-09) gives the
+`CompleteSailModel` its mode in the core crate, with the methods split by mode and unchanged
+signatures; **pystormbird, cstormbird and the lifting line FMU do not compile until they are
+updated** (see [Step 1 decisions](#step-1-decisions) and [Step 1 progress](#step-1-progress)).
+**Next:** the user reviews the signatures of the split methods (the second part of 1a). The work is done collaboratively with the user, one small step (or
 commit) at a time: settle the open points of a step with the user before it is implemented, and
 update this plan as the work goes. For each step, add a short `### Step N decisions` section (what
 was settled with the user, and why) and a `### Step N progress` section (what was done, which
@@ -628,16 +630,19 @@ regression, unless it is explained and added to this plan before it is accepted.
 0. [x] **Mode types.** `SimulationMode` (sealed), `Steady`, `Dynamic`, `NotUsed` and
    `DynamicOnly<T>` in stormbird (e.g., `common_utils::simulation_mode`), with tests and
    documentation.
-1. [ ] **`CompleteSailModel<M>`.** Split the methods into shared, steady and dynamic `impl` blocks
+1. [~] **`CompleteSailModel<M>`.** Split the methods into shared, steady and dynamic `impl` blocks
    (table above), with `set_pose` in the steady mode and `set_motion` in the dynamic mode. The
    builder gets `build::<M>()`, and `build::<Steady>()` rejects a dynamic wake and dynamic stall.
    The steady mode still wraps today's `Simulation` and calls `do_steady_state_step`. Done in
    separate commits, each of which compiles and passes the tests:
-   - [ ] 1a. Rust: the generic `CompleteSailModel<M>`, the `impl` blocks and `build::<M>()`, with
-     tests. To keep the interfaces compiling until they are updated, they can use the dynamic
-     mode, or a temporary type alias (e.g., `type CompleteSailModel = CompleteSailModel<Dynamic>`
-     under another name), which is removed in the last commit of the step. The steady-state calls
-     that the interfaces use until then go through a temporary path that is also removed.
+   - [~] 1a. Rust: the generic `CompleteSailModel<M>`, the `impl` blocks and `build::<M>()`, with
+     tests. Done in two parts (see [Step 1 decisions](#step-1-decisions)):
+     - [x] Part 1: the mode parameter, the methods split into shared, steady and dynamic `impl`
+       blocks in separate files, and `build::<M>()`, with unchanged method signatures and no
+       rejected settings.
+     - [ ] Part 2: the signatures of the split methods (e.g., `set_pose` in the steady mode and
+       `set_motion` in the dynamic mode), reviewed by the user first, and which settings
+       `build::<Steady>()` rejects.
    - [ ] 1b. pystormbird: two classes, the macro for the shared methods, the `.pyi` stubs, and the
      Python reference adapter.
    - [ ] 1c. cstormbird: two opaque types, the functions per mode, and `cstormbird.h`.
@@ -653,7 +658,8 @@ regression, unless it is explained and added to this plan before it is accepted.
    The FMU split (1e and 1f) is kept separate from the change of the complete sail model, so that
    any change in the FMU results can be traced to one commit.
 
-   How the temporary state in 1a is done is settled with the user at the start of the step.
+   How the temporary state in 1a is done is settled with the user at the start of the step (see
+   [Step 1 decisions](#step-1-decisions), item 2).
 2. [ ] **`Simulation<M>`.** Steady solve without time and time step; tracker, pending motion and
    dynamic wake only in the dynamic mode; per-mode wake type. Remove `steady_mode`,
    `do_steady_state_step`, `use_history` and the steady branches in the tracker.
@@ -706,6 +712,71 @@ Settled with the user (2026-12-09):
     293 with single precision, and the doc test). `cargo doc --no-deps`: no new warnings (the one
     warning, a redundant explicit link, was there before). No reference cases changed, as the new
     types are not used yet. The interfaces were not built, as nothing they use has changed.
+
+### Step 1 decisions
+
+Settled with the user (2026-12-09), at the start of step 1:
+
+1. **Only the complete sail model.** Step 1 splits the steady and the dynamic behaviour of the
+   complete sail model, and nothing else (the `Simulation`, the controller and the line force
+   model are unchanged until their own steps).
+2. **The core crate first, the interfaces right after.** 1a is done in the core stormbird crate
+   only. pystormbird, cstormbird and the lifting line FMU are not updated in the same commit, and
+   **do not compile** until they are updated in 1b–1d (instead of the temporary type alias and
+   path that the step originally suggested). The core crate compiles, and all its tests pass, after
+   every commit.
+3. **1a in two parts.** Part 1 only introduces the typestate pattern: `CompleteSailModel<M>`, the
+   methods split into `impl` blocks per mode, and in separate files, **with unchanged
+   signatures**. The user reviews the signatures afterwards (part 2).
+
+Decided during part 1 of 1a (to be reviewed by the user):
+
+4. **Files:** `complete_sail_model/mod.rs` (the structure and the shared methods),
+   `complete_sail_model/steady.rs` (`impl CompleteSailModel<Steady>`) and
+   `complete_sail_model/dynamic.rs` (`impl CompleteSailModel<Dynamic>`).
+5. **The split of the methods** follows the table in [Structures that get a mode](#structures-that-get-a-mode),
+   with three details:
+   - `set_motion` stays shared for now, as the steady calls use its pose. It becomes `set_pose`
+     (steady) and `set_motion` (dynamic) in part 2, as planned.
+   - `apply_controller_based_on_wind_condition` and `apply_controller_based_on_simulation_result`
+     (not in the table) are dynamic, as they call `Controller::update`.
+   - `new_from_string`, `get_number_of_sails`, `has_controller` and `spanwise_measurement` (not in
+     the table) are shared, as are the private helpers `felt_ctrl_points_velocity` and
+     `freestream_velocity_internal`. `STEADY_STATE_TIME_STEP`, `optimal_steady_state_condition`,
+     `representative_internal_states` and `controller_output_is_converged` are steady only.
+6. **No default type parameter** (`CompleteSailModel<M: SimulationMode = Dynamic>`): every use
+   names the mode, and the builder fields are unchanged. `_mode: PhantomData<M>` is a private field,
+   as no field depends on the mode yet.
+7. **`build::<M>()` does not reject any setting yet**: which settings `build::<Steady>()` rejects is
+   a change in behaviour, and is decided in part 2.
+8. **Tests that mixed the modes.** Two tests used steady-state calls and time steps on the same
+   model, which is no longer possible:
+   - `steady_state_result_matches_the_final_sail_settings`: the time step runs on a new dynamic
+     model built from the same builder, with the wing angles and internal states of the steady
+     model.
+   - `steady_state_calls_do_not_use_or_change_the_time_history` (bug 9): now on a steady model,
+     with finite-difference motion inputs between the steady-state calls (no added mass, unchanged
+     tracker, same result as a fresh model at the same pose). The check that a following time step
+     is unaffected is removed, as a steady model has no time steps.
+
+   The reference adapter builds the model in the mode of the actions of each case (a case that
+   mixes time steps and steady-state calls is an error; none of the current cases do).
+9. **The prelude** (open decision from step 0): the mode types are still imported from
+   `common_utils::simulation_mode`, not the prelude. To be decided with the user.
+
+### Step 1 progress
+
+- [x] 2026-12-09, 1a part 1: `CompleteSailModel<M: SimulationMode>`, the shared methods in
+  `mod.rs`, the steady methods in `steady.rs`, the dynamic methods in `dynamic.rs`, and the generic
+  `CompleteSailModelBuilder::build::<M>()`. The doc comments of the steady-state calls no longer
+  mention a later time step on the same model. Tests and the reference adapter updated (see
+  decision 8). Change log entry under the breaking changes in `stormbird/CHANGELOG.md`.
+  - Tests: `cargo test --release` in stormbird, also with `--features parallel`,
+    `--features single_precision` and `--features padded_spatial_vectors`: all pass (295 tests,
+    293 with single precision, and the doc test), including `motion_rework_reference_matches`, so
+    the results are unchanged. No new compiler or `cargo doc` warnings. No reference cases changed.
+  - Not built: pystormbird, cstormbird and the lifting line FMU, which use the old
+    `CompleteSailModel` and are updated in 1b–1d.
 
 ## Relation to the motion rework
 

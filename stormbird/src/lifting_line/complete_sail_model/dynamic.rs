@@ -1,0 +1,210 @@
+// Copyright (C) 2024, NTNU
+// Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
+// License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
+
+//! The methods of the complete sail model in the dynamic mode, i.e., for
+//! `CompleteSailModel<Dynamic>`: time steps of the lifting line simulation, and the updates of the
+//! controller in the time domain.
+
+use stormath::{
+    type_aliases::Float,
+    spatial_vector::SpatialVector,
+};
+
+use crate::common_utils::simulation_mode::Dynamic;
+use crate::common_utils::results::simulation::SimulationResult;
+use crate::controller::input::ControllerInput;
+use crate::wind::wind_condition::WindCondition;
+
+use super::CompleteSailModel;
+
+impl CompleteSailModel<Dynamic> {
+    /// Simulate a condition for the sail, specified by a wind condition and a ship speed, from
+    /// time zero to the end time
+    pub fn do_multiple_steps(
+        &mut self,
+        end_time: Float,
+        time_step: Float,
+        wind_condition: &WindCondition,
+        ship_speed: Float,
+    ) -> Vec<SimulationResult> {
+        let mut results = Vec::new();
+
+        self.lifting_line_simulation.first_time_step_completed = false; // Make sure the wake is re-initialized
+
+        let mut current_time = 0.0;
+
+        while current_time < end_time {
+            results.push(
+                self.do_step(
+                    current_time,
+                    time_step,
+                    wind_condition,
+                    ship_speed,
+                )
+            );
+
+            current_time += time_step;
+        }
+
+        results
+    }
+
+    /// Runs a single time step of the lifting line simulation, with the motion set with
+    /// [`set_motion`](CompleteSailModel::set_motion), if any, and the reference frame velocity
+    /// from the ship speed (see
+    /// [`reference_frame_velocity_from_ship_speed`](CompleteSailModel::reference_frame_velocity_from_ship_speed)),
+    /// with the pose of the time step. The controller is not applied.
+    pub fn do_step(
+        &mut self,
+        current_time: Float,
+        time_step: Float,
+        wind_condition: &WindCondition,
+        ship_speed: Float
+    ) -> SimulationResult {
+        let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
+
+        self.lifting_line_simulation
+            .set_reference_frame_velocity_of_next_step(reference_frame_velocity)
+            .expect("The reference frame velocity is not valid for the symmetry plane");
+
+        let freestream_velocity = self.freestream_velocity(wind_condition, current_time);
+
+        self.lifting_line_simulation.do_step(
+            current_time,
+            time_step,
+            &freestream_velocity
+        )
+    }
+
+    /// Updates the controller, based on the freestream velocity from the given wind condition and
+    /// ship speed, see [`apply_controller_based_on_freestream`](Self::apply_controller_based_on_freestream)
+    pub fn apply_controller_based_on_wind_condition(
+        &mut self,
+        current_time: Float,
+        time_step: Float,
+        wind_condition: &WindCondition,
+        ship_speed: Float,
+        controller_loading: Float,
+    ) {
+        let freestream_velocity = self.freestream_velocity(wind_condition, current_time);
+
+        self.apply_controller_based_on_freestream(
+            current_time,
+            time_step,
+            controller_loading,
+            ship_speed,
+            &freestream_velocity
+        );
+    }
+
+    /// Updates the controller, based on the given freestream velocity (the true wind at the
+    /// freestream points, see [`freestream_velocity`](CompleteSailModel::freestream_velocity)) and
+    /// ship speed. Does nothing if there is no controller. The controller input is given by
+    /// [`controller_inputs_from_freestream`](Self::controller_inputs_from_freestream).
+    pub fn apply_controller_based_on_freestream(
+        &mut self,
+        current_time: Float,
+        time_step: Float,
+        loading: Float,
+        ship_speed: Float,
+        freestream_velocity: &[SpatialVector]
+    ) {
+        if !self.has_controller() {
+            return;
+        }
+
+        let controller_inputs = self.controller_inputs_from_freestream(
+            time_step, loading, ship_speed, freestream_velocity
+        );
+
+        self.update_controller(current_time, time_step, &controller_inputs);
+    }
+
+    /// The controller input from the given freestream velocity (the true wind at the freestream
+    /// points) and ship speed, for the next time step.
+    ///
+    /// The input is measured on the felt freestream velocity at the control points, without the
+    /// induced velocities, with the inflow corrections, if any, and with the motion that the next
+    /// time step will use: the pending motion input (see
+    /// [`Simulation::motion_preview`](crate::lifting_line::simulation::Simulation::motion_preview)), with the reference
+    /// frame velocity from the ship speed, and the wing angle rates from the current local wing
+    /// angles. It is therefore the same felt velocity as the `solver_input_ctrl_points_velocity` of
+    /// the result of the next [`do_step`](Self::do_step) with the same `time_step` and ship speed,
+    /// as long as the local wing angles are not changed in between. When the controller changes
+    /// the wing angles, the rate from that change is not part of its own input.
+    pub fn controller_inputs_from_freestream(
+        &self,
+        time_step: Float,
+        loading: Float,
+        ship_speed: Float,
+        freestream_velocity: &[SpatialVector]
+    ) -> Vec<ControllerInput> {
+        let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
+
+        let motion = self.lifting_line_simulation.motion_preview_with_reference_frame_velocity(
+            time_step,
+            reference_frame_velocity,
+        );
+
+        let line_force_model = &self.lifting_line_simulation.line_force_model;
+
+        let felt_velocity = Self::felt_ctrl_points_velocity(
+            line_force_model, freestream_velocity, &motion
+        );
+
+        ControllerInput::new_from_velocity(
+            loading,
+            line_force_model,
+            &felt_velocity,
+            self.spanwise_measurement(),
+        )
+    }
+
+    /// Updates the controller, based on the result of a simulation. Does nothing if there is no
+    /// controller.
+    pub fn apply_controller_based_on_simulation_result(
+        &mut self,
+        current_time: Float,
+        time_step: Float,
+        loading: Float,
+        simulation_result: &SimulationResult
+    ) {
+        if !self.has_controller() {
+            return;
+        }
+
+        let controller_inputs = self.flow_measurements_from_simulation_result(
+            loading,
+            simulation_result
+        );
+
+        self.update_controller(current_time, time_step, &controller_inputs);
+    }
+
+    /// Updates the controller with the given inputs, and applies the output to the line force
+    /// model, if there is any output. Does nothing if there is no controller.
+    pub fn update_controller(
+        &mut self,
+        current_time: Float,
+        time_step: Float,
+        controller_inputs: &[ControllerInput]
+    ) {
+        let Some(controller) = &mut self.controller else {
+            return;
+        };
+
+        let controller_output = controller.update(
+            current_time,
+            time_step,
+            controller_inputs,
+            &self.lifting_line_simulation.line_force_model
+        );
+
+        if let Some(output) = &controller_output {
+            self.lifting_line_simulation.line_force_model.set_controller_output(
+                output
+            );
+        }
+    }
+}
