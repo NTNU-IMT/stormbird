@@ -503,8 +503,9 @@ be built in both modes, and serde defaults with generic parameters are awkward).
 
 PyO3 and the C interface can not expose generics. Decided with the user (2026-12-08): **one
 separate type per mode** in Python and C, instead of one type with a runtime enum inside, so that
-the separation is also visible, and as far as possible checked, outside Rust. Only the FMU, where
-the mode is a parameter, uses a runtime enum.
+the separation is also visible, and as far as possible checked, outside Rust. The same applies to
+the FMU (decided with the user, 2026-12-09): **two FMUs, one per mode**, see below. No interface
+then needs a runtime enum over the modes (building block 6 is only kept as a fallback).
 
 - **pystormbird: two classes per structure with a mode**, e.g., `SteadySailModel` /
   `DynamicSailModel`, and the same for `Simulation` (names to be settled). Reasons:
@@ -526,8 +527,51 @@ the mode is a parameter, uses a runtime enum.
   with function prefixes per mode (e.g., `steady_sail_model_simulate(...)`,
   `dynamic_sail_model_do_step(...)`, and the shared functions for both). The C compiler then checks
   the handle types, so C users also get a compile-time check instead of an error code.
-- **FMU**: the `steady_state` parameter chooses the mode for the whole instance, stored as a runtime
-  enum over the two modes (building block 6). The FMU model switching works within one mode.
+- **FMU: two FMUs**, one steady and one dynamic (the dynamic one also covers quasi-steady
+  time-domain simulations), instead of one FMU with the `steady_state` parameter. See
+  [Two FMUs](#two-fmus).
+
+### Two FMUs
+
+Decided with the user (2026-12-09). The lifting line FMU (`interfaces/fmus/stormbird_lifting_line`)
+is split into a steady FMU and a dynamic FMU, with the shared code in a library crate. Reasons:
+
+- **FMU variables are fixed when the FMU is built.** The inputs and outputs are fields of the FMU
+  struct (`#[derive(Fmu)]`, `fmu_from_struct`), so one FMU always exposes all of them in its
+  `modelDescription.xml`, e.g., the six motion velocity inputs, which have no meaning in the steady
+  mode. With two FMUs, the interface itself shows what is valid in each mode.
+- **The steady parameters become much simpler.** The parameters `use_motion_velocity`,
+  `motion_velocity_in_body_fixed_frame`, `use_motion_velocity_linear_as_freestream`,
+  `input_moving_average_window_size` and `number_of_iterations_before_building_model` are only
+  used in the time domain, and are not part of the steady FMU. `steady_state` is removed, and
+  `steady_state_optimize_loading` becomes a steady-only parameter (e.g., `optimize_loading`). The
+  check that the steady mode uses quasi-steady settings (error code 3 today) is done by
+  `build::<Steady>()`.
+- **A clear ship speed input in the steady FMU.** The steady mode uses the linear motion velocity
+  input as the ship velocity today. The steady FMU gets a plain `ship_speed` input instead, as the
+  `ship_speed` argument of `simulate_steady_state_condition`.
+- **Different users.** The steady FMU is for ship simulators and searches for the steady ship
+  speed; the dynamic FMU is for hybrid tests (e.g., HLCC) and seakeeping. Each gets a smaller FMU
+  and documentation that only covers its case.
+- **Consistent with Python and C**, where each mode also gets its own type.
+- **Smaller motion rework step 11.** The FMU work that is left in step 11 (the renamed
+  `use_motion_velocity_linear_as_freestream`, the output of the consistency residual, body-frame
+  outputs, the moving average of rotations) only concerns the dynamic FMU.
+
+**Shared code** in a small library crate (e.g., `interfaces/fmus/stormbird_fmu_common`) that both
+FMU crates depend on: reading the parameters file and the `SailModels` deserialization, the angle
+conversion, `wind_condition`/`wind_direction`, the wing angle and internal state inputs, the error
+codes and `check_result`, and the model scaling. The main repetition is in the flat output fields
+(`force_sail_1_x` … `moment_sail_10_z`, input power, measurements), which `fmu_from_struct` needs as
+fields of each FMU struct. The shared crate computes a plain output structure (arrays per sail),
+and a small `macro_rules!` macro copies it into the fields of each FMU struct. The field
+declarations themselves stay in each FMU, as they differ between the two anyway.
+
+This is a breaking change for current users of the steady mode of the FMU (a new FMU, other
+parameters, and the `ship_speed` input), stated in the change logs and the FMU chapter of the book.
+The FMU tests and reference cases are split with the crates: the steady cases (e.g.,
+`fmu_steady_state_rotated_pose`, `fmu_steady_state_optimize_loading_rotated_pose`) move to the steady
+FMU, with the harness adapter mapping them to the new inputs.
 
 ## Steps
 
@@ -566,8 +610,17 @@ accepted.
    - [ ] 1b. pystormbird: two classes, the macro for the shared methods, the `.pyi` stubs, and the
      Python reference adapter.
    - [ ] 1c. cstormbird: two opaque types, the functions per mode, and `cstormbird.h`.
-   - [ ] 1d. FMU (the runtime enum, with the mode from `steady_state`) and stormbird_setup, if
-     affected; removal of the temporary alias and path from 1a.
+   - [ ] 1d. FMU: still one FMU with an unchanged interface, which uses the typed complete sail
+     model of the mode chosen by `steady_state` (a temporary internal enum, removed in 1f), and
+     stormbird_setup, if affected; removal of the temporary alias and path from 1a.
+   - [ ] 1e. FMU shared crate: the shared code is moved to the library crate, without any change
+     in behaviour, checked against the FMU reference.
+   - [ ] 1f. Two FMUs: the steady and the dynamic FMU crates, with their own inputs, parameters,
+     tests and reference cases (see [Two FMUs](#two-fmus)), the README files and the build
+     scripts. The temporary enum of 1d is removed.
+
+   The FMU split (1e and 1f) is kept separate from the change of the complete sail model, so that
+   any change in the FMU results can be traced to one commit.
 
    How the temporary state in 1a is done is settled with the user at the start of the step.
 2. [ ] **`Simulation<M>`.** Steady solve without time and time step; tracker, pending motion and
@@ -600,6 +653,7 @@ removal of the reference harness). Decided with the user (2026-12-08):
   Python and C APIs around `steady_mode`, `do_steady_state_step` and the FMU `steady_state`
   mapping, which this plan replaces. The interface changes of this plan are therefore made
   directly, without waiting for step 11, and step 11 starts from the API that this plan leaves.
+  The FMU work of step 11 then only concerns the dynamic FMU (see [Two FMUs](#two-fmus)).
 - Keep the motion rework reference harness until this plan is done, as it checks that the
   refactoring does not change results. Only its adapter needs to follow the API changes.
 - The book update can be done once, for both updates, in motion rework step 12 and step 5 here.
@@ -618,5 +672,14 @@ removal of the reference harness). Decided with the user (2026-12-08):
     change of the setup JSON), and in which step;
   - which other building blocks need mode-dependent defaults (to be listed when each structure gets
     its mode).
+- The two FMUs (see [Two FMUs](#two-fmus)):
+  - the inputs of the steady FMU: whether the translation is still needed (e.g., for the water
+    plane or the height of a symmetry plane), or only the rotation (heading, heel, trim);
+  - whether the steady FMU keeps the model switching (`sail_model_index`), which is trivial there,
+    as there is no state to carry over;
+  - `time_model_scale` in the steady FMU, which has no meaning there (probably removed);
+  - the names of the two FMUs and crates (e.g., `stormbird_lifting_line_steady` and
+    `stormbird_lifting_line_dynamic`, or the current name for the dynamic one), and how they are
+    built and released.
 - Whether the mode should also be a field in the setup JSON (read only by a `build_any()` for the
   interfaces), or only chosen in code and by the interface parameters.
