@@ -2,8 +2,9 @@
 
 Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 
-**Current state:** plan written with the user (2026-12-08): the typestate pattern, the scope, the
-builders with mode-dependent defaults, the interfaces and the steps. Nothing is implemented yet.
+**Current state:** plan written with the user (2026-12-08 and 2026-12-09): the typestate pattern,
+the scope, the builders with mode-dependent defaults, the interfaces (including the split into two
+FMUs) and the steps, reviewed for inconsistencies (2026-12-09). Nothing is implemented yet.
 **The next step is step 0.** The work is done collaboratively with the user, one small step (or
 commit) at a time: settle the open points of a step with the user before it is implemented, and
 update this plan as the work goes. For each step, add a short `### Step N decisions` section (what
@@ -49,14 +50,24 @@ Anyone (person or agent) who starts on a step reads, in this order:
   rework plan for the commands), and pystormbird must be rebuilt after every Rust change.
 - When editing files with Python on Windows, use `encoding='utf-8'` and `newline=''`.
 - Tests: `cargo test --release` in stormbird (also with `--features parallel`,
-  `--features single_precision` and `--features padded_spatial_vectors`), the FMU, cstormbird, and
-  the build of the other interfaces, as listed in the motion rework steps.
+  `--features single_precision` and `--features padded_spatial_vectors`), the FMU (both FMUs and
+  the shared crate after step 1f), cstormbird, and the build of the other interfaces, as listed in
+  the motion rework steps. The notes above about the FMU reference apply to each FMU crate.
 
 ## Goal
 
 The stormbird library has functionality that is often used both for steady state and dynamic cases. That is, this is the case for both the lifting line and actuator line version. A challenge right now is that "steady models" and "dynamic models" are not really separated clearly. Rather, dynamic models are the default, but with steady state as a special case that can be used if you know how to set things up correctly. In a few places, there is a few "special functions", such as in the "complete sail model", but this is also in a bit of a messy state. 
 
 The goal with this update is to separate steady state from the dynamic cases a bit more directly. The main idea, for now, is to achieve this using generics and the typestate pattern. That is, the main idea is to introduce generic "empty" types to the different parts of the library that may behave differently in steady vs dynamic simulations, so that the difference in behaviour can be implemented separately, and that correct use of the models are better enforced by the compiler. 
+
+**Motivation from the solver settings.** A steady case and a truly dynamic case *need* different
+settings, e.g., for the iterative solver: a steady solve must reach the final solution in one call
+(many iterations, low damping), while a time-domain simulation only needs a few iterations per time
+step with a higher damping factor, as the solution continues over many time steps. Today, the
+defaults only cover the steady case, and it is up to the user to know that a different setup is
+needed for a truly dynamic case. An explicit mode makes it possible to have **dynamic defaults next
+to the steady defaults**, so that both cases work well without expert knowledge of the settings
+(see [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)).
 
 ## Sketch of the typestate pattern
 
@@ -253,8 +264,9 @@ impl Model<Dynamic> {
 
 ### Building block 6: choosing the mode at runtime
 
-The mode is a compile-time property, but stormbird models are built from JSON, and the interfaces
-(Python, C, FMU) choose the mode at runtime. Two parts are needed:
+The mode is a compile-time property, but stormbird models are built from JSON. The builder is
+therefore mode-independent, and the mode is chosen when the model is built. Where both modes must
+be stored together, an enum over the two modes can be used:
 
 ```rust
 /// The builder does not depend on the mode. The mode is chosen when the model is built.
@@ -275,7 +287,7 @@ impl ModelBuilder {
     }
 }
 
-/// For the interfaces, where the mode is only known at runtime
+/// Fallback, where both modes must be stored together
 pub enum AnyModel {
     Steady(Model<Steady>),
     Dynamic(Model<Dynamic>),
@@ -284,13 +296,11 @@ pub enum AnyModel {
 
 - In Rust, users write `builder.build::<Steady>()` or `builder.build::<Dynamic>()` (or let type
   inference pick it), and get the compile-time checks.
-- The interfaces store an `AnyModel` (or the equivalent), and `match` on it. A method that only
-  exists in one mode then gives a **runtime** error in the interface, e.g., `do_step` on a steady
-  model from Python. The compile-time guarantee only holds in Rust; the interfaces get one clear
-  check in one place instead of scattered flags.
-- If the setup JSON should also contain the mode, it can be a field on the builder (e.g.,
-  `"mode": "Steady"`) that is only read by a `build_any() -> AnyModel` function. Then the same
-  setup file can also be built in another mode from Rust.
+- The interfaces (Python, C, FMU) do **not** use the enum: they get one type per mode (see
+  [Interfaces](#interfaces)), so the separation is also visible, and as far as possible checked,
+  outside Rust. The enum is only a fallback, and is not used anywhere in this plan.
+- The mode is not a field in the setup JSON: it is chosen in code (`build::<M>()`), by the Python
+  class or C type, and by which FMU is used.
 - Settings that only make sense in one mode, e.g., a time constant in a steady model, can either be
   allowed and ignored, or rejected by the mode-specific build. This is a choice per setting.
 
@@ -302,7 +312,7 @@ pub enum AnyModel {
 | The same operation needs different arguments | Different methods per mode, calling a shared core (blocks 3–5) |
 | State only exists in one mode | `M::DynamicOnly<T>` field (block 2) |
 | A part must have the same mode as its owner | Pass `M` down to the fields (block 5) |
-| The mode is chosen from input data | Mode-independent builder + `build::<M>()`, and an enum for the interfaces (block 6) |
+| The mode is chosen when the model is built | Mode-independent builder + `build::<M>()` (block 6), and one type per mode in each interface |
 
 A small difference inside an otherwise shared algorithm, e.g., whether to add one term, could also
 be a method on the mode trait (e.g., `M::flow_acceleration(...)`, zero for `Steady`) or an
@@ -320,9 +330,10 @@ mode-specific `impl` blocks are preferred, as the difference is then visible in 
   explicit bounds (e.g., `#[serde(bound = "")]`), as for the typed frames of the motion rework, or
   the runtime state is simply not serialized (the builders are what is serialized today).
 - **No mixed collections.** A `Vec` can not hold both `Model<Steady>` and `Model<Dynamic>`. The
-  enum from block 6 is needed wherever both must be stored together.
-- **Interfaces.** PyO3 and the C interface can not expose generics, so each interface needs the
-  enum (or two classes). The runtime checks move there.
+  enum from block 6 is needed wherever both must be stored together (not needed in this plan).
+- **Interfaces.** PyO3 and the C interface can not expose generics, so each interface gets one
+  concrete type per mode (see [Interfaces](#interfaces)), with some repetition of the shared
+  methods.
 - **Code size.** Each mode is compiled separately (monomorphization). With two modes, this is at
   most a doubling of the generic code, which should not matter in practice.
 - **Error messages.** A method that is called in the wrong mode gives "no method named `step`
@@ -385,8 +396,11 @@ This follows the "one owner of time history" principle of the motion rework.
     The steady side passes none, or the values at rest.
   - The line force model is then a mode-free shared core, and the mode is enforced by the
     structures that own time.
-- **Actuator line**: always dynamic (the CFD solver always steps in time). It uses the dynamic
-  versions of the parts it owns (controller, dynamic stall state), without its own mode parameter.
+- **Actuator line**: stays dynamic (the CFD solver steps in time). It uses the dynamic versions of
+  the parts it owns (controller, dynamic stall state), without its own mode parameter. A steady
+  actuator line (e.g., with a steady-state CFD solver) may be relevant later, but it is harder to
+  enforce in the CFD interfaces (e.g., OpenFOAM), and a special case, so it is out of scope: **this
+  plan focuses on the lifting line.**
 - **Wind environment**: the `Option` for the time (`None` gives only the steady part of the wind)
   becomes separate call sites in the steady and dynamic `impl` blocks of the complete sail model.
   No mode parameter.
@@ -417,9 +431,12 @@ with a few iterations per time step, as the solution continues over many time st
 | `use_raw_circulation_during_iterations` | always `false` (not a field) | configurable |
 | Default solver variant | `Linearized` | `Iterative` |
 
-This duplicates fields that can drift apart (they already differ), and a time-domain simulation
-with a quasi-steady wake (e.g., the FMU default, or with added mass) gets the steady defaults,
-although it is `Dynamic` in the new mode concept.
+Both sets of defaults are tuned for reaching a converged solution, i.e., the steady case. A truly
+dynamic case needs a different setup (few iterations and a higher damping factor, e.g., 20 and
+0.25), which the user must know about today. In addition, the fields are duplicated and can drift
+apart (they already differ), and a time-domain simulation with a quasi-steady wake and the
+iterative solver gets the defaults of the quasi-steady settings, although it is `Dynamic` in the
+new mode concept.
 
 **Pattern: one mode-independent builder, with the mode defaults filled in at build.**
 
@@ -437,7 +454,7 @@ impl IterativeDefaults for Dynamic { const MAX_ITERATIONS: usize = 20;   const D
 pub struct IterativeBuilder {
     /// Default depends on the mode: 1000 (steady), 20 (dynamic)
     #[serde(default)]
-    pub max_iterations: Option<usize>,
+    pub max_iterations_per_time_step: Option<usize>,
     /// Default depends on the mode: 0.04 (steady), 0.25 (dynamic)
     #[serde(default)]
     pub damping_factor: Option<Float>,
@@ -450,7 +467,7 @@ pub struct IterativeBuilder {
 impl IterativeBuilder {
     pub fn build<M: IterativeDefaults>(&self) -> Iterative {
         Iterative {
-            max_iterations: self.max_iterations.unwrap_or(M::MAX_ITERATIONS),
+            max_iterations_per_time_step: self.max_iterations_per_time_step.unwrap_or(M::MAX_ITERATIONS),
             damping_factor: self.damping_factor.unwrap_or(M::DAMPING_FACTOR),
             // ...
         }
@@ -458,8 +475,12 @@ impl IterativeBuilder {
 }
 ```
 
-- The builders stay mode-independent, so the same JSON can be built in both modes, with the right
-  defaults in each. A value that the user sets explicitly is used in both modes.
+- The builders stay mode-independent, so much of the same JSON can be built in both modes, with
+  the right defaults in each. A JSON made for a steady case can be built as a dynamic case, but not
+  necessarily the other way, as `build::<Steady>()` rejects settings that need time history (a
+  dynamic wake, dynamic stall). A value that the user sets explicitly is used in both modes.
+- **The fields keep their names** (e.g., `max_iterations_per_time_step`); only the type changes to
+  `Option` where the default depends on the mode.
 - Only the fields where the default differs between the modes become `Option`. All other fields
   keep plain serde defaults.
 - `None` is kept when the builder is serialized again, so JSON written by, e.g., stormbird_setup
@@ -478,22 +499,22 @@ impl IterativeBuilder {
   stormbird_setup see the values that are actually used.
 
 Rejected alternatives: one builder struct per mode (today's approach; duplicated fields), and a
-generic builder `IterativeBuilder<M>` (against mode-independent builders, the same JSON could not
-be built in both modes, and serde defaults with generic parameters are awkward).
+generic builder `IterativeBuilder<M>` (against mode-independent builders, a JSON could not be built
+in another mode, and serde defaults with generic parameters are awkward).
 
 **Consequences:**
 
-- **Change in results (accepted by the user, 2026-12-08).** Time-domain simulations with a
-  quasi-steady wake change from 1000 to 20 iterations per time step by default, and the damping
-  factor from 0.04 to 0.25. Time-domain simulations with a dynamic wake also change, from 40
-  iterations and a damping factor of 0.05 to 20 and 0.25. The new dynamic defaults are larger
-  steps with fewer iterations, as the solution continues over many time steps (values from the
-  user). This is an intentional change of behaviour: the defaults follow the
-  mode, not the wake type. It is done in its own commit, stated in the change logs (stormbird, the
-  FMU, pystormbird, cstormbird), and the affected reference cases are regenerated in that commit
-  and recorded in the manifest, so that the change is visible in the diff. The default FMU setup
-  is affected. A change of the default solver variant, if decided (see
-  [Open decisions](#open-decisions)), is handled in the same way.
+- **New dynamic defaults (intended, decided with the user 2026-12-08).** This is one of the
+  purposes of the update (see the motivation in [Goal](#goal)): time-domain simulations with the
+  iterative solver get dynamic defaults (20 iterations per time step and a damping factor of 0.25,
+  values from the user), instead of the defaults that are tuned for the steady case (1000 and 0.04
+  with the quasi-steady settings, 40 and 0.05 with the dynamic settings). Simulations that set
+  these values explicitly are not affected. Setups that rely on the defaults get the new
+  defaults, which can change their results; this is the intention. It is done in its own commit,
+  stated in the change logs (stormbird and the affected interfaces), and reference cases that rely
+  on the defaults are regenerated in that commit and recorded in the manifest. A change of the
+  default solver variant, if decided (see [Open decisions](#open-decisions)), is handled in the
+  same way.
 - **Shape of `SimulationSettings`.** The `QuasiSteady`/`Dynamic` variants couple the wake type with
   the solver defaults. With mode defaults, they would naturally become a wake builder (only the
   quasi-steady wake allowed in the steady mode) and one `SolverBuilder`. This is a breaking change
@@ -576,7 +597,9 @@ FMU, with the harness adapter mapping them to the new inputs.
 ## Steps
 
 Implemented **top-down**: the top layer is given a mode first, and wraps the existing lower layers.
-Each step then moves the mode one level down, and removes runtime checks and flags. Reasons:
+The following steps move the mode further down (`Simulation`, `Controller`), move the remaining
+dynamic state out of the mode-free line force model, and finally update the documentation. Each
+step removes runtime checks and flags. Reasons:
 
 - The user-visible separation is available from the first step.
 - The API of each upper layer shows exactly what the layer below needs, so the lower APIs are not
@@ -590,9 +613,15 @@ transition.
 
 Rules, as in the motion rework: everything compiles and all tests pass after every step, the
 interfaces are updated in the same step as an API change, and the change logs (`0.15.0 -
-unreleased` entries) are updated in the same commit as the code. The steps are refactoring and
-should not change results; any change in results must be explained and listed before it is
-accepted.
+unreleased` entries) are updated in the same commit as the code.
+
+**What changes, and what does not.** The update changes *how a simulation is used* (the API, the
+types per mode, the FMUs, the defaults), on purpose. It does **not** change the results of a
+simulation with the same settings: a setup with explicit settings gives the same results as
+before, checked against the reference harness. The only change in results is from the new dynamic
+defaults (see [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)), for
+setups that rely on the defaults, done in its own commit. Any other change in results is a
+regression, unless it is explained and added to this plan before it is accepted.
 
 0. [ ] **Mode types.** `SimulationMode` (sealed), `Steady`, `Dynamic`, `NotUsed` and
    `DynamicOnly<T>` in stormbird (e.g., `common_utils::simulation_mode`), with tests and
@@ -649,14 +678,18 @@ accepted.
 The remaining steps of the motion rework are step 11 (interfaces) and step 12 (book, change logs,
 removal of the reference harness). Decided with the user (2026-12-08):
 
-- **This plan is done before motion rework step 11.** Step 11 would otherwise finalise the FMU,
-  Python and C APIs around `steady_mode`, `do_steady_state_step` and the FMU `steady_state`
-  mapping, which this plan replaces. The interface changes of this plan are therefore made
-  directly, without waiting for step 11, and step 11 starts from the API that this plan leaves.
-  The FMU work of step 11 then only concerns the dynamic FMU (see [Two FMUs](#two-fmus)).
+- **This plan, including its book update (step 5), is done before motion rework steps 11 and
+  12.** Step 11 would otherwise finalise the FMU, Python and C APIs around `steady_mode`,
+  `do_steady_state_step` and the FMU `steady_state` mapping, which this plan replaces. The interface
+  changes of this plan are therefore made directly, and steps 11 and 12 start from the API and the
+  book that this plan leaves. The FMU work of step 11 then only concerns the dynamic FMU (see
+  [Two FMUs](#two-fmus)).
 - Keep the motion rework reference harness until this plan is done, as it checks that the
-  refactoring does not change results. Only its adapter needs to follow the API changes.
-- The book update can be done once, for both updates, in motion rework step 12 and step 5 here.
+  results do not change. Only its adapter needs to follow the API changes. It is removed in motion
+  rework step 12, as planned there.
+- The book update in step 5 covers the chapters that this plan changes. Where those chapters are
+  also outdated because of the motion rework, they can be updated at the same time; the rest of
+  the book update of the motion rework stays in its step 12.
 
 ## Open decisions
 
@@ -681,5 +714,3 @@ removal of the reference harness). Decided with the user (2026-12-08):
   - the names of the two FMUs and crates (e.g., `stormbird_lifting_line_steady` and
     `stormbird_lifting_line_dynamic`, or the current name for the dynamic one), and how they are
     built and released.
-- Whether the mode should also be a field in the setup JSON (read only by a `build_any()` for the
-  interfaces), or only chosen in code and by the interface parameters.
