@@ -108,8 +108,8 @@ fn steady_state_without_controller_uses_the_given_wing_angles() {
 
     model.set_local_wing_angles(&local_wing_angles);
 
-    let result_low_loading = model.simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 0.2);
-    let result_high_loading = model.simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0);
+    let result_low_loading = model.simulate(&beam_wind(), SHIP_VELOCITY, 0.2);
+    let result_high_loading = model.simulate(&beam_wind(), SHIP_VELOCITY, 1.0);
 
     assert_eq!(model.lifting_line_simulation.line_force_model.local_wing_angles, local_wing_angles);
 
@@ -120,7 +120,7 @@ fn steady_state_without_controller_uses_the_given_wing_angles() {
     assert!(force_low.length() > 0.0);
     assert!((force_low - force_high).length() < 1e-6 * force_low.length());
 
-    let optimal = model.simulate_optimal_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0);
+    let optimal = model.simulate_optimal(&beam_wind(), SHIP_VELOCITY, 1.0);
 
     assert!((optimal.integrated_forces_sum() - force_high).length() < 1e-6 * force_high.length());
 }
@@ -129,7 +129,7 @@ fn steady_state_without_controller_uses_the_given_wing_angles() {
 fn steady_state_with_controller_changes_the_wing_angles() {
     let mut model = model::<Steady>(Some(controller_builder()));
 
-    model.simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0);
+    model.simulate(&beam_wind(), SHIP_VELOCITY, 1.0);
 
     let local_wing_angles = &model.lifting_line_simulation.line_force_model.local_wing_angles;
 
@@ -258,15 +258,15 @@ fn steady_state_is_independent_of_time_domain_settings_and_history() {
     let port_wind = WindCondition::new_constant(Float::to_radians(-90.0), 8.0);
 
     let reference = model::<Steady>(Some(controller_builder()))
-        .simulate_steady_state_condition(&port_wind, SHIP_VELOCITY, 1.0)
+        .simulate(&port_wind, SHIP_VELOCITY, 1.0)
         .integrated_forces_sum();
 
     let mut model_with_history = model::<Steady>(Some(time_domain_controller));
 
-    model_with_history.simulate_steady_state_condition(&starboard_wind, SHIP_VELOCITY, 1.0);
+    model_with_history.simulate(&starboard_wind, SHIP_VELOCITY, 1.0);
 
     let with_history = model_with_history
-        .simulate_steady_state_condition(&port_wind, SHIP_VELOCITY, 1.0)
+        .simulate(&port_wind, SHIP_VELOCITY, 1.0)
         .integrated_forces_sum();
 
     assert!(
@@ -291,11 +291,11 @@ fn steady_state_neglects_gusts() {
     });
 
     let steady = model::<Steady>(Some(controller_builder()))
-        .simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0)
+        .simulate(&beam_wind(), SHIP_VELOCITY, 1.0)
         .integrated_forces_sum();
 
     let with_gusts = model::<Steady>(Some(controller_builder()))
-        .simulate_steady_state_condition(&gusty_wind, SHIP_VELOCITY, 1.0)
+        .simulate(&gusty_wind, SHIP_VELOCITY, 1.0)
         .integrated_forces_sum();
 
     assert!(relative_difference(steady, with_gusts) < 1e-6);
@@ -338,7 +338,7 @@ fn steady_state_result_matches_the_final_sail_settings() {
 
     let mut model = builder.build::<Steady>().unwrap();
 
-    let result = model.simulate_steady_state_condition(&beam_wind(), SHIP_VELOCITY, 1.0);
+    let result = model.simulate(&beam_wind(), SHIP_VELOCITY, 1.0);
 
     // A single time step, with the final sail settings of the steady state, and without the
     // controller
@@ -440,7 +440,7 @@ fn optimal_steady_state_is_independent_of_the_heading() {
 
     let mut identity_model = model::<Steady>(Some(controller_builder()));
 
-    let identity_result = identity_model.simulate_optimal_steady_state_condition(
+    let identity_result = identity_model.simulate_optimal(
         &WindCondition::new_constant(wind_direction, 8.0), SHIP_VELOCITY, 1.0
     );
 
@@ -452,15 +452,15 @@ fn optimal_steady_state_is_independent_of_the_heading() {
     for heading in [Float::to_radians(40.0), Float::to_radians(120.0), Float::to_radians(-150.0)] {
         let mut rotated_model = model::<Steady>(Some(controller_builder()));
 
-        rotated_model.set_motion(MotionInput::static_pose(PoseInput::from_euler_angles(
+        rotated_model.set_pose(PoseInput::from_euler_angles(
             SpatialVector::new(3.0, -2.0, 0.0),
             SpatialVector::new(0.0, 0.0, heading),
             rotated_model.lifting_line_simulation.line_force_model.rotation_type,
-        ))).unwrap();
+        ));
 
         // The wind direction is measured clockwise seen from above, while a positive heading is
         // anti-clockwise, so the wind relative to the ship is unchanged with this direction
-        let rotated_result = rotated_model.simulate_optimal_steady_state_condition(
+        let rotated_result = rotated_model.simulate_optimal(
             &WindCondition::new_constant(wind_direction - heading, 8.0), SHIP_VELOCITY, 1.0
         );
 
@@ -498,14 +498,14 @@ fn model_with_added_mass<M: SimulationMode>() -> CompleteSailModel<M> {
 
 #[test]
 /// Bug 9: steady-state calls neither use nor change the time history of the simulation. Repeated
-/// steady-state calls with added mass, where the ship moves between the calls with motion inputs
-/// that use finite differences, give the same results as a fresh model at the same pose (no added
-/// mass forces, as there is no acceleration), and the kinematics tracker is unchanged. Before, the
-/// steady-state iterations were normal time steps, which used and changed the history.
+/// steady-state calls with added mass, where the pose of the ship changes between the calls, give
+/// the same results as a fresh model at the same pose (no added mass forces, as there is no
+/// acceleration), and the kinematics tracker is unchanged. Before, the steady-state iterations were
+/// normal time steps, which used and changed the history.
 ///
-/// A steady model has no time steps, so a time step after the steady-state calls, which should
-/// continue from the history as if the calls had not been made, is not possible (it is a compile
-/// error).
+/// A steady model has no time steps and no motion input, so a time step or a finite-difference
+/// motion around the steady-state calls is not possible (it is a compile error). The reference
+/// case of bug 9 also gives finite-difference motion inputs to the simulation of a steady model.
 fn steady_state_calls_do_not_use_or_change_the_time_history() {
     let wind = |velocity: Float| WindCondition::new_constant(-Float::to_radians(60.0), velocity);
 
@@ -515,38 +515,33 @@ fn steady_state_calls_do_not_use_or_change_the_time_history() {
 
     let rotation_type = model.lifting_line_simulation.line_force_model.rotation_type;
 
-    // Heave and pitch motion, which would give an acceleration in a time-domain simulation
-    let motion = |step: usize| {
+    // Poses from a heave and pitch motion, which would give an acceleration in a time-domain
+    // simulation
+    let pose = |step: usize| {
         let time = step as Float * 0.5;
 
-        MotionInput {
-            pose: PoseInput::from_euler_angles(
-                SpatialVector::new(0.0, 0.0, 0.5 * (0.8 * time).sin()),
-                SpatialVector::new(0.0, 0.05 * (0.6 * time).sin(), 0.0),
-                rotation_type,
-            ),
-            body_velocity: BodyVelocityInput::FiniteDifference,
-            reference_frame_velocity: None,
-        }
+        PoseInput::from_euler_angles(
+            SpatialVector::new(0.0, 0.0, 0.5 * (0.8 * time).sin()),
+            SpatialVector::new(0.0, 0.05 * (0.6 * time).sin(), 0.0),
+            rotation_type,
+        )
     };
 
     let tracker_before = format!("{:?}", model.lifting_line_simulation.kinematics);
 
     for (step, velocity) in wind_velocities.iter().enumerate() {
-        model.set_motion(motion(step + 1)).unwrap();
+        model.set_pose(pose(step + 1));
 
-        let pose = model.lifting_line_simulation.line_force_model.pose;
-
-        let result = model.simulate_steady_state_condition(&wind(*velocity), SHIP_VELOCITY, 1.0);
+        let result = model.simulate(&wind(*velocity), SHIP_VELOCITY, 1.0);
 
         assert_eq!(format!("{:?}", model.lifting_line_simulation.kinematics), tracker_before);
 
         // A fresh model at the same pose, without any history
         let mut fresh_model = model_with_added_mass::<Steady>();
 
-        fresh_model.set_motion(MotionInput::static_pose(PoseInput::Pose(pose))).unwrap();
+        fresh_model.set_pose(PoseInput::Pose(model.lifting_line_simulation.line_force_model.pose));
 
-        let fresh_result = fresh_model.simulate_steady_state_condition(
+        let fresh_result = fresh_model.simulate(
             &wind(*velocity), SHIP_VELOCITY, 1.0
         );
 

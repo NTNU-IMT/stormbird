@@ -13,7 +13,7 @@ use stormath::{
 };
 
 use crate::common_utils::frames::World;
-use crate::common_utils::motion::AppliedMotion;
+use crate::common_utils::motion::{AppliedMotion, PoseInput};
 use crate::common_utils::simulation_mode::Steady;
 use crate::common_utils::forces_and_moments::IntegratedValues;
 use crate::common_utils::results::{
@@ -33,14 +33,26 @@ impl CompleteSailModel<Steady> {
     /// The time step used in the iterations of the steady-state simulations
     const STEADY_STATE_TIME_STEP: Float = 1.0;
 
-    /// Runs multiple `simulate_steady_state_condition` calls with different loadings, and chooses
+    /// Sets the pose of the ship, e.g., the heading and the heel, which is used by the following
+    /// simulations. The pose is relative to a reference frame that moves with the ship velocity,
+    /// which is given as a scalar ship speed in each simulation (see
+    /// [`reference_frame_velocity_from_ship_speed`](CompleteSailModel::reference_frame_velocity_from_ship_speed)).
+    ///
+    /// The pose is applied at once, so the freestream velocity points and the
+    /// [direction of the ship](CompleteSailModel::ship_direction) follow it. A steady model has no
+    /// other motion than the ship speed.
+    pub fn set_pose(&mut self, pose: PoseInput) {
+        self.lifting_line_simulation.line_force_model.set_pose(pose.pose());
+    }
+
+    /// Runs multiple `simulate` calls with different loadings, and chooses
     /// the best one based on the maximum effective power, i.e., the delivered power (the thrust
     /// times the ship speed) minus the input power. The thrust is the total force on the sails
     /// along the `thrust_direction`, both in the body frame, so it follows the ship when the ship
     /// is rotated.
     ///
     /// Without a controller, the loading has no effect, so only a single simulation is run.
-    pub fn simulate_optimal_steady_state_condition(
+    pub fn simulate_optimal(
         &mut self,
         wind_condition: &WindCondition,
         ship_speed: Float,
@@ -48,7 +60,7 @@ impl CompleteSailModel<Steady> {
     ) -> SimulationResult {
         let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
-        self.optimal_steady_state_condition(
+        self.simulate_optimal_for_ship_speed(
             wind_condition,
             reference_frame_velocity,
             ship_speed,
@@ -56,11 +68,11 @@ impl CompleteSailModel<Steady> {
         )
     }
 
-    /// Same as [`simulate_optimal_steady_state_condition`](Self::simulate_optimal_steady_state_condition),
+    /// Same as [`simulate_optimal`](Self::simulate_optimal),
     /// but with a general velocity of the ship, given as the reference frame velocity in world
     /// axes. The ship speed in the delivered power is the component of the velocity along the
     /// `thrust_direction`, in body axes.
-    pub fn simulate_optimal_steady_state_condition_with_reference_frame_velocity(
+    pub fn simulate_optimal_with_reference_frame_velocity(
         &mut self,
         wind_condition: &WindCondition,
         reference_frame_velocity: FrameVector<World>,
@@ -73,7 +85,7 @@ impl CompleteSailModel<Steady> {
             self.settings.thrust_direction.normalize()
         );
 
-        self.optimal_steady_state_condition(
+        self.simulate_optimal_for_ship_speed(
             wind_condition,
             reference_frame_velocity,
             ship_speed_along_thrust,
@@ -83,7 +95,7 @@ impl CompleteSailModel<Steady> {
 
     /// Implementation of the optimal steady state simulation, where the ship speed is the speed
     /// used to compute the delivered power
-    fn optimal_steady_state_condition(
+    fn simulate_optimal_for_ship_speed(
         &mut self,
         wind_condition: &WindCondition,
         reference_frame_velocity: FrameVector<World>,
@@ -109,7 +121,7 @@ impl CompleteSailModel<Steady> {
         let mut best_index = 0;
 
         for i in 0..nr_loadings_to_test {
-            let result = self.simulate_steady_state_condition_with_reference_frame_velocity(
+            let result = self.simulate_with_reference_frame_velocity(
                 wind_condition,
                 reference_frame_velocity,
                 loadings_to_test[i]
@@ -157,8 +169,8 @@ impl CompleteSailModel<Steady> {
     /// a single simulation is run with the current local wing angles and internal states.
     ///
     /// The simulation is a true steady state, which is independent of earlier calls:
-    /// - The ship is at the current pose (see [`set_motion`](CompleteSailModel::set_motion)), and
-    ///   moves with the ship speed, without any other motion.
+    /// - The ship is at the current pose (see [`set_pose`](Self::set_pose)), and moves with the
+    ///   ship speed, without any other motion.
     /// - The controller is applied with [`Controller::steady_state_output`](crate::controller::Controller::steady_state_output), which gives the set
     ///   points directly. Settings that are only meaningful in the time domain, i.e., input
     ///   filters, rate limits, the number of time steps between updates and the start time, are not
@@ -182,7 +194,7 @@ impl CompleteSailModel<Steady> {
     /// - `controller_loading`: the loading of the controller, meaning how close to the max angle of
     ///   attack/max spin ratio/max flap angle/max suction rate the sail should be operated at. 1.0
     ///   means max values, while 0.0 means sails in neutral position
-    pub fn simulate_steady_state_condition(
+    pub fn simulate(
         &mut self,
         wind_condition: &WindCondition,
         ship_speed: Float,
@@ -190,20 +202,20 @@ impl CompleteSailModel<Steady> {
     ) -> SimulationResult {
         let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
-        self.simulate_steady_state_condition_with_reference_frame_velocity(
+        self.simulate_with_reference_frame_velocity(
             wind_condition,
             reference_frame_velocity,
             controller_loading
         )
     }
 
-    /// Same as [`simulate_steady_state_condition`](Self::simulate_steady_state_condition), but with
+    /// Same as [`simulate`](Self::simulate), but with
     /// a general velocity of the ship, given as the reference frame velocity in world axes, e.g.,
     /// from an external motion simulation.
     ///
     /// # Panics
     /// If the reference frame velocity has a component normal to the symmetry plane of the wake.
-    pub fn simulate_steady_state_condition_with_reference_frame_velocity(
+    pub fn simulate_with_reference_frame_velocity(
         &mut self,
         wind_condition: &WindCondition,
         reference_frame_velocity: FrameVector<World>,
@@ -330,14 +342,14 @@ impl CompleteSailModel<Steady> {
         wing_angles_converged && internal_states_converged
     }
 
-    /// Same as `simulate_steady_state_condition`, but returns the simplified results for each sail
-    pub fn simulate_steady_state_condition_simple_output(
+    /// Same as `simulate`, but returns the simplified results for each sail
+    pub fn simulate_simple_output(
         &mut self,
         wind_condition: &WindCondition,
         ship_speed: Float,
         controller_loading: Float
     ) -> Vec<SingleSailResult> {
-        let full_results = self.simulate_steady_state_condition(
+        let full_results = self.simulate(
             wind_condition,
             ship_speed,
             controller_loading
@@ -346,15 +358,15 @@ impl CompleteSailModel<Steady> {
         full_results.as_simplified()
     }
 
-    /// Same as `simulate_optimal_steady_state_condition`, but returns the simplified results for each
+    /// Same as `simulate_optimal`, but returns the simplified results for each
     /// sail
-    pub fn simulate_optimal_steady_state_condition_simple_output(
+    pub fn simulate_optimal_simple_output(
         &mut self,
         wind_condition: &WindCondition,
         ship_speed: Float,
         max_loading: Float
     ) -> Vec<SingleSailResult> {
-        let full_results = self.simulate_optimal_steady_state_condition(
+        let full_results = self.simulate_optimal(
             wind_condition,
             ship_speed,
             max_loading

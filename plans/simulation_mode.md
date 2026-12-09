@@ -5,11 +5,13 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 **Current state:** plan written with the user (2026-12-08 and 2026-12-09): the typestate pattern,
 the scope, the builders with mode-dependent defaults, the interfaces (including the split into two
 FMUs) and the steps, reviewed for inconsistencies (2026-12-09). Step 0 is done in the core
-stormbird crate (2026-12-09). Step 1 is in progress: the first part of 1a (2026-12-09) gives the
-`CompleteSailModel` its mode in the core crate, with the methods split by mode and unchanged
-signatures; **pystormbird, cstormbird and the lifting line FMU do not compile until they are
-updated** (see [Step 1 decisions](#step-1-decisions) and [Step 1 progress](#step-1-progress)).
-**Next:** the user reviews the signatures of the split methods (the second part of 1a). The work is done collaboratively with the user, one small step (or
+stormbird crate (2026-12-09). Step 1 is in progress: 1a (2026-12-09) gives the
+`CompleteSailModel` its mode in the core crate, with the methods split by mode, the steady
+methods renamed (`simulate`, `simulate_optimal`, ...) and `set_pose` / `set_motion` per mode;
+**pystormbird, cstormbird and the lifting line FMU do not compile until they are updated** (see
+[Step 1 decisions](#step-1-decisions) and [Step 1 progress](#step-1-progress)). **Next:** the
+rest of part 2 of 1a (any other signature changes from the user's review, and which settings
+`build::<Steady>()` rejects), then the interfaces (1b–1d). The work is done collaboratively with the user, one small step (or
 commit) at a time: settle the open points of a step with the user before it is implemented, and
 update this plan as the work goes. For each step, add a short `### Step N decisions` section (what
 was settled with the user, and why) and a `### Step N progress` section (what was done, which
@@ -360,7 +362,7 @@ This follows the "one owner of time history" principle of the motion rework.
 
   | Steady | Dynamic | Shared |
   |---|---|---|
-  | `simulate_steady_state_condition*`, `simulate_optimal_steady_state_condition*`, the `*_simple_output` variants | `do_step`, `do_multiple_steps`, `apply_controller_based_on_*`, `controller_inputs_from_freestream`, `update_controller`, `set_motion` | `freestream_velocity`, `ship_direction`, `reference_frame_velocity_from_ship_speed`, `flow_measurements_from_simulation_result`, the setters for wing angles and internal states |
+  | `simulate_steady_state_condition*`, `simulate_optimal_steady_state_condition*`, the `*_simple_output` variants (renamed to `simulate*` and `simulate_optimal*` in step 1, see [Step 1 decisions](#step-1-decisions), item 10) | `do_step`, `do_multiple_steps`, `apply_controller_based_on_*`, `controller_inputs_from_freestream`, `update_controller`, `set_motion` | `freestream_velocity`, `ship_direction`, `reference_frame_velocity_from_ship_speed`, `flow_measurements_from_simulation_result`, the setters for wing angles and internal states |
 
   - A steady model still needs a pose (heading, heel), but no motion: `set_pose(pose)` in the
     steady mode, `set_motion` only in the dynamic mode.
@@ -640,9 +642,12 @@ regression, unless it is explained and added to this plan before it is accepted.
      - [x] Part 1: the mode parameter, the methods split into shared, steady and dynamic `impl`
        blocks in separate files, and `build::<M>()`, with unchanged method signatures and no
        rejected settings.
-     - [ ] Part 2: the signatures of the split methods (e.g., `set_pose` in the steady mode and
-       `set_motion` in the dynamic mode), reviewed by the user first, and which settings
-       `build::<Steady>()` rejects.
+     - [~] Part 2: the signatures of the split methods, reviewed by the user first, and which
+       settings `build::<Steady>()` rejects.
+       - [x] Steady methods renamed without `steady_state_condition`; `set_pose` in the steady
+         mode and `set_motion` in the dynamic mode.
+       - [ ] Any other signature changes from the user's review.
+       - [ ] The settings that `build::<Steady>()` rejects.
    - [ ] 1b. pystormbird: two classes, the macro for the shared methods, the `.pyi` stubs, and the
      Python reference adapter.
    - [ ] 1c. cstormbird: two opaque types, the functions per mode, and `cstormbird.h`.
@@ -764,6 +769,29 @@ Decided during part 1 of 1a (to be reviewed by the user):
 9. **The prelude** (open decision from step 0): the mode types are still imported from
    `common_utils::simulation_mode`, not the prelude. To be decided with the user.
 
+Settled with the user (2026-12-09), for part 2 of 1a:
+
+10. **The steady methods drop `steady_state_condition` from their names**, as the mode already
+    says that they are steady: `simulate`, `simulate_optimal`,
+    `simulate_with_reference_frame_velocity`, `simulate_optimal_with_reference_frame_velocity`,
+    `simulate_simple_output` and `simulate_optimal_simple_output`, with the same arguments. The
+    exact names (`simulate` / `simulate_optimal`) were chosen in the implementation, as the
+    shortest names that are left when `steady_state_condition` is removed (to be reviewed by the
+    user). The private `optimal_steady_state_condition` became `simulate_optimal_for_ship_speed`.
+11. **Separate `set_pose` and `set_motion`.** `set_pose(&mut self, pose: PoseInput)` in the
+    steady mode, and `set_motion` (unchanged) only in the dynamic mode. Decided in the
+    implementation (to be reviewed by the user):
+    - `set_pose` takes a `PoseInput` (Euler angles with a rotation type, or a `Pose`), the same
+      type as the pose of a `MotionInput`, and is applied at once.
+    - `set_pose` returns nothing: it sets the pose on the line force model directly
+      (`LineForceModel::set_pose`), which is what `Simulation::set_motion` does with the pose. The
+      only error of `set_motion`, a reference frame velocity in the input, can not happen, and no
+      pending motion is stored, as the steady-state iterations do not use it.
+    - The bug 9 test changes the pose with `set_pose` between the steady-state calls, instead of
+      finite-difference motion inputs, which a steady model no longer takes. The bug 9 reference
+      case still gives finite-difference motion inputs, as the adapter sets the motion on the
+      simulation of the model directly.
+
 ### Step 1 progress
 
 - [x] 2026-12-09, 1a part 1: `CompleteSailModel<M: SimulationMode>`, the shared methods in
@@ -777,6 +805,12 @@ Decided during part 1 of 1a (to be reviewed by the user):
     the results are unchanged. No new compiler or `cargo doc` warnings. No reference cases changed.
   - Not built: pystormbird, cstormbird and the lifting line FMU, which use the old
     `CompleteSailModel` and are updated in 1b–1d.
+- [x] 2026-12-09, 1a part 2 (first commit): the steady methods renamed, and `set_pose` (steady) /
+  `set_motion` (dynamic), see decisions 10 and 11. Tests, the reference adapter, the doc comments
+  and the change log (the new entry, and the earlier 0.15.0 entries that named the steady-state
+  calls) updated.
+  - Tests: as for part 1, all pass, including `motion_rework_reference_matches`. No new compiler
+    or `cargo doc` warnings. No reference cases changed.
 
 ## Relation to the motion rework
 
@@ -798,8 +832,9 @@ removal of the reference harness). Decided with the user (2026-12-08):
 
 ## Open decisions
 
-- The names of the steady methods (e.g., `solve` vs `simulate_steady_state`). (The name and
-  module of the mode types are settled, see [Step 0 decisions](#step-0-decisions).)
+- The name of the steady solve of the `Simulation` (e.g., `solve` or `simulate`, step 2). (The
+  name and module of the mode types are settled, see [Step 0 decisions](#step-0-decisions), and
+  the steady methods of the complete sail model in [Step 1 decisions](#step-1-decisions).)
 - Whether the mode types are exported in the `common_utils` prelude (step 1, see
   [Step 0 decisions](#step-0-decisions), item 4).
 - The names of the Python classes and C types per mode (the split itself is decided, see

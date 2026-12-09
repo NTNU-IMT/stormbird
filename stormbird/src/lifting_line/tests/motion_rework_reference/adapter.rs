@@ -316,12 +316,12 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
     if case.steps.iter().all(is_steady) {
         run_complete_sail_model_case_in_mode::<Steady>(case, |model, step, wind_condition, ship_speed| {
             match step.action.as_ref().unwrap() {
-                Action::SteadyState { loading } => model.simulate_steady_state_condition(
+                Action::SteadyState { loading } => model.simulate(
                     wind_condition,
                     ship_speed,
                     *loading as Float
                 ),
-                Action::OptimalSteadyState { max_loading } => model.simulate_optimal_steady_state_condition(
+                Action::OptimalSteadyState { max_loading } => model.simulate_optimal(
                     wind_condition,
                     ship_speed,
                     *max_loading as Float

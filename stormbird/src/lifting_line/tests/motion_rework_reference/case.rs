@@ -164,9 +164,9 @@ pub enum Action {
     /// A time step of the lifting line simulation, with the freestream from the wind environment,
     /// and an optional controller update
     DoStep { controller: Option<ControllerUpdate> },
-    /// `simulate_steady_state_condition` with the given loading
+    /// `simulate` with the given loading
     SteadyState { loading: f64 },
-    /// `simulate_optimal_steady_state_condition` with the given maximum loading
+    /// `simulate_optimal` with the given maximum loading
     OptimalSteadyState { max_loading: f64 },
 }
 

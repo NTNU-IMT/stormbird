@@ -9,7 +9,7 @@
 //! built, e.g., `builder.build::<Steady>()`:
 //!
 //! - `CompleteSailModel<Steady>`: steady-state conditions, see the steady methods in
-//!   [`steady`], e.g., [`simulate_steady_state_condition`](CompleteSailModel::simulate_steady_state_condition).
+//!   [`steady`], e.g., [`simulate`](CompleteSailModel::simulate).
 //! - `CompleteSailModel<Dynamic>`: time-domain simulations, see the dynamic methods in
 //!   [`dynamic`], e.g., [`do_step`](CompleteSailModel::do_step).
 //!
@@ -28,7 +28,7 @@ use std::marker::PhantomData;
 
 use stormath::frame::FrameVector;
 use crate::common_utils::frames::{Body, World};
-use crate::common_utils::motion::{AppliedMotion, MotionInput};
+use crate::common_utils::motion::AppliedMotion;
 use crate::common_utils::simulation_mode::SimulationMode;
 use crate::lifting_line::simulation::Simulation as LiftingLineSimulation;
 
@@ -107,32 +107,6 @@ impl<M: SimulationMode> CompleteSailModel<M> {
             Some(controller) => &controller.spanwise_measurement,
             None => &self.default_spanwise_measurement,
         }
-    }
-
-    /// Sets the motion of the ship for the next time step, see
-    /// [`Simulation::set_motion`](LiftingLineSimulation::set_motion). The pose is relative to a
-    /// reference frame that moves with the ship velocity, which is given as a scalar ship speed in
-    /// each call to the model (see
-    /// [`reference_frame_velocity_from_ship_speed`](Self::reference_frame_velocity_from_ship_speed)).
-    /// The motion input therefore only contains the rest of the motion, e.g., the heading, the
-    /// heel, and the seakeeping motion.
-    ///
-    /// The steady-state calls only use the pose, see
-    /// [`simulate_steady_state_condition`](CompleteSailModel::simulate_steady_state_condition).
-    ///
-    /// # Errors
-    /// If the motion input contains a reference frame velocity, as the complete sail model sets it
-    /// from the ship speed. Cases that need a general reference frame velocity, e.g., with drift or
-    /// a current, can use the lifting line simulation directly.
-    pub fn set_motion(&mut self, motion: MotionInput) -> Result<(), Error> {
-        if motion.reference_frame_velocity.is_some() {
-            return Err(Error::invalid_input(
-                "The motion input to the complete sail model can not contain a reference frame \
-                 velocity, as it is set from the ship speed in each call to the model"
-            ));
-        }
-
-        self.lifting_line_simulation.set_motion(motion)
     }
 
     /// The direction that the ship moves in, in world axes, for the current pose: the horizontal

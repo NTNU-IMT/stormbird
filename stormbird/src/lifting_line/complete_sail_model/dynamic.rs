@@ -11,14 +11,38 @@ use stormath::{
     spatial_vector::SpatialVector,
 };
 
+use crate::common_utils::motion::MotionInput;
 use crate::common_utils::simulation_mode::Dynamic;
 use crate::common_utils::results::simulation::SimulationResult;
 use crate::controller::input::ControllerInput;
 use crate::wind::wind_condition::WindCondition;
+use crate::error::Error;
 
 use super::CompleteSailModel;
 
 impl CompleteSailModel<Dynamic> {
+    /// Sets the motion of the ship for the next time step, see
+    /// [`Simulation::set_motion`](crate::lifting_line::simulation::Simulation::set_motion). The
+    /// pose is relative to a reference frame that moves with the ship velocity, which is given as a
+    /// scalar ship speed in each call to the model (see
+    /// [`reference_frame_velocity_from_ship_speed`](CompleteSailModel::reference_frame_velocity_from_ship_speed)).
+    /// The motion input therefore only contains the rest of the motion, e.g., the heading, the
+    /// heel, and the seakeeping motion.
+    ///
+    /// # Errors
+    /// If the motion input contains a reference frame velocity, as the complete sail model sets it
+    /// from the ship speed. Cases that need a general reference frame velocity, e.g., with drift or
+    /// a current, can use the lifting line simulation directly.
+    pub fn set_motion(&mut self, motion: MotionInput) -> Result<(), Error> {
+        if motion.reference_frame_velocity.is_some() {
+            return Err(Error::invalid_input(
+                "The motion input to the complete sail model can not contain a reference frame                  velocity, as it is set from the ship speed in each call to the model"
+            ));
+        }
+
+        self.lifting_line_simulation.set_motion(motion)
+    }
+
     /// Simulate a condition for the sail, specified by a wind condition and a ship speed, from
     /// time zero to the end time
     pub fn do_multiple_steps(
