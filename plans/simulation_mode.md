@@ -14,8 +14,10 @@ until it is split into the two FMUs**, which the user does as a dedicated step w
 else is ready (see [Step 1 decisions](#step-1-decisions) and [Step 1 progress](#step-1-progress)).
 Commits so far: `23c64a1` (step 0), `2901732` (1a part 1), `aea0164` (1a part 2, renames and
 `set_pose` / `set_motion`), `18905e5` (1b and 1c).
-**Next:** decided by the user; open in step 1 are the builders (which settings `build::<Steady>()`
-rejects), any other signature changes, and later the FMU split (1e and 1f). The work is done collaboratively with the user, one small step (or
+**Next:** decided by the user; open in step 1 are any other signature changes, and later the FMU
+split (1e and 1f). The builders stay mode-independent, and **no setting is rejected by the mode**
+(revised with the user 2026-12-10, see [Settings and the mode](#settings-and-the-mode)); the
+mode-dependent defaults are planned in more detail later. The work is done collaboratively with the user, one small step (or
 commit) at a time: settle the open points of a step with the user before it is implemented, and
 update this plan as the work goes. For each step, add a short `### Step N decisions` section (what
 was settled with the user, and why) and a `### Step N progress` section (what was done, which
@@ -325,7 +327,8 @@ pub enum AnyModel {
 - The mode is not a field in the setup JSON: it is chosen in code (`build::<M>()`), by the Python
   class or C type, and by which FMU is used.
 - Settings that only make sense in one mode, e.g., a time constant in a steady model, can either be
-  allowed and ignored, or rejected by the mode-specific build. This is a choice per setting.
+  allowed and ignored, or rejected by the mode-specific build. In stormbird, they are allowed and
+  unused (see [Settings and the mode](#settings-and-the-mode)).
 
 ### Which tool for which kind of difference
 
@@ -394,10 +397,13 @@ This follows the "one owner of time history" principle of the motion rework.
 - **`Simulation<M>`** (lifting line):
   - API: `do_step(time, time_step, freestream_velocity)` in the dynamic mode, a steady solve
     without time and time step (e.g., `solve(freestream_velocity)`) in the steady mode.
-  - State: the pending motion, the `KinematicsTracker` (`M::DynamicOnly<KinematicsTracker>`) and
-    the dynamic wake only exist in the dynamic mode. The wake needs a per-mode associated type:
-    only the quasi-steady wake in the steady mode, the current `WakeData` enum in the dynamic mode
-    (a quasi-steady wake is still allowed in time-domain simulations).
+  - State: the pending motion and the `KinematicsTracker` (`M::DynamicOnly<KinematicsTracker>`)
+    only exist in the dynamic mode. **Both wake types are used in both modes** (revised with the
+    user 2026-12-10, see [Settings and the mode](#settings-and-the-mode)), so the wake stays the
+    current `WakeData` enum, with no per-mode type. What differs is how the wake is *updated*:
+    time stepping in the dynamic mode, and a steady-state update in the steady mode. For the
+    dynamic wake, the steady-state update is a rewrite of today's `steady_state_strength_update`
+    (see below), which finds the shape of the wake in a truly steady case.
   - Replaces `SimulationBuilder::steady_mode`, `Simulation::do_steady_state_step`, the
     `use_history` flag in `solve_time_step`, and the steady-mode branches in the tracker.
   - `first_time_step_completed` (and its direct use in `do_multiple_steps`) only exists in the
@@ -432,17 +438,46 @@ This follows the "one owner of time history" principle of the motion rework.
 - **Solvers, wakes, section models, sectional corrections**: unchanged, as they work on the inputs
   they are given.
 
-### Settings that only make sense in one mode
+### Settings and the mode
 
-The configuration comes from JSON, so it can only be checked when a model is built. The
-builders stay mode-independent, and `build::<Steady>()` rejects settings that need time history:
-a dynamic wake and dynamic stall models. Settings that are harmless in a steady model (e.g., added
-mass coefficients, controller rate limits) are decided per setting: allowed and unused, or
-rejected. The list is settled in the step where each structure gets its mode.
+Revised with the user (2026-12-10). It replaces the earlier plan, where `build::<Steady>()`
+rejected the settings that need time history (a dynamic wake and dynamic stall models).
+
+**Every setting can be built in both modes, and no setting is rejected by the mode.** The builders
+of the simulation models (`SimulationBuilder`, `CompleteSailModelBuilder`, and the builders they
+contain) are mode-independent, and `build::<M>()` accepts the same JSON in both modes. Reasons:
+
+- **The line force model is mode-free** (see [Structures that stay mode-free](#structures-that-stay-mode-free)),
+  although it has features that only matter in a dynamic case (motion, added mass, gyroscopic
+  moments, dynamic stall). A steady case simply never applies motion to the wings, so these
+  features are present in the model, but not used. This is how the library is already meant to
+  be used.
+- **Both wake types are relevant in a steady case.** The quasi-steady wake is the natural choice,
+  but a dynamic wake is also useful in a truly steady case where the *shape* of the wake is of
+  interest. The dynamic wake already has `steady_state_strength_update` (in
+  `wake/dynamic_wake/settings.rs`) for this use. Today, this feature is a mix of solver updates and
+  time stepping (the wake points are streamed with a time step, and `number_of_time_steps_completed`
+  is counted), which does not fit a true steady state. It is **rewritten as part of this update**
+  into a steady-state update of the dynamic wake, used by the steady mode of `Simulation<M>` (step
+  2). The details are settled with the user at the start of that step (see
+  [Open decisions](#open-decisions)).
+- With this, the main difference between the modes is in the lifting line simulation (how the
+  wake is updated, and whether there is time and history), not in which settings are valid.
+
+Settings that are not relevant in a mode (e.g., added mass and dynamic stall in the steady mode,
+or the time-domain settings of the controller, such as rate limits and input filters) are
+**allowed and unused**: they describe a feature of the model that the mode does not use. The doc
+comments of such settings state which mode uses them.
+
+The **mode-dependent defaults** are still needed, as the best settings differ between the modes
+(see [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)). They are
+planned in more detail later.
 
 ### Builders and mode-dependent defaults
 
-Decided with the user (2026-12-08). Some building blocks are used in both modes, but with
+Decided with the user (2026-12-08). **The details below are to be planned again later** (noted by
+the user 2026-12-10); the principle of mode-independent builders with mode-dependent defaults
+stays. Some building blocks are used in both modes, but with
 different defaults. The first example is the iterative solver: a steady solve should reach the
 final solution in one call (many iterations, low damping), while a time-domain simulation is fine
 with a few iterations per time step, as the solution continues over many time steps.
@@ -500,10 +535,10 @@ impl IterativeBuilder {
 }
 ```
 
-- The builders stay mode-independent, so much of the same JSON can be built in both modes, with
-  the right defaults in each. A JSON made for a steady case can be built as a dynamic case, but not
-  necessarily the other way, as `build::<Steady>()` rejects settings that need time history (a
-  dynamic wake, dynamic stall). A value that the user sets explicitly is used in both modes.
+- The builders stay mode-independent, so the same JSON can be built in both modes, with the right
+  defaults in each, and no setting is rejected by the mode (see
+  [Settings and the mode](#settings-and-the-mode)). A value that the user sets explicitly is used
+  in both modes.
 - **The fields keep their names** (e.g., `max_iterations_per_time_step`); only the type changes to
   `Option` where the default depends on the mode.
 - Only the fields where the default differs between the modes become `Option`. All other fields
@@ -541,9 +576,9 @@ in another mode, and serde defaults with generic parameters are awkward).
   default solver variant, if decided (see [Open decisions](#open-decisions)), is handled in the
   same way.
 - **Shape of `SimulationSettings`.** The `QuasiSteady`/`Dynamic` variants couple the wake type with
-  the solver defaults. With mode defaults, they would naturally become a wake builder (only the
-  quasi-steady wake allowed in the steady mode) and one `SolverBuilder`. This is a breaking change
-  of the setup JSON.
+  the solver defaults. With mode defaults, they would naturally become a wake builder (both wake
+  types allowed in both modes) and one `SolverBuilder`. This is a breaking change of the setup
+  JSON.
 
 ### Interfaces
 
@@ -594,8 +629,8 @@ is split into a steady FMU and a dynamic FMU, with the shared code in a library 
   `input_moving_average_window_size` and `number_of_iterations_before_building_model` are only
   used in the time domain, and are not part of the steady FMU. `steady_state` is removed, and
   `steady_state_optimize_loading` becomes a steady-only parameter (e.g., `optimize_loading`). The
-  check that the steady mode uses quasi-steady settings (error code 3 today) is done by
-  `build::<Steady>()`.
+  check that the steady mode uses quasi-steady settings (error code 3 today) is removed, as both
+  wake types can be used in the steady mode (see [Settings and the mode](#settings-and-the-mode)).
 - **A clear ship speed input in the steady FMU.** The steady mode uses the linear motion velocity
   input as the ship velocity today. The steady FMU gets a plain `ship_speed` input instead, as the
   `ship_speed` argument of the steady `simulate` of the complete sail model.
@@ -656,20 +691,20 @@ regression, unless it is explained and added to this plan before it is accepted.
    documentation.
 1. [~] **`CompleteSailModel<M>`.** Split the methods into shared, steady and dynamic `impl` blocks
    (table above), with `set_pose` in the steady mode and `set_motion` in the dynamic mode. The
-   builder gets `build::<M>()`, and `build::<Steady>()` rejects a dynamic wake and dynamic stall.
-   The steady mode still wraps today's `Simulation` and calls `do_steady_state_step`. Done in
+   builder gets `build::<M>()`, which accepts the same settings in both modes (see
+   [Settings and the mode](#settings-and-the-mode)). The steady mode still wraps today's `Simulation` and calls `do_steady_state_step`. Done in
    separate commits, each of which compiles and passes the tests:
    - [~] 1a. Rust: the generic `CompleteSailModel<M>`, the `impl` blocks and `build::<M>()`, with
      tests. Done in two parts (see [Step 1 decisions](#step-1-decisions)):
      - [x] Part 1: the mode parameter, the methods split into shared, steady and dynamic `impl`
        blocks in separate files, and `build::<M>()`, with unchanged method signatures and no
        rejected settings.
-     - [~] Part 2: the signatures of the split methods, reviewed by the user first, and which
-       settings `build::<Steady>()` rejects.
+     - [~] Part 2: the signatures of the split methods, reviewed by the user first.
        - [x] Steady methods renamed without `steady_state_condition`; `set_pose` in the steady
          mode and `set_motion` in the dynamic mode.
        - [ ] Any other signature changes from the user's review.
-       - [ ] The settings that `build::<Steady>()` rejects.
+       - Dropped (2026-12-10): the settings that `build::<Steady>()` rejects. No setting is
+         rejected by the mode (see [Step 1 decisions](#step-1-decisions), item 16).
    - [x] 1b. pystormbird: two classes, the macro for the shared methods, the `.pyi` stubs, and the
      Python reference adapter.
    - [x] 1c. cstormbird: two opaque types, the functions per mode, and `cstormbird.h` (with a
@@ -690,9 +725,12 @@ regression, unless it is explained and added to this plan before it is accepted.
 
    How the temporary state in 1a is done is settled with the user at the start of the step (see
    [Step 1 decisions](#step-1-decisions), item 2).
-2. [ ] **`Simulation<M>`.** Steady solve without time and time step; tracker, pending motion and
-   dynamic wake only in the dynamic mode; per-mode wake type. Remove `steady_mode`,
-   `do_steady_state_step`, `use_history` and the steady branches in the tracker.
+2. [ ] **`Simulation<M>`.** Steady solve without time and time step; tracker and pending motion
+   only in the dynamic mode. Both wake types in both modes (`WakeData` unchanged), with a
+   steady-state update of the wake in the steady mode: the `steady_state_strength_update` of the
+   dynamic wake is rewritten into a true steady-state update, without time stepping (details
+   settled with the user at the start of the step, see [Open decisions](#open-decisions)). Remove
+   `steady_mode`, `do_steady_state_step`, `use_history` and the steady branches in the tracker.
    `CompleteSailModel<M>` holds a `Simulation<M>`, and `STEADY_STATE_TIME_STEP` is removed.
    Solver builders with mode-dependent defaults (`IterativeBuilder` replaces
    `QuasiSteadyIterativeBuilder` and the serialized `Iterative`), with the change in results for
@@ -855,6 +893,14 @@ Settled with the user (2026-12-09), for 1b and 1c:
     freestream alone. The Python reference adapter picks the class from the actions of each case,
     as the Rust adapter.
 
+Settled with the user (2026-12-10), replacing the open part of 1a part 2:
+
+16. **No setting is rejected by the mode.** `build::<M>()` of the complete sail model (and later of
+    the `Simulation`) accepts the same settings in both modes, as both wake types can be used in
+    both modes and the line force model is mode-free (see
+    [Settings and the mode](#settings-and-the-mode)). This makes decision 7 permanent. The
+    mode-dependent defaults are still needed, and are planned in more detail later.
+
 ### Step 1 progress
 
 - [x] 2026-12-09, 1a part 1 (commit `2901732`): `CompleteSailModel<M: SimulationMode>`, the shared methods in
@@ -922,7 +968,26 @@ removal of the reference harness). Decided with the user (2026-12-08):
   the steady methods of the complete sail model in [Step 1 decisions](#step-1-decisions).)
 - Whether the mode types are exported in the `common_utils` prelude (step 1, see
   [Step 0 decisions](#step-0-decisions), item 4).
-- Which one-mode settings are rejected by `build::<Steady>()`, and which are allowed and unused.
+- (Settled 2026-12-10: no setting is rejected by the mode, see
+  [Settings and the mode](#settings-and-the-mode).)
+- The steady-state update of the dynamic wake (step 2), rewritten from
+  `steady_state_strength_update`:
+  - how the shape of the wake is found without a time step (e.g., iterations of the wake points
+    with a pseudo step, together with or after the solver iterations), and what decides
+    convergence;
+  - whether `steady_state_strength_update` remains a setting, or is replaced by the mode (the
+    steady mode always uses the steady-state update). It is also used by the actuator line
+    lifting line correction (`StraightPanelWake` sets it to `true` in a time-domain simulation),
+    which must keep working, so either the flag stays for that use, or the correction gets the
+    same behaviour another way;
+  - whether a steady solve starts from a reset wake each call, or uses the wake of the last call
+    as the initial guess (a steady model should give the same result for the same input, up to
+    the convergence tolerance).
+- The check in `SimulationBuilder::check_settings` that rejects dynamic stall with
+  `SimulationSettings::QuasiSteady` (tied to the wake type, not the mode). With no setting
+  rejected by the mode, dynamic stall is unused in the steady mode, and a time-domain simulation
+  with a quasi-steady wake and dynamic stall is a valid dynamic case, so the check is probably
+  removed (step 2, or step 4 when the dynamic stall state moves).
 - Mode-dependent defaults (see [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)):
   - the default solver variant per mode (today `Linearized` with a quasi-steady wake and
     `Iterative` with a dynamic wake, i.e., tied to the wake type, not the mode);
