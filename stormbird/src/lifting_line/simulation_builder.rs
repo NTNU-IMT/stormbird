@@ -15,7 +15,8 @@ use crate::lifting_line::wake::{
 use crate::lifting_line::wake::settings::QuasiSteadyWakeSettings;
 
 use super::simulation::Simulation;
-use super::kinematics::KinematicsTracker;
+
+use crate::common_utils::simulation_mode::SimulationMode;
 
 use stormath::frame::FrameVector;
 
@@ -76,15 +77,12 @@ pub struct SimulationBuilder {
     /// Settings that determine the type of simulation
     #[serde(default)]
     pub simulation_settings: SimulationSettings,
-    /// If true, the simulation never stores or uses time history: velocities from finite
-    /// differences, wing angle rates and flow accelerations are always zero, and finite difference
-    /// motion input behaves as static input. Can not be changed after the simulation is built.
-    #[serde(default)]
-    pub steady_mode: bool,
     /// The initial velocity of the reference frame (the world frame) relative to the ground, in
     /// world axes. Kept until it is changed by the motion input. For instance, the velocity of a
     /// ship with a constant velocity, where the heading is given by the initial pose of the line
-    /// force model.
+    /// force model. Only used in the dynamic mode: a steady simulation takes the reference frame
+    /// velocity as an argument to each solve. It is checked against the symmetry plane of the wake
+    /// in both modes.
     #[serde(default)]
     pub reference_frame_velocity: FrameVector<World>,
 }
@@ -98,7 +96,6 @@ impl SimulationBuilder {
         SimulationBuilder {
             line_force_model,
             simulation_settings,
-            steady_mode: false,
             reference_frame_velocity: FrameVector::zero(),
         }
     }
@@ -154,11 +151,13 @@ impl SimulationBuilder {
         }
     }
 
-    /// Builds the [Simulation] struct based on the current state of the builder.
+    /// Builds the [Simulation] struct based on the current state of the builder, in the given
+    /// [simulation mode](crate::common_utils::simulation_mode), e.g., `build::<Steady>()` or
+    /// `build::<Dynamic>()`. The builder itself does not depend on the mode.
     ///
     /// # Errors
     /// If the settings are not consistent, see [SimulationBuilder::check_settings].
-    pub fn build(&self) -> Result<Simulation, Error> {
+    pub fn build<M: SimulationMode>(&self) -> Result<Simulation<M>, Error> {
         self.check_settings()?;
 
         let line_force_model = self.line_force_model.build()?;
@@ -193,15 +192,8 @@ impl SimulationBuilder {
 
         let previous_circulation_strength = vec![0.0; nr_of_lines];
 
-        let kinematics = KinematicsTracker::new(
-            line_force_model.pose,
-            &line_force_model.local_wing_angles,
-            self.steady_mode,
-        );
-
         Ok(Simulation::from_parts(
             line_force_model,
-            kinematics,
             self.reference_frame_velocity,
             wake_data,
             frozen_wake,

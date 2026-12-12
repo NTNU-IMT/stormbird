@@ -10,6 +10,7 @@ use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 
 use crate::lifting_line::simulation::Simulation;
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
@@ -54,7 +55,7 @@ fn line_force_model_builder() -> LineForceModelBuilder {
     line_force_model_builder
 }
 
-fn run_simulation(simulation_settings: SimulationSettings, nr_time_steps: usize) -> Simulation {
+fn run_simulation(simulation_settings: SimulationSettings, nr_time_steps: usize) -> Simulation<Dynamic> {
     let mut sim = SimulationBuilder::new(
         line_force_model_builder(),
         simulation_settings

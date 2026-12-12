@@ -30,9 +30,6 @@ use crate::wind::wind_condition::WindCondition;
 use super::CompleteSailModel;
 
 impl CompleteSailModel<Steady> {
-    /// The time step used in the iterations of the steady-state simulations
-    const STEADY_STATE_TIME_STEP: Float = 1.0;
-
     /// Sets the pose of the ship, e.g., the heading and the heel, which is used by the following
     /// simulations. The pose is relative to a reference frame that moves with the ship velocity,
     /// which is given as a scalar ship speed in each simulation (see
@@ -42,7 +39,7 @@ impl CompleteSailModel<Steady> {
     /// [direction of the ship](CompleteSailModel::ship_direction) follow it. A steady model has no
     /// other motion than the ship speed.
     pub fn set_pose(&mut self, pose: PoseInput) {
-        self.lifting_line_simulation.line_force_model.set_pose(pose.pose());
+        self.lifting_line_simulation.set_pose(pose);
     }
 
     /// Runs multiple `simulate` calls with different loadings, and chooses
@@ -178,10 +175,9 @@ impl CompleteSailModel<Steady> {
     /// - The steady part of the wind condition is used, so any gusts are neglected.
     /// - The dynamic stall models, if any, are reset before each iteration, so that they give the
     ///   static values.
-    /// - The time history of the simulation (the
-    ///   [kinematics tracker](crate::lifting_line::simulation::Simulation::kinematics)) is neither used nor changed, so
-    ///   the flow acceleration (added mass) is zero. See
-    ///   [`do_steady_state_step`](crate::lifting_line::simulation::Simulation::do_steady_state_step).
+    /// - Each iteration is a steady solve of the lifting line simulation, see
+    ///   [`Simulation::solve`](crate::lifting_line::simulation::Simulation::solve), so the flow
+    ///   acceleration (added mass) is zero.
     ///
     /// **Note**: the rest of the state is not restored: the wake (also a dynamic wake) and the
     /// dynamic stall models are updated by the iterations, and the local wing angles and internal
@@ -272,14 +268,16 @@ impl CompleteSailModel<Steady> {
             // give static values
             self.lifting_line_simulation.line_force_model.reset_dynamic_stall();
 
-            // The iterations are not a time history either, so the kinematics tracker is bypassed:
-            // no flow acceleration and no velocities from the history
-            let result = self.lifting_line_simulation.do_steady_state_step(
-                iteration as Float,
-                Self::STEADY_STATE_TIME_STEP,
+            let mut result = self.lifting_line_simulation.solve(
                 &freestream_velocity,
                 reference_frame_velocity,
             );
+
+            // **Temporary**: the iteration number is used as the time of the result, as before
+            // the steady solve of the lifting line simulation, so that the results of the
+            // reference harness are unchanged. To be removed with the steady-state update of the
+            // wake.
+            result.time = iteration as Float;
 
             iteration += 1;
 

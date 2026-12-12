@@ -88,14 +88,35 @@ struct CaseState {
     input_rotation: SpatialVector,
 }
 
+/// How the motion input of a step is given to a simulation in each mode
+trait SetMotion {
+    fn set_motion_of_step(&mut self, motion: lib_motion::MotionInput);
+}
+
+impl SetMotion for Simulation<Dynamic> {
+    fn set_motion_of_step(&mut self, motion: lib_motion::MotionInput) {
+        self.set_motion(motion).unwrap();
+    }
+}
+
+/// A steady simulation only takes the pose: the body is at rest relative to the reference frame,
+/// as in the steady-state calls of the reference, which did not use the rest of the motion input
+impl SetMotion for Simulation<Steady> {
+    fn set_motion_of_step(&mut self, motion: lib_motion::MotionInput) {
+        assert!(motion.reference_frame_velocity.is_none());
+
+        self.set_pose(motion.pose);
+    }
+}
+
 /// Applies the wing inputs and the motion of a step
-fn apply_step_inputs(
-    simulation: &mut Simulation,
+fn apply_step_inputs<M: SimulationMode>(
+    simulation: &mut Simulation<M>,
     case: &Case,
     step: &Step,
     state: &mut CaseState,
     mapping: MotionMapping,
-) {
+) where Simulation<M>: SetMotion {
     if let Some(angles) = &step.local_wing_angles {
         let angles: Vec<Float> = angles.iter().map(|v| *v as Float).collect();
         simulation.line_force_model.set_local_wing_angles(&angles);
@@ -149,11 +170,11 @@ fn apply_step_inputs(
         MotionMapping::ShipSpeed => None,
     };
 
-    simulation.set_motion(lib_motion::MotionInput {
+    simulation.set_motion_of_step(lib_motion::MotionInput {
         pose,
         body_velocity,
         reference_frame_velocity,
-    }).unwrap();
+    });
 }
 
 /// The angle closest to the reference angle that is equal to the given angle, up to whole turns
@@ -167,7 +188,7 @@ type StepOutputs = [StepOutput; 2];
 /// Converts a result, in the body frame, to the neutral output format, for both output coordinate
 /// systems: `Body` directly, and `Global` from the result converted with `to_world` (step 6 of the
 /// motion rework removed the output coordinate system of the line force model)
-fn record(body_result: &SimulationResult, simulation: &Simulation, state: &CaseState) -> StepOutputs {
+fn record<M: SimulationMode>(body_result: &SimulationResult, simulation: &Simulation<M>, state: &CaseState) -> StepOutputs {
     let world_result = body_result.to_world();
 
     OUTPUT_SYSTEMS.map(|system| {
@@ -184,10 +205,10 @@ fn record(body_result: &SimulationResult, simulation: &Simulation, state: &CaseS
 /// Converts a result in the frame of the output coordinate system to the neutral output format.
 /// `world_result` is the same result in the world frame, for the series that are in world axes in
 /// both outputs.
-fn record_in_frame(
+fn record_in_frame<M: SimulationMode>(
     result: &SimulationResult,
     world_result: &SimulationResult,
-    simulation: &Simulation,
+    simulation: &Simulation<M>,
     state: &CaseState,
 ) -> StepOutput {
     let line_force_model = &simulation.line_force_model;
@@ -271,7 +292,7 @@ fn run_simulation_case(case: &Case) -> Vec<StepOutputs> {
 
     let mut simulation = SimulationBuilder::new_from_string(&setup.to_string())
         .unwrap_or_else(|e| panic!("Could not build the case {}: {:?}", case.name, e))
-        .build()
+        .build::<Dynamic>()
         .unwrap_or_else(|e| panic!("Could not build the case {}: {:?}", case.name, e));
 
     let freestream = case.freestream.as_ref().expect("Simulation cases must have a freestream");
@@ -371,7 +392,7 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
 fn run_complete_sail_model_case_in_mode<M: SimulationMode>(
     case: &Case,
     mut run_step: impl FnMut(&mut CompleteSailModel<M>, &Step, &WindCondition, Float) -> SimulationResult,
-) -> Vec<StepOutputs> {
+) -> Vec<StepOutputs> where Simulation<M>: SetMotion {
     let mut setup = case.setup.clone();
     prepare_line_force_model_setup(&mut setup["lifting_line_simulation"]["line_force_model"], case);
 

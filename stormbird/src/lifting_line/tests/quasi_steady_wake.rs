@@ -7,6 +7,7 @@
 use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation::Simulation;
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
@@ -18,7 +19,7 @@ use stormath::type_aliases::Float;
 
 use super::test_setup::RectangularWing;
 
-fn quasi_steady_simulation(symmetry_condition: SymmetryCondition) -> Simulation {
+fn quasi_steady_simulation(symmetry_condition: SymmetryCondition) -> Simulation<Dynamic> {
     let line_force_model_builder = RectangularWing {
         angle_of_attack: Float::to_radians(5.0),
         nr_strips: 8,
@@ -26,7 +27,6 @@ fn quasi_steady_simulation(symmetry_condition: SymmetryCondition) -> Simulation 
     }.build();
 
     SimulationBuilder {
-        steady_mode: false,
         reference_frame_velocity: Default::default(),
         line_force_model: line_force_model_builder,
         simulation_settings: SimulationSettings::QuasiSteady(QuasiSteadySettings {
@@ -39,7 +39,7 @@ fn quasi_steady_simulation(symmetry_condition: SymmetryCondition) -> Simulation 
     }.build().unwrap()
 }
 
-fn do_step(sim: &mut Simulation) {
+fn do_step(sim: &mut Simulation<Dynamic>) {
     let freestream_velocity = SpatialVector::from([1.2, 0.0, 0.0]);
 
     let nr_points = sim.get_freestream_velocity_points().len();

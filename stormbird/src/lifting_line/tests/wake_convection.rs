@@ -13,6 +13,7 @@ use stormath::type_aliases::Float;
 
 use crate::common_utils::motion::*;
 use crate::lifting_line::simulation::Simulation;
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::simulation_builder::{DynamicSettings, SimulationBuilder, SimulationSettings};
 use crate::lifting_line::wake::WakeData;
 use crate::common_utils::results::simulation::SimulationResult;
@@ -30,13 +31,13 @@ fn wind(point: SpatialVector) -> SpatialVector {
     SpatialVector::new(1.0, 4.0, 0.0) * (height / 10.0).powf(0.11)
 }
 
-fn freestream(simulation: &Simulation) -> Vec<SpatialVector> {
+fn freestream(simulation: &Simulation<Dynamic>) -> Vec<SpatialVector> {
     simulation.get_freestream_velocity_points().iter().map(|point| wind(*point)).collect()
 }
 
 /// A wing that is placed above the water plane, with a dynamic wake that only moves with the
 /// freestream (no induced velocities on the wake, and no damping)
-fn simulation(initial_translation: SpatialVector, initial_rotation: SpatialVector, reference_frame_velocity: SpatialVector) -> Simulation {
+fn simulation(initial_translation: SpatialVector, initial_rotation: SpatialVector, reference_frame_velocity: SpatialVector) -> Simulation<Dynamic> {
     let mut line_force_model = RectangularWing {
         nr_strips: 5,
         ..Default::default()
@@ -62,7 +63,7 @@ fn simulation(initial_translation: SpatialVector, initial_rotation: SpatialVecto
     builder.build().unwrap()
 }
 
-fn dynamic_wake_points(simulation: &Simulation) -> Vec<SpatialVector> {
+fn dynamic_wake_points(simulation: &Simulation<Dynamic>) -> Vec<SpatialVector> {
     match &simulation.wake_data {
         WakeData::Dynamic(wake) => wake.points.clone(),
         WakeData::QuasiSteady(_) => panic!("The wake must be dynamic"),

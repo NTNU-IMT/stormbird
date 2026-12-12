@@ -29,7 +29,6 @@ fn moment_test() {
     let freestream_velocity = SpatialVector::from([1.2, 0.0, 0.0]);
 
     let mut sim = SimulationBuilder {
-        steady_mode: false,
         reference_frame_velocity: Default::default(),
         line_force_model: line_force_model_builder,
         simulation_settings: SimulationSettings::default()

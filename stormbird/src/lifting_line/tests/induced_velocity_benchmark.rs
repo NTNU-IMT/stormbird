@@ -19,6 +19,7 @@ use crate::lifting_line::solvers::{
     iterative::QuasiSteadyIterativeBuilder,
 };
 use crate::lifting_line::simulation::Simulation;
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
@@ -83,7 +84,7 @@ fn min_time_per_call_us<F: FnMut()>(nr_repetitions: usize, nr_calls: usize, mut 
     min_time
 }
 
-fn run_time_steps(sim: &mut Simulation, nr_time_steps: usize, time_step: Float) {
+fn run_time_steps(sim: &mut Simulation<Dynamic>, nr_time_steps: usize, time_step: Float) {
     let freestream_velocity = SpatialVector::from([8.0, 2.0, 0.0]);
 
     let nr_points = sim.get_freestream_velocity_points().len();

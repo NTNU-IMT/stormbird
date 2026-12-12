@@ -67,7 +67,7 @@ use crate::line_force_model::wing_internal_state::WingInternalState;
 /// `CompleteSailModel<Dynamic>`. See the [module documentation](self).
 pub struct CompleteSailModel<M: SimulationMode> {
     /// The lifting line simulation of the sails
-    pub lifting_line_simulation: LiftingLineSimulation,
+    pub lifting_line_simulation: LiftingLineSimulation<M>,
     /// The model of the wind environment
     pub wind_environment: WindEnvironment,
     /// Optional control system for the sails. Without a controller, the sails are operated with the

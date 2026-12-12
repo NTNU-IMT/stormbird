@@ -8,6 +8,7 @@ use stormath::type_aliases::Float;
 
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation::Simulation;
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
@@ -40,7 +41,7 @@ fn line_force_model_builder(dynamic_stall: Option<DynamicStallModelBuilder>) -> 
     builder
 }
 
-fn dynamic_simulation(dynamic_stall: Option<DynamicStallModelBuilder>) -> Simulation {
+fn dynamic_simulation(dynamic_stall: Option<DynamicStallModelBuilder>) -> Simulation<Dynamic> {
     SimulationBuilder::new(
         line_force_model_builder(dynamic_stall),
         SimulationSettings::Dynamic(DynamicSettings::default()),
@@ -49,7 +50,7 @@ fn dynamic_simulation(dynamic_stall: Option<DynamicStallModelBuilder>) -> Simula
 
 /// Runs a simulation where the wing angle is ramped linearly from zero to the max angle, and returns
 /// the integrated force at each time step.
-fn forces_during_ramp(simulation: &mut Simulation, max_angle: Float, nr_time_steps: usize) -> Vec<SpatialVector> {
+fn forces_during_ramp(simulation: &mut Simulation<Dynamic>, max_angle: Float, nr_time_steps: usize) -> Vec<SpatialVector> {
     let freestream_velocity = SpatialVector::from([VELOCITY, 0.0, 0.0]);
 
     let mut forces = Vec::with_capacity(nr_time_steps);
@@ -72,7 +73,7 @@ fn forces_during_ramp(simulation: &mut Simulation, max_angle: Float, nr_time_ste
 }
 
 /// The magnitude of the lift force at each time step, from [`forces_during_ramp`]
-fn lift_during_ramp(simulation: &mut Simulation, max_angle: Float, nr_time_steps: usize) -> Vec<Float> {
+fn lift_during_ramp(simulation: &mut Simulation<Dynamic>, max_angle: Float, nr_time_steps: usize) -> Vec<Float> {
     forces_during_ramp(simulation, max_angle, nr_time_steps).iter()
         .map(|force| force[1].abs())
         .collect()
@@ -86,7 +87,7 @@ fn dynamic_stall_is_not_allowed_in_quasi_steady_simulations() {
     );
 
     assert!(builder.check_settings().is_err());
-    assert!(builder.build().is_err());
+    assert!(builder.build::<Dynamic>().is_err());
 }
 
 #[test]
@@ -100,7 +101,7 @@ fn negative_time_constants_give_an_error() {
     );
 
     assert!(builder.check_settings().is_err());
-    assert!(Simulation::new_from_string(&serde_json::to_string(&builder).unwrap()).is_err());
+    assert!(Simulation::<Dynamic>::new_from_string(&serde_json::to_string(&builder).unwrap()).is_err());
 }
 
 #[test]
@@ -183,7 +184,7 @@ fn dynamic_stall_increases_the_max_lift_during_a_fast_ramp() {
     );
 }
 
-fn rotor_simulation(dynamic_stall: Option<DynamicStallModelBuilder>) -> Simulation {
+fn rotor_simulation(dynamic_stall: Option<DynamicStallModelBuilder>) -> Simulation<Dynamic> {
     let mut builder = LineForceModelBuilder::new(10);
 
     builder.add_wing(WingBuilder {
@@ -208,7 +209,7 @@ fn rotor_simulation(dynamic_stall: Option<DynamicStallModelBuilder>) -> Simulati
 
 /// Runs a rotor simulation where the revolutions per second change in a step after the first time
 /// step, and returns the integrated force at each time step.
-fn rotor_forces_during_step(simulation: &mut Simulation, nr_time_steps: usize) -> Vec<SpatialVector> {
+fn rotor_forces_during_step(simulation: &mut Simulation<Dynamic>, nr_time_steps: usize) -> Vec<SpatialVector> {
     let freestream_velocity = SpatialVector::from([VELOCITY, 0.0, 0.0]);
 
     (0..nr_time_steps).map(|i| {

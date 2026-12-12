@@ -78,7 +78,7 @@ fn test_rigid_body_motion() {
 
     let mut previous_ctrl_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.ctrl_points).to_vec();
 
-    let mut tracker = KinematicsTracker::new(line_force_model.pose, &[], false);
+    let mut tracker = KinematicsTracker::new(line_force_model.pose, &[]);
 
     while time < end_time {
         line_force_model.set_pose(
@@ -357,7 +357,7 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                 // Set the motion at the given time, with the velocity defined as in the case
                 let applied_motion = match velocity_definition {
                     VelocityDefinition::FiniteDifference => {
-                        let tracker = KinematicsTracker::new(pose_at(time - dt), &[], false);
+                        let tracker = KinematicsTracker::new(pose_at(time - dt), &[]);
 
                         let finite_difference = tracker.resolve(
                             Some(&BodyVelocityInput::FiniteDifference),

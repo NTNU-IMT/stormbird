@@ -15,6 +15,7 @@ use crate::common_utils::frames::{Body, Pose, World};
 use crate::common_utils::motion::*;
 use crate::lifting_line::kinematics::KinematicsTracker;
 use crate::lifting_line::simulation::Simulation;
+use crate::common_utils::simulation_mode::{Dynamic, Steady};
 use crate::lifting_line::simulation_builder::{
     DynamicSettings, QuasiSteadySettings, SimulationBuilder, SimulationSettings,
 };
@@ -34,7 +35,7 @@ fn builder() -> SimulationBuilder {
     SimulationBuilder::new(wing, SimulationSettings::QuasiSteady(QuasiSteadySettings::default()))
 }
 
-fn simulation() -> Simulation {
+fn simulation() -> Simulation<Dynamic> {
     builder().build().unwrap()
 }
 
@@ -49,11 +50,11 @@ fn pose_input(translation: [Float; 3], rotation: [Float; 3]) -> PoseInput {
 }
 
 /// The true wind at all the freestream points
-fn freestream(simulation: &Simulation) -> Vec<SpatialVector> {
+fn freestream(simulation: &Simulation<Dynamic>) -> Vec<SpatialVector> {
     vec![SpatialVector::new(8.0, 0.5, 0.0); simulation.get_freestream_velocity_points().len()]
 }
 
-fn step(simulation: &mut Simulation, time: Float, time_step: Float) -> AppliedMotion {
+fn step(simulation: &mut Simulation<Dynamic>, time: Float, time_step: Float) -> AppliedMotion {
     let freestream = freestream(simulation);
 
     simulation.do_step(time, time_step, &freestream).motion
@@ -188,7 +189,7 @@ fn reference_frame_velocity_normal_to_the_symmetry_plane_is_an_error() {
     let mut builder = SimulationBuilder::new(wing, SimulationSettings::Dynamic(settings));
 
     builder.reference_frame_velocity = world(-5.0, 0.0, 0.1);
-    assert!(builder.build().is_err());
+    assert!(builder.build::<Dynamic>().is_err());
 
     builder.reference_frame_velocity = world(-5.0, 1.0, 0.0);
     let mut simulation = builder.build().unwrap();
@@ -284,22 +285,28 @@ fn motion_continues_in_a_new_simulation() {
 }
 
 #[test]
-/// In steady mode, finite difference input behaves as static input, and the wing angle rates are
-/// zero
-fn steady_mode_uses_no_history() {
-    let mut builder = builder();
-    builder.steady_mode = true;
-
-    let mut simulation = builder.build().unwrap();
+/// A steady solve has no time history: after a change of the pose and the wing angles, the body
+/// is at rest relative to the reference frame, with the given reference frame velocity, and the
+/// wing angle rates are zero
+fn steady_solve_uses_no_history() {
+    let mut simulation = builder().build::<Steady>().unwrap();
     let tol = tolerance(1e-12, 1e-5);
 
     simulation.line_force_model.set_local_wing_angles(&[0.3]);
-    simulation.set_motion(MotionInput::finite_difference(pose_input([1.0, 0.0, 0.0], [0.2, 0.0, 0.0]))).unwrap();
+    simulation.set_pose(pose_input([1.0, 0.0, 0.0], [0.2, 0.0, 0.0]));
 
-    let motion = step(&mut simulation, 0.0, 0.1);
+    let freestream = vec![
+        SpatialVector::new(8.0, 0.5, 0.0); simulation.get_freestream_velocity_points().len()
+    ];
 
-    assert_vector_close(motion.linear_velocity_world(), world(0.0, 0.0, 0.0), tol, "linear velocity");
+    let reference_frame_velocity = world(-2.0, 0.0, 0.0);
+
+    let motion = simulation.solve(&freestream, reference_frame_velocity).motion;
+
+    assert_vector_close(motion.linear_velocity_relative_to_reference_frame(), world(0.0, 0.0, 0.0), tol, "linear velocity");
     assert_vector_close(motion.angular_velocity_world(), world(0.0, 0.0, 0.0), tol, "angular velocity");
+    assert_vector_close(motion.reference_frame_velocity, reference_frame_velocity, tol, "reference frame velocity");
+    assert_vector_close(motion.pose.translation(), world(1.0, 0.0, 0.0), tol, "translation");
     assert_eq!(motion.wing_angle_rates, vec![0.0]);
 }
 
@@ -313,7 +320,7 @@ fn residuals(
     steps: &[(Pose, RigidBodyVelocity<Body>, FrameVector<World>)],
     time_step: Float,
 ) -> Vec<MotionConsistencyResidual> {
-    let mut tracker = KinematicsTracker::new(initial_pose, &[], false);
+    let mut tracker = KinematicsTracker::new(initial_pose, &[]);
 
     steps.iter().map(|(pose, velocity, reference_frame_velocity)| {
         let motion = tracker.resolve(

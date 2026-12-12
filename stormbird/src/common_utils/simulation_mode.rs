@@ -32,7 +32,9 @@
 //!   error.
 //! - **State that only exists in the dynamic mode**, e.g., time history, is stored in a field of
 //!   type [`SimulationMode::DynamicOnly<T>`]. This is `T` in the dynamic mode, and the zero-sized
-//!   [`NotUsed`] in the steady mode, so a steady structure has no such state at all.
+//!   [`NotUsed`] in the steady mode, so a steady structure has no such state at all. Generic code
+//!   creates the value with [`SimulationMode::dynamic_only`], which only builds the state in the
+//!   dynamic mode.
 //! - **Structures that contain a part with a mode** take the same mode parameter, and pass it on to
 //!   the part, so that a steady structure can only contain steady parts.
 //!
@@ -59,7 +61,7 @@
 //!
 //! impl<M: SimulationMode> LaggedCoefficient<M> {
 //!     fn new(slope: f64, time_constant: f64) -> Self {
-//!         Self { slope, time_constant, history: Default::default() }
+//!         Self { slope, time_constant, history: M::dynamic_only(LagHistory::default) }
 //!     }
 //!
 //!     fn static_value(&self, input: f64) -> f64 {
@@ -115,9 +117,13 @@ pub trait SimulationMode: private::Sealed + Copy + Clone + Debug + Default + Par
     /// mode, and `T` in the dynamic mode.
     ///
     /// The value is opaque in code that is generic over the mode, and can only be used in code for
-    /// the dynamic mode, where it has the type `T`. It is created with `Default::default()` in
-    /// generic code.
-    type DynamicOnly<T: Clone + Debug + Default>: Clone + Debug + Default;
+    /// the dynamic mode, where it has the type `T`. It is created with
+    /// [`dynamic_only`](SimulationMode::dynamic_only) in generic code.
+    type DynamicOnly<T: Clone + Debug>: Clone + Debug;
+
+    /// Creates a value that only exists in the dynamic mode: `make()` in the dynamic mode, and
+    /// [`NotUsed`] in the steady mode, where `make` is not called.
+    fn dynamic_only<T: Clone + Debug>(make: impl FnOnce() -> T) -> Self::DynamicOnly<T>;
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -140,11 +146,19 @@ impl private::Sealed for Steady {}
 impl private::Sealed for Dynamic {}
 
 impl SimulationMode for Steady {
-    type DynamicOnly<T: Clone + Debug + Default> = NotUsed;
+    type DynamicOnly<T: Clone + Debug> = NotUsed;
+
+    fn dynamic_only<T: Clone + Debug>(_make: impl FnOnce() -> T) -> NotUsed {
+        NotUsed
+    }
 }
 
 impl SimulationMode for Dynamic {
-    type DynamicOnly<T: Clone + Debug + Default> = T;
+    type DynamicOnly<T: Clone + Debug> = T;
+
+    fn dynamic_only<T: Clone + Debug>(make: impl FnOnce() -> T) -> T {
+        make()
+    }
 }
 
 #[cfg(test)]
@@ -167,7 +181,7 @@ mod tests {
 
     impl<M: SimulationMode> WithHistory<M> {
         fn new(parameter: f64) -> Self {
-            Self { parameter, history: Default::default() }
+            Self { parameter, history: M::dynamic_only(History::default) }
         }
     }
 
@@ -221,5 +235,20 @@ mod tests {
 
         assert_eq!(steady.history, NotUsed);
         assert_eq!(dynamic.history, History::default());
+    }
+
+    #[test]
+    /// The state is only made in the dynamic mode, so it does not need a default value
+    fn dynamic_only_is_only_made_in_dynamic_mode() {
+        #[derive(Debug, Clone, PartialEq)]
+        struct NoDefault(f64);
+
+        let mut steady_calls = 0;
+        let steady = Steady::dynamic_only(|| { steady_calls += 1; NoDefault(1.0) });
+
+        assert_eq!(steady, NotUsed);
+        assert_eq!(steady_calls, 0);
+
+        assert_eq!(Dynamic::dynamic_only(|| NoDefault(2.0)), NoDefault(2.0));
     }
 }

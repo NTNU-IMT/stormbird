@@ -101,7 +101,7 @@ impl CompleteSailModelBuilder {
 
     /// Checks that the symmetry plane of the wake, if any, is normal to the up direction of the
     /// wind environment, so that the ship velocity, which is horizontal, is along the plane
-    fn check_symmetry_plane(&self, simulation: &LiftingLineSimulation) -> Result<(), Error> {
+    fn check_symmetry_plane<M: SimulationMode>(&self, simulation: &LiftingLineSimulation<M>) -> Result<(), Error> {
         let normal_index = match simulation.wake_data.symmetry_condition() {
             SymmetryCondition::NoSymmetry => return Ok(()),
             SymmetryCondition::X => 0,

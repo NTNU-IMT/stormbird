@@ -32,11 +32,9 @@ struct FlowHistoryEntry {
 #[derive(Debug, Clone)]
 /// Tracks the time history of a lifting line simulation. See the module documentation.
 ///
-/// In *steady mode*, no history is stored or used: velocities from finite differences, the wing
-/// angle rates and the flow acceleration are always zero, and `FiniteDifference` motion input
-/// behaves as `Static`.
+/// Only used in the dynamic mode: a steady simulation
+/// ([`Simulation<Steady>`](crate::lifting_line::simulation::Simulation)) has no tracker.
 pub struct KinematicsTracker {
-    steady_mode: bool,
     /// The pose at the last completed time step, or the initial pose before the first step
     previous_pose: Pose,
     /// The motion of the last completed time step. `None` before the first step.
@@ -53,9 +51,8 @@ impl KinematicsTracker {
 
     /// Creates a tracker with no history, where the previous pose and wing angles are the initial
     /// ones, i.e., from the builder
-    pub fn new(initial_pose: Pose, initial_wing_angles: &[Float], steady_mode: bool) -> Self {
+    pub fn new(initial_pose: Pose, initial_wing_angles: &[Float]) -> Self {
         Self {
-            steady_mode,
             previous_pose: initial_pose,
             previous_motion: None,
             previous_wing_angles: initial_wing_angles.to_vec(),
@@ -63,15 +60,10 @@ impl KinematicsTracker {
         }
     }
 
-    /// Whether the tracker is in steady mode
-    pub fn steady_mode(&self) -> bool {
-        self.steady_mode
-    }
-
     /// Removes all history. The current pose and wing angles become the previous ones, so that a
     /// following finite difference is taken against them.
     pub fn reset(&mut self, current_pose: Pose, current_wing_angles: &[Float]) {
-        *self = Self::new(current_pose, current_wing_angles, self.steady_mode);
+        *self = Self::new(current_pose, current_wing_angles);
     }
 
     /// Removes the history of the flow velocity, but keeps the motion history
@@ -131,10 +123,6 @@ impl KinematicsTracker {
         match body_velocity {
             None | Some(BodyVelocityInput::Static) => at_rest,
             Some(BodyVelocityInput::FiniteDifference) => {
-                if self.steady_mode {
-                    return at_rest;
-                }
-
                 AppliedMotion {
                     body_velocity: self.finite_difference_velocity(
                         pose, reference_frame_velocity, time_step
@@ -148,9 +136,7 @@ impl KinematicsTracker {
                     ..at_rest
                 };
 
-                if !self.steady_mode {
-                    motion.consistency_residual = self.consistency_residual(&motion, time_step);
-                }
+                motion.consistency_residual = self.consistency_residual(&motion, time_step);
 
                 motion
             },
@@ -160,16 +146,12 @@ impl KinematicsTracker {
     /// The rate of change of the local wing angles, as the finite difference from the wing angles
     /// of the previous time step (or the initial wing angles, before the first step), unwrapped
     /// across ±π. The wing angles may be changed in steps, e.g., by a controller, so the rate is
-    /// the average over the time step. Always zero in steady mode.
+    /// the average over the time step.
     fn wing_angle_rates(&self, wing_angles: &[Float], time_step: Float) -> Vec<Float> {
         assert_eq!(
             wing_angles.len(), self.previous_wing_angles.len(),
             "The number of wing angles must not change"
         );
-
-        if self.steady_mode {
-            return vec![0.0; wing_angles.len()];
-        }
 
         wing_angles.iter()
             .zip(&self.previous_wing_angles)
@@ -233,7 +215,7 @@ impl KinematicsTracker {
     }
 
     /// The acceleration of the flow at the control points, from the history and the current total
-    /// felt velocity. Zero until two previous time steps are stored, and always zero in steady mode.
+    /// felt velocity. Zero until two previous time steps are stored.
     ///
     /// The velocities are in world axes, so that the acceleration is the rate of change of the
     /// felt velocity following each control point, measured in a non-rotating frame (definition A
@@ -244,7 +226,7 @@ impl KinematicsTracker {
         velocity: &[FrameVector<World>],
         time_step: Float
     ) -> Vec<FrameVector<World>> {
-        if self.steady_mode || self.flow_history.len() < Self::FLOW_HISTORY_LENGTH {
+        if self.flow_history.len() < Self::FLOW_HISTORY_LENGTH {
             return vec![FrameVector::zero(); velocity.len()];
         }
 
@@ -265,13 +247,8 @@ impl KinematicsTracker {
         }).collect()
     }
 
-    /// Stores the total felt velocity (world axes) of a completed time step. Does nothing in steady
-    /// mode.
+    /// Stores the total felt velocity (world axes) of a completed time step
     pub fn store_flow_velocity(&mut self, velocity: &[FrameVector<World>], time_step: Float) {
-        if self.steady_mode {
-            return;
-        }
-
         if self.flow_history.len() == Self::FLOW_HISTORY_LENGTH {
             self.flow_history.pop_front();
         }
@@ -317,9 +294,7 @@ mod tests {
     #[test]
     /// A change in wing angle across ±π gives the short way around
     fn wing_angle_rate_across_half_turn() {
-        let mut tracker = KinematicsTracker::new(
-            Pose::identity(), &[Float::to_radians(179.0)], false
-        );
+        let mut tracker = KinematicsTracker::new(Pose::identity(), &[Float::to_radians(179.0)]);
 
         let time_step = 0.5;
 
@@ -345,7 +320,7 @@ mod tests {
     /// against the wing angles of the last committed step after that, also when the body is at
     /// rest, and a preview (resolve without commit) does not change the tracker
     fn wing_angle_rates_from_the_previous_step() {
-        let mut tracker = KinematicsTracker::new(Pose::identity(), &[0.1, -0.2], false);
+        let mut tracker = KinematicsTracker::new(Pose::identity(), &[0.1, -0.2]);
 
         let time_step = 0.25;
 
@@ -382,7 +357,7 @@ mod tests {
     fn finite_difference_angular_velocity(
         previous: Pose, current: Pose, time_step: Float
     ) -> SpatialVector {
-        let tracker = KinematicsTracker::new(previous, &[], false);
+        let tracker = KinematicsTracker::new(previous, &[]);
 
         tracker.resolve(
             Some(&BodyVelocityInput::FiniteDifference),
@@ -479,7 +454,7 @@ mod tests {
         let velocity = |t: Float| a + b * t + c * (t * t);
         let acceleration = |t: Float| b + c * (2.0 * t);
 
-        let mut tracker = KinematicsTracker::new(Pose::identity(), &[], false);
+        let mut tracker = KinematicsTracker::new(Pose::identity(), &[]);
 
         let time_steps = [0.1, 0.4, 0.05, 0.3, 0.3, 0.02];
         let mut time = 1.0;
@@ -508,13 +483,5 @@ mod tests {
 
             tracker.store_flow_velocity(&current, *time_step);
         }
-    }
-
-    #[test]
-    /// The wing angle rates are always zero in steady mode
-    fn wing_angle_rate_in_steady_mode() {
-        let mut tracker = KinematicsTracker::new(Pose::identity(), &[0.0], true);
-
-        assert_eq!(step_with_wing_angles(&mut tracker, &[0.3], 0.1), vec![0.0]);
     }
 }

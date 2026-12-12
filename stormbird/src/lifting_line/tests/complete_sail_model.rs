@@ -500,8 +500,9 @@ fn model_with_added_mass<M: SimulationMode>() -> CompleteSailModel<M> {
 /// Bug 9: steady-state calls neither use nor change the time history of the simulation. Repeated
 /// steady-state calls with added mass, where the pose of the ship changes between the calls, give
 /// the same results as a fresh model at the same pose (no added mass forces, as there is no
-/// acceleration), and the kinematics tracker is unchanged. Before, the steady-state iterations were
-/// normal time steps, which used and changed the history.
+/// acceleration). A steady model has no kinematics tracker, so the history can not be used or
+/// changed. Before, the steady-state iterations were normal time steps, which used and changed the
+/// history.
 ///
 /// A steady model has no time steps and no motion input, so a time step or a finite-difference
 /// motion around the steady-state calls is not possible (it is a compile error). The reference
@@ -527,14 +528,10 @@ fn steady_state_calls_do_not_use_or_change_the_time_history() {
         )
     };
 
-    let tracker_before = format!("{:?}", model.lifting_line_simulation.kinematics);
-
     for (step, velocity) in wind_velocities.iter().enumerate() {
         model.set_pose(pose(step + 1));
 
         let result = model.simulate(&wind(*velocity), SHIP_VELOCITY, 1.0);
-
-        assert_eq!(format!("{:?}", model.lifting_line_simulation.kinematics), tracker_before);
 
         // A fresh model at the same pose, without any history
         let mut fresh_model = model_with_added_mass::<Steady>();
