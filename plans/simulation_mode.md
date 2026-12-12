@@ -2,34 +2,54 @@
 
 Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 
-**Current state:** plan written with the user (2026-12-08 and 2026-12-09): the typestate pattern,
-the scope, the builders with mode-dependent defaults, the interfaces (including the split into two
-FMUs) and the steps, reviewed for inconsistencies (2026-12-09). Step 0 is done in the core
-stormbird crate (2026-12-09). Step 1 is in progress: 1a (2026-12-09) gives the
-`CompleteSailModel` its mode in the core crate, with the methods split by mode, the steady
-methods renamed (`simulate`, `simulate_optimal`, ...) and `set_pose` / `set_motion` per mode, and
-1b and 1c (2026-12-09) give pystormbird and cstormbird one type per mode
-(`CompleteSailModelSteady` / `CompleteSailModelDynamic`). **The lifting line FMU does not compile
-until it is split into the two FMUs**, which the user does as a dedicated step when everything
-else is ready (see [Step 1 decisions](#step-1-decisions) and [Step 1 progress](#step-1-progress)).
-Commits so far: `23c64a1` (step 0), `2901732` (1a part 1), `aea0164` (1a part 2, renames and
-`set_pose` / `set_motion`), `18905e5` (1b and 1c).
-Step 2 was started before step 1 is complete (decided by the user, 2026-12-12): 2a (2026-12-12)
-gives the lifting line `Simulation` its mode in the core crate, with the methods split by mode and
-`do_steady_state_step` replaced by a steady `solve`, without changes to the state, the builders and
-the wakes, and 2b (2026-12-12) makes the time history (`kinematics`, the pending motion and the
-reference frame velocity) dynamic-only and removes `steady_mode`. **pystormbird and cstormbird do
-not compile** until their `Simulation` is updated (see [Step 2 decisions](#step-2-decisions)).
-**Next:** decided by the user; open are the interfaces of 2a and 2b, the steady-state update of the
-wake (with `previous_circulation_strength` and `first_time_step_completed`), the builders with
-mode-dependent defaults, and in step 1 any other signature changes and the FMU split (1e and 1f). The builders stay mode-independent, and **no setting is rejected by the mode**
-(revised with the user 2026-12-10, see [Settings and the mode](#settings-and-the-mode)); the
-mode-dependent defaults are planned in more detail later. The work is done collaboratively with the user, one small step (or
-commit) at a time: settle the open points of a step with the user before it is implemented, and
-update this plan as the work goes. For each step, add a short `### Step N decisions` section (what
-was settled with the user, and why) and a `### Step N progress` section (what was done, which
-tests were run, which reference cases changed and why), under [Steps](#steps), and update this
-line and the checkboxes.
+**Current state** (updated 2026-12-12, at the end of a session):
+
+- **Plan:** written with the user (2026-12-08 and 2026-12-09): the typestate pattern, the scope,
+  the builders with mode-dependent defaults, the interfaces (including the split into two FMUs)
+  and the steps. Revised 2026-12-10: the builders stay mode-independent, and **no setting is
+  rejected by the mode** (see [Settings and the mode](#settings-and-the-mode)); the mode-dependent
+  defaults are planned in more detail later.
+- **Step 0** is done (mode types in the core crate).
+- **Step 1** is in progress: the `CompleteSailModel<M>` is done in the core crate (1a), with the
+  steady methods renamed (`simulate`, `simulate_optimal`, ...) and `set_pose` / `set_motion` per
+  mode, and in pystormbird and cstormbird (1b, 1c: `CompleteSailModelSteady` /
+  `CompleteSailModelDynamic`). Open: any other signature changes from the user's review (1a part
+  2), and the FMU split (1e, 1f), which the user does as a dedicated step when everything else is
+  ready.
+- **Step 2** was started before step 1 is complete (decided by the user, 2026-12-12), and is in
+  progress: the lifting line `Simulation<M>` is done in the core crate (2a: methods split by mode,
+  `do_steady_state_step` replaced by a steady `solve`; 2b: the time history only in the dynamic
+  mode, `steady_mode` removed). See [Step 2 decisions](#step-2-decisions) and
+  [Step 2 progress](#step-2-progress).
+- Commits so far: `23c64a1` (step 0), `2901732` (1a part 1), `aea0164` (1a part 2, renames and
+  `set_pose` / `set_motion`), `18905e5` (1b and 1c), `f3961e0` (2a and 2b).
+
+**What does not compile at the moment** (the core crate compiles, and all its tests pass):
+
+- the lifting line FMU, until the FMU split (1e and 1f);
+- pystormbird and cstormbird, until their `Simulation` is updated to `Simulation<M>` (only the
+  `Simulation` wrappers fail: `interfaces/cstormbird/src/lifting_line/simulation.rs` and
+  `interfaces/pystormbird/src/lifting_line/simulation.rs`; the complete sail model wrappers
+  compile).
+
+**Next:** chosen by the user at the start of the next session. The candidates (see the open
+sub-steps of [step 2](#steps)):
+
+- the interfaces of 2a and 2b (Python and C `Simulation` per mode), which makes pystormbird and
+  cstormbird compile again;
+- the steady-state update of the wake, with `previous_circulation_strength`,
+  `first_time_step_completed` and the temporary items of 2a (`STEADY_STATE_TIME_STEP`, the
+  iteration number as the time of a steady result);
+- the builders with mode-dependent defaults;
+- in step 1: other signature changes, and the FMU split.
+
+**How the work is done:** collaboratively with the user, one small step (or commit) at a time:
+settle the open points of a step with the user before it is implemented, and update this plan as
+the work goes. For each step, add a short `### Step N decisions` section (what was settled with
+the user, and why) and a `### Step N progress` section (what was done, which tests were run, which
+reference cases changed and why), under [Steps](#steps), and update this status and the
+checkboxes. Decisions that were made during the implementation, and not by the user, are marked
+"to be reviewed by the user". The user commits; commit only when asked.
 
 ## Before starting a step
 
@@ -80,7 +100,11 @@ Anyone (person or agent) who starts on a step reads, in this order:
   1 and no output).
 - The lifting line FMU does not compile until the FMU split (1e and 1f), so it is not built or
   tested until then. pystormbird and cstormbird do not compile from 2a until their `Simulation` is
-  updated.
+  updated (check with `cargo check --tests` in each crate).
+- The motion rework reference harness (`motion_rework_reference_matches` in the core crate) checks
+  that the results do not change. The steady complete sail model cases store the controller
+  iteration number as the time of each result, which is why that number is kept as the time of a
+  steady result for now (see [Step 2 decisions](#step-2-decisions), item 5).
 - When editing files with Python on Windows, use `encoding='utf-8'` and `newline=''`.
 - Tests: `cargo test --release` in stormbird (also with `--features parallel`,
   `--features single_precision` and `--features padded_spatial_vectors`), the FMU (both FMUs and
@@ -157,6 +181,10 @@ impl SimulationMode for Steady  { type DynamicOnly<T: Clone + Debug + Default> =
 impl SimulationMode for Dynamic { type DynamicOnly<T: Clone + Debug + Default> = T; }
 ```
 
+- **Changed in step 2b** (see [Step 2 decisions](#step-2-decisions), item 15): the `Default`
+  bound on `DynamicOnly<T>` is removed, and the value is created with
+  `M::dynamic_only(make)` instead of `Default::default()`, as some dynamic state has no meaningful
+  default. The code in `common_utils::simulation_mode` is the current version.
 - The markers are empty (zero-sized), so they cost nothing at runtime. The mode is known at
   compile time, and all code is monomorphized per mode.
 - The trait is **sealed** (the standard Rust way to stop other crates from implementing a trait),
@@ -395,7 +423,9 @@ This follows the "one owner of time history" principle of the motion rework.
   - A steady model still needs a pose (heading, heel), but no motion: `set_pose(pose)` in the
     steady mode, `set_motion` only in the dynamic mode.
   - `STEADY_STATE_TIME_STEP` and the iteration counter used as "time" go away when the simulation
-    has a real steady solve.
+    has a real steady solve. (The steady `solve` exists since 2a, but the constant moved to
+    `Simulation<Steady>` and the iteration counter is kept as the time of the result until the
+    steady-state update of the wake, see [Step 2 decisions](#step-2-decisions), items 5 and 9.)
   - The caveat on the steady `simulate*` methods (formerly `simulate_steady_state_condition*`;
     the wake, the dynamic stall models and the
     controller state are not restored; still true until steps 2–4, as the steady model
@@ -403,19 +433,23 @@ This follows the "one owner of time history" principle of the motion rework.
     step 8 decision 5 of the motion rework, and the item "No explicit separation between steady and
     dynamic simulations" in `known_missing_features_and_minor_bugs.md`.
 - **`Simulation<M>`** (lifting line):
-  - API: `do_step(time, time_step, freestream_velocity)` in the dynamic mode, a steady solve
-    without time and time step (e.g., `solve(freestream_velocity)`) in the steady mode.
-  - State: the pending motion and the `KinematicsTracker` (`M::DynamicOnly<KinematicsTracker>`)
-    only exist in the dynamic mode. **Both wake types are used in both modes** (revised with the
+  - API: `do_step(time, time_step, freestream_velocity)` in the dynamic mode, and
+    `solve(freestream_velocity, reference_frame_velocity)`, without time and time step, in the
+    steady mode (done in 2a, see [Step 2 decisions](#step-2-decisions)).
+  - State: the pending motion, the reference frame velocity and the `KinematicsTracker`
+    (`M::DynamicOnly<KinematicsTracker>`) only exist in the dynamic mode (done in 2b). **Both wake types are used in both modes** (revised with the
     user 2026-12-10, see [Settings and the mode](#settings-and-the-mode)), so the wake stays the
     current `WakeData` enum, with no per-mode type. What differs is how the wake is *updated*:
     time stepping in the dynamic mode, and a steady-state update in the steady mode. For the
     dynamic wake, the steady-state update is a rewrite of today's `steady_state_strength_update`
     (see below), which finds the shape of the wake in a truly steady case.
   - Replaces `SimulationBuilder::steady_mode`, `Simulation::do_steady_state_step`, the
-    `use_history` flag in `solve_time_step`, and the steady-mode branches in the tracker.
+    `use_history` flag in `solve_time_step`, and the steady-mode branches in the tracker (all
+    removed in 2a and 2b).
   - `first_time_step_completed` (and its direct use in `do_multiple_steps`) only exists in the
-    dynamic mode, or is replaced by an explicit restart method.
+    dynamic mode, or is replaced by an explicit restart method. Decided with the steady-state
+    update of the wake, together with `previous_circulation_strength` (see
+    [Step 2 decisions](#step-2-decisions), item 13).
 - **`Controller<M>`**: `steady_state_output(&self)` in the steady mode, `update(&mut self, ..)` in
   the dynamic mode. `time_step_index`, `last_update_time`, `input_filters`, `start_time` and
   `time_steps_between_updates` are time-domain state or settings, and only exist (or are only used)
@@ -756,10 +790,28 @@ regression, unless it is explained and added to this plan before it is accepted.
      `reference_frame_velocity` are `M::DynamicOnly<T>`, with the new
      `SimulationMode::dynamic_only` constructor, and `steady_mode` is removed from the builder and
      the tracker. No change in results.
-   - [ ] 2c onwards: the steady-state update of the wake (together with
-     `previous_circulation_strength` and `first_time_step_completed`, see
-     [Step 2 decisions](#step-2-decisions), item 13), the builders with mode-dependent defaults,
-     and the interfaces (Python, C). The order is decided by the user.
+   - [ ] Interfaces of 2a and 2b, as in 1b and 1c: two Python classes and two C opaque types for
+     the `Simulation` (names to be settled with the user, e.g., `SimulationSteady` /
+     `SimulationDynamic` to match decision 12 of step 1), the `.pyi` stubs, the Python reference
+     adapter (`interfaces/pystormbird/reference_data/motion_rework/run_reference.py`), the
+     pystormbird examples that use `Simulation` (about ten, under
+     `interfaces/pystormbird/examples/`; whether each is steady or dynamic is to be checked, as in
+     decision 15 of step 1), the C tests and the README files. Today, the Python and C
+     `Simulation` only expose the dynamic API (`set_motion`, `do_step`,
+     `reference_frame_velocity`), plus shared functions (wing angles, internal states, freestream
+     points, induced velocities, wake output, `reset_previous_circulation_strength`); the steady
+     types get `set_pose` and `solve`. `reset_previous_circulation_strength` follows the decision
+     on `previous_circulation_strength` (item 13).
+   - [ ] Steady-state update of the wake: the rewrite of `steady_state_strength_update`, and with
+     it `previous_circulation_strength` and `first_time_step_completed` (item 13), and the removal
+     of the temporary `STEADY_STATE_TIME_STEP` and the iteration number as the time of a steady
+     result (items 5 and 9), with the reference cases that change. Details settled with the user
+     first (see [Open decisions](#open-decisions)).
+   - [ ] Solver builders with mode-dependent defaults (see
+     [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults), to be planned
+     again first), with the change in results in its own commit.
+
+   The order of the open sub-steps is decided by the user.
 3. [ ] **`Controller<M>`.** Time-domain state and settings only in the dynamic mode.
    `CompleteSailModel<M>` holds a `Controller<M>`; the actuator line uses `Controller<Dynamic>`.
 4. [ ] **Dynamic state out of the line force model.** Split the dynamic stall model into
@@ -1011,10 +1063,10 @@ Decided during 2a (to be reviewed by the user):
    (1.0) moved from the steady complete sail model to `Simulation<Steady>`, where it is the time
    step that `solve` gives to the wake update and the dynamic stall models. **Temporary**, until
    the steady-state update of the wake.
-10. **The state is unchanged**: the kinematics tracker, the pending motion, the reference frame
-    velocity and `first_time_step_completed` stay in both modes (documented as only used in the
-    dynamic mode), and `_mode: PhantomData<M>` is a private field. `steady_mode` in the builder and
-    the tracker is unchanged.
+10. **The state is unchanged** (superseded in 2b, see item 12): the kinematics tracker, the pending
+    motion, the reference frame velocity and `first_time_step_completed` stay in both modes
+    (documented as only used in the dynamic mode), and `_mode: PhantomData<M>` is a private field.
+    `steady_mode` in the builder and the tracker is unchanged.
 11. **Tests and the reference adapter.** Tests that name the type use `Simulation<Dynamic>`, and
     `build::<Dynamic>()` where the mode is not inferred. The reference adapter builds the
     `Simulation` cases in the dynamic mode; for the steady complete sail model cases, the motion
@@ -1061,7 +1113,9 @@ Decided during 2b (to be reviewed by the user):
     no meaningful default (it needs the initial pose and wing angles), so generic code creates the
     value with `dynamic_only` instead of `Default::default()` (a small change of step 0; the
     module documentation, the doc test and the unit tests are updated, with a new test that the
-    value is only made in the dynamic mode). The sketch above still shows the original bound.
+    value is only made in the dynamic mode). The sketch in
+    [Building block 1](#building-block-1-a-sealed-mode-trait-with-empty-marker-types) still shows
+    the original bound, and has a note about it.
 16. **`from_parts` creates the dynamic state**: the tracker starts at the pose and the wing angles
     of the line force model, and the reference frame velocity is the value from the builder. The
     builder no longer creates the tracker. The `_mode: PhantomData<M>` field is removed, as the
@@ -1069,11 +1123,11 @@ Decided during 2b (to be reviewed by the user):
 
 ### Step 2 progress
 
-- [x] 2026-12-12, 2a: `Simulation<M: SimulationMode>` in `lifting_line/simulation/`
-  (`mod.rs`, `steady.rs`, `dynamic.rs`), `SimulationBuilder::build::<M>()`,
-  `CompleteSailModel<M>` holds a `Simulation<M>` and its steady `simulate*` call `solve`
-  (decisions 4–11). Change log: a new breaking-change entry, and the earlier 0.15.0 entries that
-  named `do_steady_state_step`.
+- [x] 2026-12-12, 2a (commit `f3961e0`, together with 2b): `Simulation<M: SimulationMode>` in
+  `lifting_line/simulation/` (`mod.rs`, `steady.rs`, `dynamic.rs`),
+  `SimulationBuilder::build::<M>()`, `CompleteSailModel<M>` holds a `Simulation<M>` and its steady
+  `simulate*` call `solve` (decisions 4–11). Change log: a new breaking-change entry, and the
+  earlier 0.15.0 entries that named `do_steady_state_step`.
   - Tests: `cargo test --release` in stormbird, also with `--features parallel`,
     `--features single_precision` and `--features padded_spatial_vectors`: all pass (295 tests,
     293 with single precision, and the doc test), including `motion_rework_reference_matches`, so
@@ -1081,11 +1135,11 @@ Decided during 2b (to be reviewed by the user):
     changed.
   - Not built: pystormbird and cstormbird (their `Simulation` is updated later), and the lifting
     line FMU (see 1d).
-- [x] 2026-12-12, 2b: the time history only in the dynamic mode (decisions 12–16):
-  `M::DynamicOnly<T>` fields in `Simulation<M>`, `SimulationMode::dynamic_only`, and
-  `steady_mode` removed from the `SimulationBuilder` and the `KinematicsTracker`. Change log: the
-  `Simulation<M>` entry, the `simulation_mode` entry and the wing angle rate entry updated, and the
-  `steady_mode` entry removed.
+- [x] 2026-12-12, 2b (commit `f3961e0`, together with 2a): the time history only in the dynamic
+  mode (decisions 12–16): `M::DynamicOnly<T>` fields in `Simulation<M>`,
+  `SimulationMode::dynamic_only`, and `steady_mode` removed from the `SimulationBuilder` and the
+  `KinematicsTracker`. Change log: the `Simulation<M>` entry, the `simulation_mode` entry and the
+  wing angle rate entry updated, and the `steady_mode` entry removed.
   - Tests: `cargo test --release` in stormbird, also with `--features parallel`,
     `--features single_precision` and `--features padded_spatial_vectors`: all pass (295 tests,
     293 with single precision, and the doc test), including `motion_rework_reference_matches`, so
