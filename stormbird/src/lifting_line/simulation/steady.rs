@@ -5,8 +5,7 @@
 //! The methods of the lifting line simulation in the steady mode, i.e., for
 //! `Simulation<Steady>`: solutions of steady-state conditions, without time and time history.
 
-use stormath::frame::FrameVector;
-use stormath::type_aliases::Float;
+use stormath::frame::{FramePoint, FrameVector};
 
 use crate::lifting_line::prelude::*;
 use crate::common_utils::frames::World;
@@ -15,12 +14,6 @@ use crate::common_utils::simulation_mode::Steady;
 use super::Simulation;
 
 impl Simulation<Steady> {
-    /// The time step used to move a dynamic wake in a steady solve.
-    ///
-    /// **Temporary**: a steady solve does not have a time step, but the update of the dynamic
-    /// wake still uses one, until the steady-state update of the dynamic wake is in place.
-    const STEADY_STATE_TIME_STEP: Float = 1.0;
-
     /// Sets the pose of the body, which is used by the following solutions. The pose is applied
     /// at once, so the freestream velocity points follow it.
     pub fn set_pose(&mut self, pose: PoseInput) {
@@ -31,13 +24,15 @@ impl Simulation<Steady> {
     /// at the current pose (see [`set_pose`](Simulation::set_pose)), and moves with the given
     /// reference frame velocity, and the flow acceleration is zero.
     ///
-    /// A steady simulation has no time history. The rest of the state is updated as in a time
-    /// step, e.g., the wake and the dynamic stall models, if any. The time of the result is zero.
+    /// A steady simulation has no time history: the quasi-steady wake is rebuilt for the current
+    /// state, the solver starts without the solution of an earlier call, and dynamic stall is not
+    /// used. The same input therefore gives the same result. The time of the result is zero.
     ///
     /// # Arguments
     /// - `freestream_velocity`: the air velocity relative to the ground (the true wind), in world
     ///   axes, at the points returned by
-    ///   [`get_freestream_velocity_points`](Simulation::get_freestream_velocity_points)
+    ///   [`get_freestream_velocity_points`](Simulation::get_freestream_velocity_points), i.e., the
+    ///   control points
     /// - `reference_frame_velocity`: the velocity of the reference frame, i.e., of the body,
     ///   relative to the ground, in world axes
     pub fn solve(
@@ -52,14 +47,35 @@ impl Simulation<Steady> {
             self.line_force_model.nr_wings(),
         );
 
-        let solver_result = self.solve_circulation(
-            Self::STEADY_STATE_TIME_STEP,
-            freestream_velocity,
+        let felt_ctrl_points_freestream = self.line_force_model.felt_ctrl_points_freestream_velocity(
+            self.ctrl_points_air_velocity(freestream_velocity),
             &motion,
         );
 
+        // The wakes are in the world frame
+        let felt_ctrl_points_freestream_world = self.line_force_model.pose
+            .apply_vectors(&felt_ctrl_points_freestream);
+
+        self.wake_data.update_geometry(&self.line_force_model, &felt_ctrl_points_freestream_world);
+
+        self.frozen_wake.update_from_quasi_steady_wake(
+            FramePoint::slice_as_raw(&self.line_force_model.world_geometry.ctrl_points),
+            &self.wake_data,
+        );
+
+        let initial_solution = vec![0.0; self.line_force_model.nr_span_lines()];
+
+        let solver_result = self.solve_with_frozen_wake(&felt_ctrl_points_freestream, &initial_solution);
+
+        self.wake_data.update_strengths(&solver_result.circulation_strength);
+
         let ctrl_point_acceleration = vec![FrameVector::zero(); self.line_force_model.nr_span_lines()];
 
-        self.result_from_solution(&solver_result, &ctrl_point_acceleration, 0.0, &motion)
+        self.line_force_model.calculate_simulation_result(
+            &solver_result,
+            &ctrl_point_acceleration,
+            0.0,
+            &motion,
+        )
     }
 }

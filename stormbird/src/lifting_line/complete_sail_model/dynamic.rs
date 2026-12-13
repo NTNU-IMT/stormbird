@@ -54,7 +54,7 @@ impl CompleteSailModel<Dynamic> {
     ) -> Vec<SimulationResult> {
         let mut results = Vec::new();
 
-        self.lifting_line_simulation.first_time_step_completed = false; // Make sure the wake is re-initialized
+        self.lifting_line_simulation.restart(); // Make sure the wake is re-initialized
 
         let mut current_time = 0.0;
 

@@ -21,6 +21,11 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
   `do_steady_state_step` replaced by a steady `solve`; 2b: the time history only in the dynamic
   mode, `steady_mode` removed). See [Step 2 decisions](#step-2-decisions) and
   [Step 2 progress](#step-2-progress).
+- **Revised with the user (2026-12-13): no steady mode for the dynamic wake.** The steady mode
+  only uses the quasi-steady wake, `build::<Steady>()` with a dynamic wake is an error, and the
+  wake type is an associated type of `SimulationMode`. The planned steady-state update of the
+  dynamic wake is dropped, and `steady_state_strength_update` stays a setting of the dynamic wake
+  (time-domain only). See [Step 2 decisions](#step-2-decisions), items 17–23.
 - Commits so far: `23c64a1` (step 0), `2901732` (1a part 1), `aea0164` (1a part 2, renames and
   `set_pose` / `set_motion`), `18905e5` (1b and 1c), `f3961e0` (2a and 2b).
 
@@ -32,16 +37,16 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
   `interfaces/pystormbird/src/lifting_line/simulation.rs`; the complete sail model wrappers
   compile).
 
-**Next:** chosen by the user at the start of the next session. The candidates (see the open
-sub-steps of [step 2](#steps)):
+**Next:** 2c (the wake per mode and the dynamic state, items 17–28) is implemented, not committed
+yet (2026-12-13). The Rust side is finished before the interfaces (decided with the user,
+2026-12-13, as the API still changes while the work goes on), so the remaining candidates are, in
+an order chosen by the user:
 
-- the interfaces of 2a and 2b (Python and C `Simulation` per mode), which makes pystormbird and
-  cstormbird compile again;
-- the steady-state update of the wake, with `previous_circulation_strength`,
-  `first_time_step_completed` and the temporary items of 2a (`STEADY_STATE_TIME_STEP`, the
+- the clean-up of the remaining temporary items of 2a (`first_time_step_completed` and the
   iteration number as the time of a steady result);
 - the builders with mode-dependent defaults;
-- in step 1: other signature changes, and the FMU split.
+- in step 1: other signature changes;
+- then the interfaces: the Python and C `Simulation` per mode, and the FMU split (1e, 1f).
 
 **How the work is done:** collaboratively with the user, one small step (or commit) at a time:
 settle the open points of a step with the user before it is implemented, and update this plan as
@@ -424,8 +429,9 @@ This follows the "one owner of time history" principle of the motion rework.
     steady mode, `set_motion` only in the dynamic mode.
   - `STEADY_STATE_TIME_STEP` and the iteration counter used as "time" go away when the simulation
     has a real steady solve. (The steady `solve` exists since 2a, but the constant moved to
-    `Simulation<Steady>` and the iteration counter is kept as the time of the result until the
-    steady-state update of the wake, see [Step 2 decisions](#step-2-decisions), items 5 and 9.)
+    `Simulation<Steady>` and the iteration counter is kept as the time of the result for now, see
+    [Step 2 decisions](#step-2-decisions), items 5 and 9. The constant is removed in 2c, item 23,
+    and the iteration counter in the clean-up after it.)
   - The caveat on the steady `simulate*` methods (formerly `simulate_steady_state_condition*`;
     the wake, the dynamic stall models and the
     controller state are not restored; still true until steps 2–4, as the steady model
@@ -437,19 +443,22 @@ This follows the "one owner of time history" principle of the motion rework.
     `solve(freestream_velocity, reference_frame_velocity)`, without time and time step, in the
     steady mode (done in 2a, see [Step 2 decisions](#step-2-decisions)).
   - State: the pending motion, the reference frame velocity and the `KinematicsTracker`
-    (`M::DynamicOnly<KinematicsTracker>`) only exist in the dynamic mode (done in 2b). **Both wake types are used in both modes** (revised with the
-    user 2026-12-10, see [Settings and the mode](#settings-and-the-mode)), so the wake stays the
-    current `WakeData` enum, with no per-mode type. What differs is how the wake is *updated*:
-    time stepping in the dynamic mode, and a steady-state update in the steady mode. For the
-    dynamic wake, the steady-state update is a rewrite of today's `steady_state_strength_update`
-    (see below), which finds the shape of the wake in a truly steady case.
+    (`M::DynamicOnly<KinematicsTracker>`) only exist in the dynamic mode (done in 2b).
+  - **The wake depends on the mode** (revised with the user 2026-12-13, replacing "both wake types
+    in both modes" from 2026-12-10): the steady mode only has the quasi-steady wake, and the
+    dynamic mode has the current `WakeData` enum (quasi-steady or dynamic). The wake type is the
+    associated type `SimulationMode::LiftingLineWake` (`QuasiSteadyWake` for `Steady`, `WakeData`
+    for `Dynamic`). The dynamic wake is time-stepped in all its parts (the streaming of the wake
+    points, the use of the induced velocities after a number of time steps, the shape damping,
+    the initialization), also with `steady_state_strength_update`, so a true steady-state version
+    would be a large new feature. A converged dynamic wake is found with a `Simulation<Dynamic>`
+    at constant input instead. See [Step 2 decisions](#step-2-decisions), items 17–23.
   - Replaces `SimulationBuilder::steady_mode`, `Simulation::do_steady_state_step`, the
     `use_history` flag in `solve_time_step`, and the steady-mode branches in the tracker (all
     removed in 2a and 2b).
   - `first_time_step_completed` (and its direct use in `do_multiple_steps`) only exists in the
-    dynamic mode, or is replaced by an explicit restart method. Decided with the steady-state
-    update of the wake, together with `previous_circulation_strength` (see
-    [Step 2 decisions](#step-2-decisions), item 13).
+    dynamic mode, or is replaced by an explicit restart method (see
+    [Step 2 decisions](#step-2-decisions), items 13 and 21).
 - **`Controller<M>`**: `steady_state_output(&self)` in the steady mode, `update(&mut self, ..)` in
   the dynamic mode. `time_step_index`, `last_update_time`, `input_filters`, `start_time` and
   `time_steps_between_updates` are time-domain state or settings, and only exist (or are only used)
@@ -485,7 +494,15 @@ This follows the "one owner of time history" principle of the motion rework.
 Revised with the user (2026-12-10). It replaces the earlier plan, where `build::<Steady>()`
 rejected the settings that need time history (a dynamic wake and dynamic stall models).
 
-**Every setting can be built in both modes, and no setting is rejected by the mode.** The builders
+**Revised again with the user (2026-12-13): one exception, the dynamic wake.** A steady
+simulation can only use the quasi-steady wake, and `build::<Steady>()` with
+`SimulationSettings::Dynamic` returns an error (see [Step 2 decisions](#step-2-decisions), items
+17–19). The second bullet below ("Both wake types are relevant in a steady case") is superseded:
+the dynamic wake is time-stepped in all its parts, and a steady-state version of it is not
+planned. Apart from the wake, the principle below is unchanged.
+
+**Every setting can be built in both modes, and no setting is rejected by the mode** (except the
+dynamic wake, see above). The builders
 of the simulation models (`SimulationBuilder`, `CompleteSailModelBuilder`, and the builders they
 contain) are mode-independent, and `build::<M>()` accepts the same JSON in both modes. Reasons:
 
@@ -503,8 +520,12 @@ contain) are mode-independent, and `build::<M>()` accepts the same JSON in both 
   into a steady-state update of the dynamic wake, used by the steady mode of `Simulation<M>` (step
   2). The details are settled with the user at the start of that step (see
   [Open decisions](#open-decisions)).
-- With this, the main difference between the modes is in the lifting line simulation (how the
-  wake is updated, and whether there is time and history), not in which settings are valid.
+  (Superseded 2026-12-13: not rewritten. `steady_state_strength_update` stays a setting of the
+  dynamic wake, used in time-domain simulations, e.g., by the actuator line lifting line
+  correction.)
+- With this, the main difference between the modes is in the lifting line simulation (which wake
+  is used, and whether there is time and history), and the only setting that is not valid in one
+  mode is the dynamic wake in the steady mode.
 
 Settings that are not relevant in a mode (e.g., added mass and dynamic stall in the steady mode,
 or the time-domain settings of the controller, such as rate limits and input filters) are
@@ -590,10 +611,14 @@ impl IterativeBuilder {
 - One builder per building block: `QuasiSteadyIterativeBuilder` and the serialized `Iterative`
   are merged into one `IterativeBuilder`. The built `Iterative` has plain values (no `Option`),
   and is runtime state, not input.
-- The defaults are given by a **local trait per building block** (e.g., `IterativeDefaults`),
-  implemented for `Steady` and `Dynamic` in the module of the building block. The central
-  `SimulationMode` trait stays small, and this works with the sealed trait, as the impls are in the
-  same crate.
+- ~~The defaults are given by a **local trait per building block** (e.g., `IterativeDefaults`),
+  implemented for `Steady` and `Dynamic` in the module of the building block.~~ **Revised with
+  the user (2026-12-13):** the defaults go directly on `SimulationMode` (e.g., associated
+  constants or a small associated type for the solver defaults), as the wake type does (see
+  [Step 2 decisions](#step-2-decisions), item 18). The central trait stays small, but may hold
+  small mode-dependent items like these; a local trait would add a new bound to every generic
+  type and function above the building block. The `IterativeDefaults` sketch above is to be read
+  in this light, and is planned again with the defaults.
 - The same mechanism is used for the choice of variant, e.g., `solver: Option<SolverBuilder>`,
   where `None` gives `M::default_solver()`.
 - The doc comment of each `Option` field states the default of both modes. A
@@ -671,8 +696,9 @@ is split into a steady FMU and a dynamic FMU, with the shared code in a library 
   `input_moving_average_window_size` and `number_of_iterations_before_building_model` are only
   used in the time domain, and are not part of the steady FMU. `steady_state` is removed, and
   `steady_state_optimize_loading` becomes a steady-only parameter (e.g., `optimize_loading`). The
-  check that the steady mode uses quasi-steady settings (error code 3 today) is removed, as both
-  wake types can be used in the steady mode (see [Settings and the mode](#settings-and-the-mode)).
+  FMU's own check that the steady mode uses quasi-steady settings (error code 3 today) is removed,
+  as `build::<Steady>()` rejects a dynamic wake itself (revised 2026-12-13, see
+  [Settings and the mode](#settings-and-the-mode)); the steady FMU reports that build error.
 - **A clear ship speed input in the steady FMU.** The steady mode uses the linear motion velocity
   input as the ship velocity today. The steady FMU gets a plain `ship_speed` input instead, as the
   `ship_speed` argument of the steady `simulate` of the complete sail model.
@@ -768,10 +794,9 @@ regression, unless it is explained and added to this plan before it is accepted.
    How the temporary state in 1a is done is settled with the user at the start of the step (see
    [Step 1 decisions](#step-1-decisions), item 2).
 2. [~] **`Simulation<M>`.** Steady solve without time and time step; tracker and pending motion
-   only in the dynamic mode. Both wake types in both modes (`WakeData` unchanged), with a
-   steady-state update of the wake in the steady mode: the `steady_state_strength_update` of the
-   dynamic wake is rewritten into a true steady-state update, without time stepping (details
-   settled with the user at the start of the step, see [Open decisions](#open-decisions)). Remove
+   only in the dynamic mode. The wake per mode: only the quasi-steady wake in the steady mode, and
+   `WakeData` (both wake types) in the dynamic mode, with `build::<Steady>()` rejecting a dynamic
+   wake (revised 2026-12-13, replacing the steady-state update of the dynamic wake). Remove
    `steady_mode`, `do_steady_state_step`, `use_history` and the steady branches in the tracker.
    `CompleteSailModel<M>` holds a `Simulation<M>`, and `STEADY_STATE_TIME_STEP` is removed.
    Solver builders with mode-dependent defaults (`IterativeBuilder` replaces
@@ -790,7 +815,20 @@ regression, unless it is explained and added to this plan before it is accepted.
      `reference_frame_velocity` are `M::DynamicOnly<T>`, with the new
      `SimulationMode::dynamic_only` constructor, and `steady_mode` is removed from the builder and
      the tracker. No change in results.
-   - [ ] Interfaces of 2a and 2b, as in 1b and 1c: two Python classes and two C opaque types for
+   - [x] 2c. The wake per mode (items 17–28), and all dynamic-only state in `DynamicState`: `SimulationMode::LiftingLineWake`, the `WakeModel`
+     trait with `from_settings`, the error for a dynamic wake in `build::<Steady>()`, the wake
+     update moved from the shared core to the steady and dynamic methods,
+     `get_freestream_velocity_points` with only the control points in the steady mode, and
+     `STEADY_STATE_TIME_STEP` removed. No change in results (no steady reference case
+     uses a dynamic wake).
+   - [ ] Clean-up of the remaining temporary items: `first_time_step_completed` (dynamic only, or
+     an explicit restart method) and the iteration number as the time of a steady result (item
+     5), with the reference cases that change.
+   - [ ] Solver builders with mode-dependent defaults (see
+     [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults), to be planned
+     again first), with the change in results in its own commit.
+   - [ ] Interfaces of 2a–2c, after the Rust side is finished (decided with the user,
+     2026-12-13), as in 1b and 1c: two Python classes and two C opaque types for
      the `Simulation` (names to be settled with the user, e.g., `SimulationSteady` /
      `SimulationDynamic` to match decision 12 of step 1), the `.pyi` stubs, the Python reference
      adapter (`interfaces/pystormbird/reference_data/motion_rework/run_reference.py`), the
@@ -801,17 +839,12 @@ regression, unless it is explained and added to this plan before it is accepted.
      `reference_frame_velocity`), plus shared functions (wing angles, internal states, freestream
      points, induced velocities, wake output, `reset_previous_circulation_strength`); the steady
      types get `set_pose` and `solve`. `reset_previous_circulation_strength` follows the decision
-     on `previous_circulation_strength` (item 13).
-   - [ ] Steady-state update of the wake: the rewrite of `steady_state_strength_update`, and with
-     it `previous_circulation_strength` and `first_time_step_completed` (item 13), and the removal
-     of the temporary `STEADY_STATE_TIME_STEP` and the iteration number as the time of a steady
-     result (items 5 and 9), with the reference cases that change. Details settled with the user
-     first (see [Open decisions](#open-decisions)).
-   - [ ] Solver builders with mode-dependent defaults (see
-     [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults), to be planned
-     again first), with the change in results in its own commit.
+     on `previous_circulation_strength` (items 13 and 22). The steady types only get the
+     quasi-steady wake (e.g., the C function that reports the wake type is dynamic only), and the
+     steady constructors report the build error for a dynamic wake.
+   - ~~Steady-state update of the wake~~: dropped (2026-12-13, item 17).
 
-   The order of the open sub-steps is decided by the user.
+   The order of the open sub-steps is decided by the user, with 2c first and the interfaces last.
 3. [ ] **`Controller<M>`.** Time-domain state and settings only in the dynamic mode.
    `CompleteSailModel<M>` holds a `Controller<M>`; the actuator line uses `Controller<Dynamic>`.
 4. [ ] **Dynamic state out of the line force model.** Split the dynamic stall model into
@@ -972,7 +1005,9 @@ Settled with the user (2026-12-10), replacing the open part of 1a part 2:
 16. **No setting is rejected by the mode.** `build::<M>()` of the complete sail model (and later of
     the `Simulation`) accepts the same settings in both modes, as both wake types can be used in
     both modes and the line force model is mode-free (see
-    [Settings and the mode](#settings-and-the-mode)). This makes decision 7 permanent. The
+    [Settings and the mode](#settings-and-the-mode)). (Revised 2026-12-13: except a dynamic wake
+    in the steady mode, see [Step 2 decisions](#step-2-decisions), items 17–19.) This makes
+    decision 7 permanent. The
     mode-dependent defaults are still needed, and are planned in more detail later.
 
 ### Step 1 progress
@@ -1035,7 +1070,8 @@ Settled with the user (2026-12-12), at the start of step 2:
    `simulate*` methods of the complete sail model still overwrite it with the iteration number,
    as before, so that the reference harness (which stores the iteration number as the time of
    the steady cases) is unchanged. **Temporary**, marked in the code: removed with the
-   steady-state update of the wake, when the reference cases are allowed to change.
+   steady-state update of the wake, when the reference cases are allowed to change. (Since
+   2026-12-13: removed in the clean-up after 2c, as the steady-state update was dropped, item 17.)
 
 Decided during 2a (to be reviewed by the user):
 
@@ -1062,7 +1098,7 @@ Decided during 2a (to be reviewed by the user):
 9. **The time step of the dynamic wake in the steady mode.** The constant `STEADY_STATE_TIME_STEP`
    (1.0) moved from the steady complete sail model to `Simulation<Steady>`, where it is the time
    step that `solve` gives to the wake update and the dynamic stall models. **Temporary**, until
-   the steady-state update of the wake.
+   the steady-state update of the wake. (Since 2026-12-13: removed in 2c, item 23.)
 10. **The state is unchanged** (superseded in 2b, see item 12): the kinematics tracker, the pending
     motion, the reference frame velocity and `first_time_step_completed` stay in both modes
     (documented as only used in the dynamic mode), and `_mode: PhantomData<M>` is a private field.
@@ -1083,7 +1119,8 @@ Settled with the user (2026-12-12), for 2b, after a review of the fields of the 
     allowed and unused in the steady mode (still checked against the symmetry plane), as decided
     in [Settings and the mode](#settings-and-the-mode).
 13. **Not yet: `previous_circulation_strength` and `first_time_step_completed`.** Both are tied to
-    the steady-state update of the wake, and are decided in that step:
+    the steady-state update of the wake, and are decided in that step (since 2026-12-13: decided
+    in items 21 and 22, as the steady-state update was dropped):
     - `previous_circulation_strength` is the initial solution of the `Iterative` solver. In the
       steady mode, the controller iterations of the complete sail model use it as a warm start
       between the calls, and with the default dynamic settings (40 iterations, damping 0.05), one
@@ -1121,6 +1158,110 @@ Decided during 2b (to be reviewed by the user):
     builder no longer creates the tracker. The `_mode: PhantomData<M>` field is removed, as the
     dynamic-only fields use `M`.
 
+Settled with the user (2026-12-13), for 2c, replacing the steady-state update of the dynamic wake:
+
+17. **No steady mode for the dynamic wake.** The plan assumed that `steady_state_strength_update`
+    made a steady version of the dynamic wake straightforward. It does not: the setting only
+    changes how the strength is spread along the wake (every row gets the strength of the first
+    panel, and the frozen wake treats each strip as one unknown), while the shape of the wake is
+    still found by time integration (`stream_free_wake_points_based_on_stored_velocity` moves the
+    points with `time_step * velocity`, the induced velocities at the wake points are only used
+    after `number_of_time_steps_completed > 2`, the first wake points use shape damping, and the
+    initialization uses a time step). In addition, the solver iterations on a frozen wake and the
+    updates of the wake between time steps are clearly separated. A true steady-state update
+    would be a large new feature. Today's steady solve with a dynamic wake is not a true steady
+    solve either (`STEADY_STATE_TIME_STEP = 1.0`, and the wake is only built in the first call, so
+    the result depends on earlier calls). Therefore:
+    - the steady mode only uses the quasi-steady wake;
+    - `steady_state_strength_update` stays a setting of the dynamic wake, as a special case for
+      time-domain simulations (also used by the actuator line lifting line correction,
+      `StraightPanelWake`). A converged dynamic wake is found with a `Simulation<Dynamic>` at
+      constant input;
+    - the name `QuasiSteadyWake` is kept, as it is also used in the dynamic mode.
+18. **The wake type is an associated type of `SimulationMode`** (option 1 of three that were
+    discussed): `type LiftingLineWake: WakeModel + Clone + Debug`, with `QuasiSteadyWake` for
+    `Steady` and `WakeData` (unchanged) for `Dynamic`. A struct field can only depend on a
+    generic parameter through an associated type, so the choice was only which trait holds it.
+    Rejected: a local lifting line trait (an extra bound on every generic type and function above
+    the simulation, e.g., `CompleteSailModel<M>`), and a generic `SteadyOr<S, D>` type on
+    `SimulationMode` (opaque in shared code, so the shared wake methods and the construction
+    would be written per mode). The central trait stays small, but may hold small
+    mode-dependent items like this, and the solver defaults (see
+    [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)).
+19. **A build error for a steady simulation with a dynamic wake.** The builder stays
+    mode-independent (the setup is JSON), so the check is at runtime, in `build::<Steady>()`.
+    The `WakeModel` trait has a constructor, `from_settings(&SimulationSettings, &LineForceModel)
+    -> Result<Self, Error>`; `QuasiSteadyWake::from_settings` returns the error for
+    `SimulationSettings::Dynamic`, and `WakeData::from_settings` builds both wake types, as
+    today. The error message points to the alternatives (quasi-steady settings, or a dynamic
+    simulation). The error propagates to `CompleteSailModelBuilder::build::<Steady>()`, the steady
+    Python and C constructors, and the steady FMU (which drops its own check, error code 3).
+    `WakeModel` also has the shared methods `symmetry_condition`, `induced_velocities` and
+    `wake_as_vtk`, so these stay shared in `Simulation<M>`. Change log: a breaking-change entry
+    (a steady solve with a dynamic wake was possible in Rust before).
+
+Proposed in the evaluation (2026-12-13), details settled at the start of 2c:
+
+20. **The wake update moves out of the shared core.** The `match` on the wake in
+    `solve_circulation` moves to the mode-specific methods: the steady `solve` rebuilds the
+    quasi-steady wake, and the dynamic `do_step` keeps the full `WakeData` path (the freestream
+    at the wake points, the first step). The shared core is the solve on the frozen wake, the
+    strength update after the solve and `result_from_solution`. In the steady mode,
+    `get_freestream_velocity_points` returns only the control points.
+21. **`first_time_step_completed`**: in the steady mode, the first call only resets the dynamic
+    stall models and the previous circulation, so the flag becomes dynamic only (in 2c, or in the
+    clean-up after it). This settles the steady part of item 13.
+22. ~~**`previous_circulation_strength` stays in both modes**~~ (superseded by item 24: it is
+    dynamic only).
+23. **`STEADY_STATE_TIME_STEP` is removed.** It is no longer needed for the wake. It is also the
+    time step of the dynamic stall models in `solve`, but a steady simulation can not have
+    dynamic stall today, as `check_settings` rejects dynamic stall with quasi-steady settings.
+    If that check is removed (see [Open decisions](#open-decisions)), the steady solve must skip
+    the dynamic stall update explicitly, so the two are linked (step 4 at the latest).
+
+Settled with the user (2026-12-13), after an overview of the open questions of step 2 (items
+20, 21 and 23 are confirmed, item 22 is replaced):
+
+24. **General rule: every field of `Simulation<M>` that a truly steady case does not need is
+    dynamic only**, so that it is as clear as possible which state belongs to which mode. Shared:
+    `line_force_model`, the wake (`M::LiftingLineWake`), `frozen_wake` and `solver`. Dynamic only:
+    `kinematics`, `pending_motion`, `reference_frame_velocity`, `first_time_step_completed` and
+    `previous_circulation_strength`. (The dynamic stall state in the line force model follows in
+    step 4.)
+25. **The dynamic-only fields are grouped** in one structure, `M::DynamicOnly<DynamicState>`
+    (name to be confirmed in the implementation), instead of separate `DynamicOnly` fields. This
+    replaces the "three separate fields" part of item 12; direct users of the tracker (e.g., the
+    FMU tests) go through the group.
+26. **No previous circulation in the steady mode.** Each steady solve starts without the previous
+    solution, so the same input gives the same result. `reset_previous_circulation_strength` is
+    removed (Rust field access, Python and C): a user who wants to step a simulation forward, also
+    with large time steps and a quasi-steady wake, uses the dynamic mode. The steady reference
+    cases use the `Linearized` solver, so their results do not change.
+27. **`first_time_step_completed` becomes a private flag** in the dynamic state, with a public
+    `restart()` on `Simulation<Dynamic>` (used by `do_multiple_steps`, instead of setting the
+    field).
+28. **No dynamic stall in the steady mode**: the steady solve does not set the dynamic stall time
+    step or update its state, and `STEADY_STATE_TIME_STEP` is removed (item 23). The
+    `check_settings` rule against dynamic stall with quasi-steady settings is kept until step 4,
+    when the dynamic stall state moves.
+29. **Clean-up after 2c:** the time of a steady result is zero (the complete sail model no longer
+    writes the iteration number into it; the two steady reference cases are regenerated, in their
+    own commit, and recorded in the manifest), and the reset of the dynamic stall models before
+    each controller iteration of the steady complete sail model is removed.
+30. **Solver defaults** (for the planning of the defaults):
+    - the iterative solver: `start_with_linearized_solution` on in the steady mode, off in the
+      dynamic mode; `use_raw_circulation_during_iterations` off in both; the iterations and the
+      damping factor as decided 2026-12-08 (1000 and 0.04 steady, 20 and 0.25 dynamic);
+    - the default solver variant: `Linearized` in the steady mode, `Iterative` in the dynamic mode
+      for both wake types (a change in results for a quasi-steady wake in the dynamic mode that
+      relies on the default, in the same commit as the other new defaults);
+    - the settings JSON keeps the `SimulationSettings::QuasiSteady` / `Dynamic` enum (now only the
+      choice of the wake), and `QuasiSteadySolverBuilder` and the serialized `Solver` are merged
+      into one `SolverBuilder` with `Option` fields where the default depends on the mode;
+    - how the defaults sit on `SimulationMode` (associated constants or functions) is picked in
+      the implementation.
+31. **The mode types are exported in the `common_utils` prelude** (open since step 0).
+
 ### Step 2 progress
 
 - [x] 2026-12-12, 2a (commit `f3961e0`, together with 2b): `Simulation<M: SimulationMode>` in
@@ -1146,6 +1287,32 @@ Decided during 2b (to be reviewed by the user):
     the results are unchanged. No new compiler or `cargo doc` warnings. No reference cases
     changed.
   - Not built: pystormbird, cstormbird and the lifting line FMU, as in 2a.
+- [x] 2026-12-13, 2c (not committed yet): the wake per mode and the dynamic state (items 17–28).
+  - `SimulationMode::LiftingLineWake` (`QuasiSteadyWake` / `WakeData`), and the `WakeModel` trait
+    in `lifting_line::wake` (`from_settings`, `symmetry_condition`, `freestream_velocity_points`,
+    `induced_velocities`, `wake_as_vtk`; exported in the wake prelude). The inherent methods of
+    `WakeData` with these names moved into the trait. `QuasiSteadyWake::from_settings` gives the
+    error for dynamic settings, so `build::<Steady>()` rejects a dynamic wake.
+  - `DynamicState` (in `simulation/dynamic.rs`), the field `Simulation::dynamic_state`
+    (`M::DynamicOnly<DynamicState>`), with `kinematics` and `previous_circulation_strength`
+    public, and the pending motion, the reference frame velocity and the first-step flag private.
+    New `Simulation<Dynamic>::restart`, used by `CompleteSailModel::do_multiple_steps`.
+  - The shared core is `solve_with_frozen_wake` (rotation of the frozen wake to body axes, and the
+    solver) and `get_freestream_velocity_points` (through `WakeModel::freestream_velocity_points`).
+    `initialize`, the wake update and the dynamic stall updates moved to `dynamic.rs`; the steady
+    `solve` rebuilds the quasi-steady wake, starts the solver from zero, and does not use dynamic
+    stall. `result_from_solution` and `STEADY_STATE_TIME_STEP` are removed.
+  - Tests: new `steady_simulation_requires_quasi_steady_wake` and `steady_solve_is_repeatable`
+    (iterative solver with 5 iterations, a solve after another condition gives exactly the same
+    result). The tests that read `previous_circulation_strength` use `dynamic_state`.
+  - `cargo test --release` in stormbird, also with `--features parallel`,
+    `--features single_precision` and `--features padded_spatial_vectors`: all pass (297 tests,
+    295 with single precision, and the doc test), including `motion_rework_reference_matches`, so
+    the results are unchanged. No new compiler or `cargo doc` warnings. No reference cases changed.
+  - Change log: the `Simulation<M>` entry (dynamic state, wake per mode, steady solve without
+    state), the `KinematicsTracker` entry and the `simulation_mode` entry.
+  - Not built: pystormbird, cstormbird and the lifting line FMU (the FMU tests use
+    `simulation.kinematics`, to be updated with the FMU split).
 
 ## Relation to the motion rework
 
@@ -1171,32 +1338,21 @@ removal of the reference harness). Decided with the user (2026-12-08):
   [Step 2 decisions](#step-2-decisions). The name and module of the mode types are settled, see
   [Step 0 decisions](#step-0-decisions), and the steady methods of the complete sail model in
   [Step 1 decisions](#step-1-decisions).)
-- Whether the mode types are exported in the `common_utils` prelude (step 1, see
-  [Step 0 decisions](#step-0-decisions), item 4).
+- (Settled 2026-12-13: the mode types are exported in the `common_utils` prelude, see
+  [Step 2 decisions](#step-2-decisions), item 31.)
 - (Settled 2026-12-10: no setting is rejected by the mode, see
   [Settings and the mode](#settings-and-the-mode).)
-- The steady-state update of the dynamic wake (step 2), rewritten from
-  `steady_state_strength_update`:
-  - how the shape of the wake is found without a time step (e.g., iterations of the wake points
-    with a pseudo step, together with or after the solver iterations), and what decides
-    convergence;
-  - whether `steady_state_strength_update` remains a setting, or is replaced by the mode (the
-    steady mode always uses the steady-state update). It is also used by the actuator line
-    lifting line correction (`StraightPanelWake` sets it to `true` in a time-domain simulation),
-    which must keep working, so either the flag stays for that use, or the correction gets the
-    same behaviour another way;
-  - whether a steady solve starts from a reset wake each call, or uses the wake of the last call
-    as the initial guess (a steady model should give the same result for the same input, up to
-    the convergence tolerance);
-  - with it, whether `previous_circulation_strength` and `first_time_step_completed` become
-    dynamic-only (see [Step 2 decisions](#step-2-decisions), item 13), and the removal of the
-    temporary `STEADY_STATE_TIME_STEP` and the iteration number as the time of a steady result
-    (items 5 and 9).
+- (Settled 2026-12-13: no steady-state update of the dynamic wake. The steady mode only uses the
+  quasi-steady wake, `steady_state_strength_update` stays a setting of the dynamic wake, and
+  `previous_circulation_strength` stays in both modes, see
+  [Step 2 decisions](#step-2-decisions), items 17–23.)
 - The check in `SimulationBuilder::check_settings` that rejects dynamic stall with
   `SimulationSettings::QuasiSteady` (tied to the wake type, not the mode). With no setting
   rejected by the mode, dynamic stall is unused in the steady mode, and a time-domain simulation
   with a quasi-steady wake and dynamic stall is a valid dynamic case, so the check is probably
-  removed (step 2, or step 4 when the dynamic stall state moves).
+  removed (step 2, or step 4 when the dynamic stall state moves). If it is removed, the steady
+  solve must skip the dynamic stall update explicitly (see
+  [Step 2 decisions](#step-2-decisions), item 23).
 - Mode-dependent defaults (see [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)):
   - the default solver variant per mode (today `Linearized` with a quasi-steady wake and
     `Iterative` with a dynamic wake, i.e., tied to the wake type, not the mode);

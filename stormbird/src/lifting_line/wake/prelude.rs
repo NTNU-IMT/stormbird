@@ -6,4 +6,4 @@
 pub use super::dynamic_wake::DynamicWake;
 pub use super::quasi_steady_wake::QuasiSteadyWake;
 pub use super::frozen_wake::{FrozenWake, InducedVelocities};
-pub use super::WakeData;
+pub use super::{WakeData, WakeModel};

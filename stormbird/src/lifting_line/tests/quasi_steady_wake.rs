@@ -64,7 +64,7 @@ fn quasi_steady_induced_velocities_match_the_solver() {
 
         do_step(&mut sim);
 
-        let circulation_strength = sim.previous_circulation_strength.clone();
+        let circulation_strength = sim.dynamic_state.previous_circulation_strength.clone();
 
         let induced_velocities = sim.induced_velocities(&ctrl_points);
 
@@ -116,7 +116,7 @@ fn quasi_steady_wake_can_be_exported_as_vtk() {
         .map(|line| line.parse().unwrap())
         .collect();
 
-    for (exported, strength) in strength_values.iter().zip(&sim.previous_circulation_strength) {
+    for (exported, strength) in strength_values.iter().zip(&sim.dynamic_state.previous_circulation_strength) {
         assert!((exported - strength).abs() < 1e-6 * strength.abs().max(1.0));
     }
 

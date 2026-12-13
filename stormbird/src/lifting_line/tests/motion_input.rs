@@ -20,6 +20,7 @@ use crate::lifting_line::simulation_builder::{
     DynamicSettings, QuasiSteadySettings, SimulationBuilder, SimulationSettings,
 };
 use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
+use crate::lifting_line::solvers::{QuasiSteadySolverBuilder, iterative::QuasiSteadyIterativeBuilder};
 use crate::test_utils::tolerance;
 
 use super::test_setup::RectangularWing;
@@ -308,6 +309,54 @@ fn steady_solve_uses_no_history() {
     assert_vector_close(motion.reference_frame_velocity, reference_frame_velocity, tol, "reference frame velocity");
     assert_vector_close(motion.pose.translation(), world(1.0, 0.0, 0.0), tol, "translation");
     assert_eq!(motion.wing_angle_rates, vec![0.0]);
+}
+
+#[test]
+/// A steady simulation can only use the quasi-steady wake: building it with dynamic settings is an
+/// error, while the same settings can be built in the dynamic mode. The freestream velocity of a
+/// steady simulation is only needed at the control points.
+fn steady_simulation_requires_quasi_steady_wake() {
+    let mut dynamic_builder = builder();
+    dynamic_builder.simulation_settings = SimulationSettings::Dynamic(DynamicSettings::default());
+
+    assert!(dynamic_builder.build::<Steady>().is_err());
+    assert!(dynamic_builder.build::<Dynamic>().is_ok());
+
+    let steady = builder().build::<Steady>().unwrap();
+
+    assert_eq!(
+        steady.get_freestream_velocity_points().len(),
+        steady.line_force_model.nr_span_lines()
+    );
+}
+
+#[test]
+/// A steady solve does not depend on earlier calls: with the iterative solver, which used the
+/// previous solution as the initial solution before, a solve after another condition gives exactly
+/// the same result as the first solve of the same condition
+fn steady_solve_is_repeatable() {
+    let mut iterative_builder = builder();
+    iterative_builder.simulation_settings = SimulationSettings::QuasiSteady(QuasiSteadySettings {
+        solver: QuasiSteadySolverBuilder::Iterative(QuasiSteadyIterativeBuilder {
+            max_iterations_per_time_step: 5,
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+
+    let mut simulation = iterative_builder.build::<Steady>().unwrap();
+
+    let nr_points = simulation.get_freestream_velocity_points().len();
+    let wind = vec![SpatialVector::new(8.0, 0.5, 0.0); nr_points];
+    let other_wind = vec![SpatialVector::new(2.0, 6.0, 0.0); nr_points];
+    let reference_frame_velocity = world(-2.0, 0.0, 0.0);
+
+    let first = simulation.solve(&wind, reference_frame_velocity);
+    let _ = simulation.solve(&other_wind, reference_frame_velocity);
+    let repeated = simulation.solve(&wind, reference_frame_velocity);
+
+    assert_eq!(first.integrated_forces_sum(), repeated.integrated_forces_sum());
+    assert_eq!(first.force_input.circulation_strength, repeated.force_input.circulation_strength);
 }
 
 // ------------------------------------------------------------------------------------------------

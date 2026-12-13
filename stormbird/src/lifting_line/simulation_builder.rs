@@ -10,6 +10,7 @@ use crate::lifting_line::prelude::*;
 use crate::lifting_line::wake::{
     frozen_wake::FrozenWake,
     dynamic_wake::builder::DynamicWakeBuilder,
+    WakeModel,
 };
 
 use crate::lifting_line::wake::settings::QuasiSteadyWakeSettings;
@@ -156,28 +157,16 @@ impl SimulationBuilder {
     /// `build::<Dynamic>()`. The builder itself does not depend on the mode.
     ///
     /// # Errors
-    /// If the settings are not consistent, see [SimulationBuilder::check_settings].
+    /// If the settings are not consistent, see [SimulationBuilder::check_settings], or if a
+    /// steady simulation is built with dynamic simulation settings: a steady simulation can only
+    /// use the quasi-steady wake, see
+    /// [`LiftingLineWake`](crate::common_utils::simulation_mode::SimulationMode::LiftingLineWake).
     pub fn build<M: SimulationMode>(&self) -> Result<Simulation<M>, Error> {
         self.check_settings()?;
 
         let line_force_model = self.line_force_model.build()?;
 
-        let nr_of_lines = line_force_model.nr_span_lines();
-
-        let wake_data = match &self.simulation_settings {
-            SimulationSettings::Dynamic(settings) => {
-                WakeData::Dynamic(
-                    settings.wake.build(
-                        &line_force_model
-                    )?
-                )
-            },
-            SimulationSettings::QuasiSteady(settings) => {
-                WakeData::QuasiSteady(
-                    QuasiSteadyWake::new(settings.wake.clone())
-                )
-            }
-        };
+        let wake_data = M::LiftingLineWake::from_settings(&self.simulation_settings, &line_force_model)?;
 
         let frozen_wake = FrozenWake::initialize(line_force_model.wing_indices.clone());
 
@@ -190,15 +179,12 @@ impl SimulationBuilder {
             }
         };
 
-        let previous_circulation_strength = vec![0.0; nr_of_lines];
-
         Ok(Simulation::from_parts(
             line_force_model,
             self.reference_frame_velocity,
             wake_data,
             frozen_wake,
             solver,
-            previous_circulation_strength,
         ))
     }
 }

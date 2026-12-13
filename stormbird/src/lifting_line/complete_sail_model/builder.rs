@@ -19,6 +19,7 @@ use crate::common_utils::simulation_mode::SimulationMode;
 use crate::error::Error;
 use crate::lifting_line::simulation::Simulation as LiftingLineSimulation;
 use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
+use crate::lifting_line::wake::WakeModel;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

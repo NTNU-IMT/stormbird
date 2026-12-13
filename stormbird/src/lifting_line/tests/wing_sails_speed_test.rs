@@ -5,6 +5,7 @@
 //! Speed test for four wing sails together
 
 use crate::lifting_line::prelude::*;
+use crate::common_utils::simulation_mode::Dynamic;
 
 use crate::lifting_line::solvers::{
     QuasiSteadySolverBuilder,
@@ -75,7 +76,7 @@ fn wing_sails_speed_test() {
         reference_frame_velocity: Default::default(),
         line_force_model: line_force_model_builder.clone(),
         simulation_settings
-    }.build().unwrap();
+    }.build::<Dynamic>().unwrap();
 
     let freestream_velocity = SpatialVector::from([1.2, 0.0, 0.0]);
 
@@ -88,7 +89,7 @@ fn wing_sails_speed_test() {
     for test_iteration in 0..nr_tests {
         let start_time = Instant::now();
 
-        sim.previous_circulation_strength = vec![0.0; sim.line_force_model.nr_span_lines()];
+        sim.dynamic_state.previous_circulation_strength = vec![0.0; sim.line_force_model.nr_span_lines()];
 
         let result = sim.do_step(0.0, 1.0, &input_freestream_velocity);
 

@@ -225,7 +225,7 @@ fn check_quasi_steady_wake(symmetry_condition: SymmetryCondition) {
     let ctrl_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.ctrl_points);
     let nr_span_lines = line_force_model.nr_span_lines();
 
-    let strengths = sim.previous_circulation_strength.clone();
+    let strengths = sim.dynamic_state.previous_circulation_strength.clone();
 
     let WakeData::QuasiSteady(wake) = &sim.wake_data else {
         panic!("Expected a quasi-steady wake");

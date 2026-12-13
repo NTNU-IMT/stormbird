@@ -37,6 +37,9 @@
 //!   dynamic mode.
 //! - **Structures that contain a part with a mode** take the same mode parameter, and pass it on to
 //!   the part, so that a steady structure can only contain steady parts.
+//! - **Small mode-dependent choices of the library** are associated items of [`SimulationMode`],
+//!   e.g., the wake model of the lifting line simulation,
+//!   [`LiftingLineWake`](SimulationMode::LiftingLineWake).
 //!
 //! Structures that behave the same in both modes do not take a mode parameter.
 //!
@@ -104,6 +107,8 @@
 
 use std::fmt::Debug;
 
+use crate::lifting_line::wake::{WakeData, WakeModel, quasi_steady_wake::QuasiSteadyWake};
+
 mod private {
     /// Seals [`super::SimulationMode`], so that it can only be implemented in this module.
     pub trait Sealed {}
@@ -124,6 +129,11 @@ pub trait SimulationMode: private::Sealed + Copy + Clone + Debug + Default + Par
     /// Creates a value that only exists in the dynamic mode: `make()` in the dynamic mode, and
     /// [`NotUsed`] in the steady mode, where `make` is not called.
     fn dynamic_only<T: Clone + Debug>(make: impl FnOnce() -> T) -> Self::DynamicOnly<T>;
+
+    /// The wake model of the lifting line simulation: only the [`QuasiSteadyWake`] in the steady
+    /// mode, as the dynamic wake is found by time stepping, and [`WakeData`] (quasi-steady or
+    /// dynamic) in the dynamic mode.
+    type LiftingLineWake: WakeModel + Clone + Debug;
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -151,6 +161,8 @@ impl SimulationMode for Steady {
     fn dynamic_only<T: Clone + Debug>(_make: impl FnOnce() -> T) -> NotUsed {
         NotUsed
     }
+
+    type LiftingLineWake = QuasiSteadyWake;
 }
 
 impl SimulationMode for Dynamic {
@@ -159,6 +171,8 @@ impl SimulationMode for Dynamic {
     fn dynamic_only<T: Clone + Debug>(make: impl FnOnce() -> T) -> T {
         make()
     }
+
+    type LiftingLineWake = WakeData;
 }
 
 #[cfg(test)]

@@ -8,10 +8,14 @@
 //! built, e.g., `builder.build::<Steady>()`:
 //!
 //! - `Simulation<Steady>`: steady-state solutions, without time and time history, see the steady
-//!   methods in [`steady`], e.g., [`solve`](Simulation::solve).
+//!   methods in [`steady`], e.g., [`solve`](Simulation::solve). Only the quasi-steady wake can be
+//!   used.
 //! - `Simulation<Dynamic>`: time-domain simulations, see the dynamic methods in [`dynamic`], e.g.,
-//!   [`do_step`](Simulation::do_step). This also covers time-domain simulations with a
-//!   quasi-steady wake.
+//!   [`do_step`](Simulation::do_step). Both the quasi-steady and the dynamic wake can be used.
+//!
+//! All the state that only a time-domain simulation needs, e.g., the time history and the
+//! solution of the previous time step, is in [`DynamicState`], which only exists in the dynamic
+//! mode.
 //!
 //! The methods that are the same in both modes are defined for any mode in this module.
 
@@ -28,7 +32,8 @@ use crate::common_utils::frames::{Body, World};
 use crate::common_utils::simulation_mode::SimulationMode;
 
 use super::simulation_builder::SimulationBuilder;
-use super::kinematics::KinematicsTracker;
+
+pub use dynamic::DynamicState;
 
 use crate::error::Error;
 
@@ -53,26 +58,17 @@ use crate::error::Error;
 pub struct Simulation<M: SimulationMode> {
     /// The line force model representing the wings
     pub line_force_model: LineForceModel,
-    /// The time history of the simulation: previous pose, wing angles and flow velocities. Only
-    /// exists in the dynamic mode.
-    pub kinematics: M::DynamicOnly<KinematicsTracker>,
-    /// The motion input for the next time step, if set. The pose is already applied to the line
-    /// force model, so that the freestream velocity points are at the new pose. Only exists in the
-    /// dynamic mode.
-    pending_motion: M::DynamicOnly<Option<MotionInput>>,
-    /// The current velocity of the reference frame relative to the ground, in world axes. Only
-    /// exists in the dynamic mode; a steady solve takes it as an argument.
-    reference_frame_velocity: M::DynamicOnly<FrameVector<World>>,
-    /// The wake model, either quasi-steady or dynamic
-    pub wake_data: WakeData,
-    /// Frozen version of the wake, used to compute induced velocities efficiently in the solver
+    /// The wake model: a [`QuasiSteadyWake`] in the steady mode, and a [`WakeData`] (quasi-steady
+    /// or dynamic) in the dynamic mode
+    pub wake_data: M::LiftingLineWake,
+    /// Frozen version of the wake, used to compute induced velocities efficiently in the solver.
+    /// Rebuilt from the wake model in each solution.
     pub frozen_wake: FrozenWake,
     /// The solver used to find the circulation strength
     pub solver: Solver,
-    /// The circulation strength from the previous solution, used as initial solution in the next
-    pub previous_circulation_strength: Vec<Float>,
-    /// Whether the first solution is completed, i.e., whether the simulation is initialized
-    pub first_time_step_completed: bool,
+    /// The state that only exists in the dynamic mode: the time history, the motion input of the
+    /// next time step, and the solution of the previous time step. See [`DynamicState`].
+    pub dynamic_state: M::DynamicOnly<DynamicState>,
 }
 
 impl<M: SimulationMode> Simulation<M> {
@@ -88,32 +84,27 @@ impl<M: SimulationMode> Simulation<M> {
 
     /// Creates the simulation from its parts. Used by the [`SimulationBuilder`].
     ///
-    /// In the dynamic mode, the time history starts at the pose and the local wing angles of the
-    /// line force model, and the reference frame velocity is the initial value. In the steady
-    /// mode, these do not exist, and the reference frame velocity is not used.
+    /// In the dynamic mode, the dynamic state is created from the line force model and the initial
+    /// reference frame velocity, see [`DynamicState::new`]. In the steady mode, it does not exist,
+    /// and the reference frame velocity is not used.
     pub(crate) fn from_parts(
         line_force_model: LineForceModel,
         reference_frame_velocity: FrameVector<World>,
-        wake_data: WakeData,
+        wake_data: M::LiftingLineWake,
         frozen_wake: FrozenWake,
         solver: Solver,
-        previous_circulation_strength: Vec<Float>,
     ) -> Self {
-        let kinematics = M::dynamic_only(|| KinematicsTracker::new(
-            line_force_model.pose,
-            &line_force_model.local_wing_angles,
+        let dynamic_state = M::dynamic_only(|| DynamicState::new(
+            &line_force_model,
+            reference_frame_velocity,
         ));
 
         Self {
             line_force_model,
-            kinematics,
-            pending_motion: M::dynamic_only(|| None),
-            reference_frame_velocity: M::dynamic_only(|| reference_frame_velocity),
             wake_data,
             frozen_wake,
             solver,
-            previous_circulation_strength,
-            first_time_step_completed: false,
+            dynamic_state,
         }
     }
 
@@ -131,209 +122,65 @@ impl<M: SimulationMode> Simulation<M> {
     /// Returns the points where the freestream velocity must be specified in order to execute a
     /// [`do_step`](Simulation::do_step) or a [`solve`](Simulation::solve) call.
     ///
-    /// The points consist of the ctrl points from the line force model, and all points in the wake,
-    /// in the world frame (relative to the reference frame), at the current pose (in the dynamic
-    /// mode, at the pose of the pending motion input, if any).
+    /// The points consist of the ctrl points from the line force model, and, for a dynamic wake,
+    /// all points in the wake, in the world frame (relative to the reference frame), at the current
+    /// pose (in the dynamic mode, at the pose of the pending motion input, if any). In the steady
+    /// mode, the points are only the ctrl points.
     pub fn get_freestream_velocity_points(&self) -> Vec<SpatialVector> {
-        let mut total_nr_points = self.line_force_model.nr_span_lines();
+        let wake_points = self.wake_data.freestream_velocity_points();
 
-        if let WakeData::Dynamic(wake) = &self.wake_data {
-            total_nr_points += wake.points.len();
-        };
-
-        let mut points = Vec::with_capacity(total_nr_points);
+        let mut points = Vec::with_capacity(self.line_force_model.nr_span_lines() + wake_points.len());
 
         points.extend(FramePoint::slice_as_raw(&self.line_force_model.world_geometry.ctrl_points).to_vec());
-
-        if let WakeData::Dynamic(wake) = &self.wake_data {
-            for i in 0..wake.points.len() {
-                points.push(wake.points[i]);
-            }
-        }
+        points.extend_from_slice(wake_points);
 
         points
     }
 
-    /// Initializes the simulation before the first solution, based on the air velocity at the
-    /// control points
-    fn initialize(
-        &mut self,
-        ctrl_points_air_velocity: &[FrameVector<World>],
-        time_step: Float,
-        motion: &AppliedMotion,
-    ) {
-        if let WakeData::Dynamic(wake) = &mut self.wake_data {
-            let averaged_air_velocity = ctrl_points_air_velocity.iter()
-                .sum::<FrameVector<World>>() / ctrl_points_air_velocity.len() as Float;
-
-            // The wake moves with the air, relative to the reference frame
-            let wake_building_velocity =
-                (averaged_air_velocity - motion.reference_frame_velocity).raw();
-
-            // The wake is in the world frame, so the felt velocity is rotated to world axes
-            let felt_ctrl_points_velocity = self.line_force_model.pose.apply_vectors(
-                &self.line_force_model.felt_ctrl_points_freestream_velocity(
-                    &vec![averaged_air_velocity; ctrl_points_air_velocity.len()],
-                    motion,
-                )
-            );
-
-            wake.initialize_with_velocity_and_time_step(
-                &self.line_force_model,
-                wake_building_velocity,
-                &felt_ctrl_points_velocity,
-                time_step,
-                motion,
-            );
-        }
-
-        self.first_time_step_completed = true;
-
-        self.line_force_model.reset_dynamic_stall();
-
-        self.previous_circulation_strength = vec![0.0; self.line_force_model.nr_span_lines()];
+    /// The air velocity at the control points, from the freestream velocity at the points of
+    /// [`get_freestream_velocity_points`](Simulation::get_freestream_velocity_points)
+    fn ctrl_points_air_velocity<'a>(
+        &self,
+        freestream_velocity: &'a [SpatialVector],
+    ) -> &'a [FrameVector<World>] {
+        FrameVector::<World>::slice_from_raw(
+            &freestream_velocity[0..self.line_force_model.nr_span_lines()]
+        )
     }
 
-    /// Finds the circulation strength for the given motion, which is the part of a solution that
-    /// is shared by both modes:
-    /// - Initialize the simulation, if it is not initialized yet.
-    /// - Compute the felt freestream velocity at the control points, in the body frame.
-    /// - Update the wake, in the world frame, with the world snapshot of the geometry and the felt
-    ///   velocity rotated to world axes.
-    /// - Build the frozen wake in the world frame, and rotate it to the body frame.
-    /// - Solve for new circulation strength with the updated wake structure, in the body frame,
-    ///   and update the wake with the new strength.
+    /// Solves for the circulation strength with the frozen wake, which is the part of a solution
+    /// that is shared by both modes. The frozen wake must be built from the wake model, in the
+    /// world frame, before the call, and the wake model is updated with the new strength by the
+    /// caller.
     ///
-    /// The forces are computed afterwards with [`result_from_solution`](Self::result_from_solution).
-    fn solve_circulation(
+    /// The frozen wake is rotated to the body frame, as the solvers work in the body frame.
+    ///
+    /// # Arguments
+    /// - `felt_ctrl_points_freestream`: the felt freestream velocity at the control points, in the
+    ///   body frame
+    /// - `initial_solution`: the initial solution of the iterative solver
+    fn solve_with_frozen_wake(
         &mut self,
-        time_step: Float,
-        freestream_velocity: &[SpatialVector],
-        motion: &AppliedMotion,
+        felt_ctrl_points_freestream: &[FrameVector<Body>],
+        initial_solution: &[Float],
     ) -> SolverResult {
-        self.line_force_model.set_dynamic_stall_time_step(time_step);
-
-        let nr_ctrl_points = self.line_force_model.nr_span_lines();
-
-        let ctrl_points_air_velocity = FrameVector::<World>::slice_from_raw(
-            &freestream_velocity[0..nr_ctrl_points]
-        );
-
-        let first_time_step = !self.first_time_step_completed;
-
-        if first_time_step {
-            self.initialize(ctrl_points_air_velocity, time_step, motion);
-        }
-
         let pose = self.line_force_model.pose;
 
-        let felt_ctrl_points_freestream = self.line_force_model.felt_ctrl_points_freestream_velocity(
-            ctrl_points_air_velocity,
-            motion,
-        );
-
-        // The wakes are in the world frame
-        let felt_ctrl_points_freestream_world = pose.apply_vectors(&felt_ctrl_points_freestream);
-
-        let world_ctrl_points = FramePoint::slice_as_raw(
-            &self.line_force_model.world_geometry.ctrl_points
-        );
-
-        match &mut self.wake_data {
-            WakeData::Dynamic(wake) => {
-                // The freestream is sampled at the wake points as they were before the time step,
-                // so it is stored before the points are moved, and each sample moves the point it
-                // was taken at. In the first time step, the wake is built by the initialization
-                // instead, with the velocity at the control points, as the samples belong to the
-                // wake from before the initialization.
-                if !first_time_step {
-                    // The wake points move with the air, relative to the reference frame
-                    let wake_points_freestream: Vec<SpatialVector> = freestream_velocity[nr_ctrl_points..]
-                        .iter()
-                        .map(|velocity| *velocity - motion.reference_frame_velocity.raw())
-                        .collect();
-
-                    wake.set_freestream_velocity_at_points(&wake_points_freestream);
-                }
-
-                // Update the full wake model based on the current state
-                wake.update_before_solving(
-                    time_step,
-                    &self.line_force_model,
-                    &felt_ctrl_points_freestream_world,
-                    motion,
-                );
-
-                // Use the updated wake model to update the frozen wake
-                self.frozen_wake.update_from_full_wake(world_ctrl_points, wake);
-            },
-            WakeData::QuasiSteady(wake) => {
-                // Rebuild the horseshoe vortices for the current state
-                wake.update_geometry(
-                    &self.line_force_model,
-                    &felt_ctrl_points_freestream_world
-                );
-
-                self.frozen_wake.update_from_quasi_steady_wake(world_ctrl_points, wake);
-            }
-        }
-
-        // The solvers work in the body frame
         self.frozen_wake.rotate_to_body_axes(&pose.inverse().rotation_matrix());
 
-        let solver_result = match &self.solver {
+        match &self.solver {
             Solver::Iterative(solver) => solver.solve(
                 &self.line_force_model,
-                &felt_ctrl_points_freestream,
+                felt_ctrl_points_freestream,
                 &mut self.frozen_wake,
-                &self.previous_circulation_strength
+                initial_solution,
             ),
-            Solver::Linearized(solver) => {
-                solver.solve(
-                    &self.line_force_model,
-                    &felt_ctrl_points_freestream,
-                    &mut self.frozen_wake,
-                )
-            }
-        };
-
-        // Update the wake model after solving
-        match &mut self.wake_data {
-            WakeData::Dynamic(wake) => {
-                wake.update_after_solving(&solver_result.circulation_strength);
-            },
-            WakeData::QuasiSteady(wake) => {
-                wake.update_strengths(&solver_result.circulation_strength);
-            }
+            Solver::Linearized(solver) => solver.solve(
+                &self.line_force_model,
+                felt_ctrl_points_freestream,
+                &mut self.frozen_wake,
+            ),
         }
-
-        self.previous_circulation_strength = solver_result.circulation_strength.clone();
-
-        solver_result
-    }
-
-    /// Calculates the forces from the solution of [`solve_circulation`](Self::solve_circulation),
-    /// in the body frame, with the given flow acceleration at the control points (in body axes),
-    /// and updates the state of the dynamic stall models, if any.
-    fn result_from_solution(
-        &mut self,
-        solver_result: &SolverResult,
-        ctrl_point_acceleration: &[FrameVector<Body>],
-        time: Float,
-        motion: &AppliedMotion,
-    ) -> SimulationResult {
-        let simulation_result = self.line_force_model.calculate_simulation_result(
-            solver_result,
-            ctrl_point_acceleration,
-            time,
-            motion,
-        );
-
-        // The forces must be calculated before the update, so that they are based on the same
-        // state of the dynamic stall models as the solver
-        self.line_force_model.update_dynamic_stall_state(&simulation_result.force_input);
-
-        simulation_result
     }
 
     /// Serialize the current wake as a legacy VTK PolyData buffer, so the wake geometry and

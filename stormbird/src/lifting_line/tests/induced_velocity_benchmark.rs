@@ -111,7 +111,7 @@ fn induced_velocity_benchmark() {
     run_time_steps(&mut sim, 120, time_step);
 
     let ctrl_points = FramePoint::slice_as_raw(&sim.line_force_model.world_geometry.ctrl_points).to_vec();
-    let strengths = sim.previous_circulation_strength.clone();
+    let strengths = sim.dynamic_state.previous_circulation_strength.clone();
 
     let WakeData::Dynamic(wake) = sim.wake_data.clone() else {
         panic!("Expected a dynamic wake");
@@ -147,7 +147,7 @@ fn induced_velocity_benchmark() {
     run_time_steps(&mut sim_qs, 2, 1.0);
 
     let t_quasi_steady_step = min_time_per_call_us(5, 1, || {
-        sim_qs.previous_circulation_strength = vec![0.0; NR_WINGS * NR_STRIPS];
+        sim_qs.dynamic_state.previous_circulation_strength = vec![0.0; NR_WINGS * NR_STRIPS];
 
         run_time_steps(&mut sim_qs, 1, 1.0);
     });
