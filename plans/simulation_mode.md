@@ -2,55 +2,46 @@
 
 Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 
-**Current state** (updated 2026-12-12, at the end of a session):
+**Current state** (updated 2026-12-13, at the end of a session, after step 4):
 
 - **Plan:** written with the user (2026-12-08 and 2026-12-09): the typestate pattern, the scope,
   the builders with mode-dependent defaults, the interfaces (including the split into two FMUs)
   and the steps. Revised 2026-12-10: the builders stay mode-independent, and **no setting is
-  rejected by the mode** (see [Settings and the mode](#settings-and-the-mode)); the mode-dependent
-  defaults are planned in more detail later.
-- **Step 0** is done (mode types in the core crate).
-- **Step 1** is in progress: the `CompleteSailModel<M>` is done in the core crate (1a), with the
-  steady methods renamed (`simulate`, `simulate_optimal`, ...) and `set_pose` / `set_motion` per
-  mode, and in pystormbird and cstormbird (1b, 1c: `CompleteSailModelSteady` /
-  `CompleteSailModelDynamic`). Open: any other signature changes from the user's review (1a part
-  2), and the FMU split (1e, 1f), which the user does as a dedicated step when everything else is
-  ready.
-- **Step 2** was started before step 1 is complete (decided by the user, 2026-12-12), and is in
-  progress: the lifting line `Simulation<M>` is done in the core crate (2a: methods split by mode,
-  `do_steady_state_step` replaced by a steady `solve`; 2b: the time history only in the dynamic
-  mode, `steady_mode` removed). See [Step 2 decisions](#step-2-decisions) and
-  [Step 2 progress](#step-2-progress).
-- **Revised with the user (2026-12-13): no steady mode for the dynamic wake.** The steady mode
-  only uses the quasi-steady wake, `build::<Steady>()` with a dynamic wake is an error, and the
-  wake type is an associated type of `SimulationMode`. The planned steady-state update of the
-  dynamic wake is dropped, and `steady_state_strength_update` stays a setting of the dynamic wake
-  (time-domain only). See [Step 2 decisions](#step-2-decisions), items 17–23.
-- **Step 3** is done (2026-12-13, one commit together with this update of the plan): `Controller<M>` and
-  `ControllerSetPoints<M>`, with the time-domain settings, state and rate limits only in the
-  dynamic mode (3a), and new damping factors in the set points for both modes (3b). See
-  [Step 3 decisions](#step-3-decisions) and [Step 3 progress](#step-3-progress).
-- Commits so far: `23c64a1` (step 0), `2901732` (1a part 1), `aea0164` (1a part 2, renames and
-  `set_pose` / `set_motion`), `18905e5` (1b and 1c), `f3961e0` (2a and 2b).
+  rejected by the mode** (see [Settings and the mode](#settings-and-the-mode)). Revised
+  2026-12-13: **no steady mode for the dynamic wake**; the steady mode only uses the quasi-steady
+  wake (see [Step 2 decisions](#step-2-decisions), items 17–23).
+- **Done:** step 0 (mode types), step 2 (`Simulation<M>`, the solver defaults per mode, and the
+  Python and C `Simulation` per mode), step 3 (`Controller<M>` and the damping factors) and step 4
+  (the dynamic stall model split into parameters and state, with the state only in the
+  structures that step in time). Step 1 is done apart from the items below. See the decisions and
+  progress sections of each step under [Steps](#steps).
+- **Commits:** `23c64a1` (step 0), `2901732` (1a part 1), `aea0164` (1a part 2, renames and
+  `set_pose` / `set_motion`), `18905e5` (1b and 1c), `f3961e0` (2a and 2b), `c6be8db` (2c),
+  `b202566` (2d), `818bed9` and `2a48ed4` (2e), `7ba045f` (interfaces of step 2), `1589dab`
+  (step 3), `d3f226c` (step 4).
 
-**What does not compile at the moment** (the core crate compiles, and all its tests pass):
+**What does not compile at the moment:** only the lifting line FMU, until the FMU split (1e and
+1f). The core crate, pystormbird, pystormflow, cstormbird and the C++ actuator line compile, and
+all their tests pass.
 
-- the lifting line FMU, until the FMU split (1e and 1f);
-- pystormbird and cstormbird, until their `Simulation` is updated to `Simulation<M>` (only the
-  `Simulation` wrappers fail: `interfaces/cstormbird/src/lifting_line/simulation.rs` and
-  `interfaces/pystormbird/src/lifting_line/simulation.rs`; the complete sail model wrappers
-  compile).
+**What is left**, in an order chosen by the user:
 
-**Next:** 2c (`c6be8db`), 2d (`b202566`) and part 1 of 2e (`818bed9`) are committed; part 2 of
-2e (the mode defaults) is committed together with this update of the plan (2026-12-13). The Rust side is finished before the interfaces (decided with the user,
-2026-12-13, as the API still changes while the work goes on), so the remaining candidates are, in
-an order chosen by the user:
+- **Step 1, part 2 of 1a:** any other signature changes of the complete sail model from the
+  user's review (no known items; the user decides whether anything is left, or whether the item
+  is closed).
+- **Step 1e and 1f: the FMU split** into a shared crate and two FMUs (see [Two FMUs](#two-fmus)
+  and the FMU items in [Open decisions](#open-decisions), which are settled with the user at the
+  start). The FMU code has not been touched since step 1, so it must follow all API changes of
+  steps 1–4 (e.g., `CompleteSailModel<M>`, `Simulation<M>`, `Controller<M>`, the solver
+  builders, and the removed `steady_mode` / `do_steady_state_step`). It does not use the dynamic
+  stall API directly.
+- **Step 5: the book, change logs and the known-bugs list.** The notes for the book collected in
+  each step are listed under step 5 in [Steps](#steps).
+- Open decisions that are not tied to a step: see [Open decisions](#open-decisions) (the default
+  damping factor of the iterative solver, and other mode-dependent defaults).
 
-- in step 1: other signature changes;
-- then the interfaces: the Python and C `Simulation` per mode, and the FMU split (1e, 1f).
-
-(2026-12-13: the interfaces of step 2 and step 3 are done; step 3 is committed; next is step 4
-or the FMU split.)
+After this plan, the motion rework continues with its steps 11 and 12 (see
+[Relation to the motion rework](#relation-to-the-motion-rework)).
 
 **How the work is done:** collaboratively with the user, one small step (or commit) at a time:
 settle the open points of a step with the user before it is implemented, and update this plan as
@@ -797,7 +788,7 @@ regression, unless it is explained and added to this plan before it is accepted.
 
    How the temporary state in 1a is done is settled with the user at the start of the step (see
    [Step 1 decisions](#step-1-decisions), item 2).
-2. [~] **`Simulation<M>`.** Steady solve without time and time step; tracker and pending motion
+2. [x] **`Simulation<M>`.** Steady solve without time and time step; tracker and pending motion
    only in the dynamic mode. The wake per mode: only the quasi-steady wake in the steady mode, and
    `WakeData` (both wake types) in the dynamic mode, with `build::<Steady>()` rejecting a dynamic
    wake (revised 2026-12-13, replacing the steady-state update of the dynamic wake). Remove
@@ -849,6 +840,8 @@ regression, unless it is explained and added to this plan before it is accepted.
    - ~~Steady-state update of the wake~~: dropped (2026-12-13, item 17).
 
    The order of the open sub-steps is decided by the user, with 2c first and the interfaces last.
+   (All sub-steps are done; the step was marked done when the plan was brought up to date after
+   step 4.)
 3. [x] **`Controller<M>`.** Time-domain state and settings only in the dynamic mode.
    `CompleteSailModel<M>` holds a `Controller<M>`; the actuator line uses `Controller<Dynamic>`.
    Done in two parts (see [Step 3 decisions](#step-3-decisions)):
@@ -856,14 +849,51 @@ regression, unless it is explained and added to this plan before it is accepted.
      methods split by mode, no change in results.
    - [x] 3b. Damping factors in the set points, for both modes (off by default, no change in
      results).
-4. [ ] **Dynamic state out of the line force model.** Split the dynamic stall model into
+4. [x] **Dynamic state out of the line force model.** Split the dynamic stall model into
    parameters and state, move the state to `Simulation<Dynamic>` and the actuator line, and pass
    the dynamic inputs to the force calculations explicitly. The steady side can then no longer
-   reach any dynamic state.
+   reach any dynamic state. Done in one commit (decided with the user), see
+   [Step 4 decisions](#step-4-decisions) and [Step 4 progress](#step-4-progress):
+   - [x] 4a. `DynamicStallParameters` in the line force model and `DynamicStallState` in the
+     structures that step in time, given explicitly to the force calculations, with the evaluated
+     states stored in the force input. No change in results.
+   - [x] 4b. The `check_settings` rule against dynamic stall with the quasi-steady wake is removed
+     (Rust and stormbird_setup).
 5. [ ] **Book, change logs and known-bugs list.** In particular `lifting_line/simulation_overview.md`,
    `lifting_line/complete_sail_model.md`, `utils/control_system.md`,
    `sectional_models/dynamic_stall.md` and the interface chapters, and the item about the missing
    separation in `known_missing_features_and_minor_bugs.md`.
+
+   The change logs are already updated in each step (the `0.15.0 - unreleased` entries), so in
+   this step they are only read through for consistency. Notes for the book collected so far
+   (the progress sections of the earlier steps also list what was not updated):
+   - From step 4 (see [Step 4 progress](#step-4-progress)):
+     - `sectional_models/dynamic_stall.md`: "Usage" says that dynamic stall with quasi-steady
+       settings gives an error (now allowed: used in the dynamic mode with both wake types, and
+       allowed but unused in the steady mode); "Internal state and time stepping" describes the
+       old `DynamicStallModel` with the state per wing in the line force model (now
+       `DynamicStallParameters` in the line force model and one `DynamicStallState` per model,
+       owned by `Simulation<Dynamic>` and the `ActuatorLine`), the time step "in the dynamic
+       stall models", the forces "with the same state as in the solver" and the update "based on
+       the angles of attack ... in the force input" (now: evaluated once in the force input,
+       stored in `SectionalForcesInput::dynamic_stall_states`, and committed from there), and the
+       reset in the steady functions of the complete sail model (removed in 2d; a steady
+       simulation has no state); `DynamicStallModel::deficiency_function` is now
+       `DynamicStallParameters::deficiency_function`.
+     - `line_model/building_line_model.md` (around line 86): "only used in dynamic lifting line
+       simulations" is still right, but should say that it is allowed and unused in the steady
+       mode, and with both wake types in the dynamic mode.
+     - `line_model/circulation_strength.md` (around line 49): the velocity is still given to the
+       lift coefficients for the circulation, but the force coefficients after the solve take the
+       evaluated dynamic stall inputs, and the state is an explicit argument.
+     - `actuator_line/simulation_overview.md` (around line 47): the state is owned by the actuator
+       line, and committed from the force input of the last result.
+     - `line_model/move_line_models.md` (around line 42): the force input also holds the evaluated
+       dynamic stall states (only with a dynamic stall state).
+   - `known_missing_features_and_minor_bugs.md`: the item "No explicit separation between steady
+     and dynamic simulations" is solved by steps 1–4 (the FMU still follows in 1e/1f), and the
+     item "Steady-state simulations retain added-mass history" mentions the dynamic stall reset in
+     the steady calls, which no longer exists; check both against the current code.
 
 ### Step 0 decisions
 
@@ -1252,7 +1282,8 @@ Settled with the user (2026-12-13), after an overview of the open questions of s
 28. **No dynamic stall in the steady mode**: the steady solve does not set the dynamic stall time
     step or update its state, and `STEADY_STATE_TIME_STEP` is removed (item 23). The
     `check_settings` rule against dynamic stall with quasi-steady settings is kept until step 4,
-    when the dynamic stall state moves.
+    when the dynamic stall state moves. (Done in step 4: the rule is removed, and a steady
+    simulation has no dynamic stall state, see [Step 4 decisions](#step-4-decisions).)
 29. **Clean-up after 2c:** the time of a steady result is zero (the complete sail model no longer
     writes the iteration number into it; the two steady reference cases are regenerated, in their
     own commit, and recorded in the manifest), and the reset of the dynamic stall models before
@@ -1594,6 +1625,109 @@ Settled with the user (2026-12-13), after a review of 3a and 3b:
   `motion_rework_reference_matches`. pystormbird, cstormbird and the C++ actuator line compile.
   No new `cargo doc` warnings. Change log updated.
 
+### Step 4 decisions
+
+Settled with the user (2026-12-13), after an overview of step 4:
+
+1. **The state is given to the force calculations as an `Option`**:
+   `dynamic_stall: Option<&DynamicStallState>`, as the last argument, where `None` gives the
+   static values (the steady mode, and models without dynamic stall). The dynamic stall model is
+   evaluated deep inside the coefficient functions, which the solvers call in every iteration, so
+   the state must be an argument all the way down.
+2. **One state per line force model, with flat global indices** (one `DynamicStallSegmentState`
+   per line segment of the model), instead of one state per wing.
+3. **The `check_settings` rule against dynamic stall with `SimulationSettings::QuasiSteady` is
+   removed** (this settles the open decision). A time-domain simulation with the quasi-steady
+   wake and dynamic stall is a valid dynamic case, and in the steady mode the dynamic stall
+   settings are allowed but not used (no setting is rejected by the mode).
+4. **The line force model field is renamed** to `dynamic_stall_parameters` (also in
+   `SingleWing`).
+5. **4a (the split) and 4b (the rule) in one commit**, reviewed by the user before this plan was
+   updated.
+
+Proposed and confirmed by the user before the implementation (2026-12-13):
+
+6. The name `DynamicStallModelBuilder` and the JSON are unchanged (the `WingBuilder` field is
+   still `dynamic_stall`); `build` takes no arguments and returns the parameters.
+7. `deficiency_function` is an associated function of `DynamicStallParameters`.
+8. The dynamic stall settings are silently unused in the steady mode (no warning).
+9. pystormbird's `LineForceModel.circulation_strength` passes `None` (static values), as the line
+   force model alone has no state.
+10. The warning in the actuator line about damping with dynamic stall stays.
+11. New tests replace `dynamic_stall_is_not_allowed_in_quasi_steady_simulations`, and the change
+    logs are updated in the same commit.
+
+Settled with the user (2026-12-13), after a review of 4a and 4b:
+
+12. **The evaluated states are stored in the force input**:
+    `SectionalForcesInput::dynamic_stall_states: Vec<Option<DynamicStallSegmentState>>` (`None`
+    for wings without a dynamic stall model; empty without a state, and then not written to
+    JSON). The model is evaluated once per time step, in `sectional_force_input`;
+    `sectional_forces` only takes the input; and `update_dynamic_stall_state` commits the states
+    from the force input, so the new state is exactly the state the forces were computed with.
+    The functions used while solving keep the `Option<&DynamicStallState>` argument, as there is
+    no force input yet.
+13. The pystormbird and cstormbird change logs are not updated, as their API is unchanged (only
+    the accepted settings change, which is in the stormbird and stormbird_setup change logs).
+
+Decided during the implementation (to be reviewed by the user):
+
+14. **`LineForceModel::new_dynamic_stall_state()`** creates the state (`None` without any dynamic
+    stall model), instead of a `DynamicStallState::new(&LineForceModel)`, so that
+    `section_models` does not depend on `line_force_model`. `DynamicStallState::new(nr_segments)`
+    takes the number of line segments.
+15. **`DynamicStallState`** has public `time_step`, `segment_states` and `is_initialized`, and the
+    methods `set_time_step`, `reset`, `previous(index)` (`None` before the first commit, which
+    gives the static values), `non_dimensional_time_step` and `commit` (panics if the number of
+    states is wrong). `DynamicStallParameters::evaluate` takes the state and the global index.
+16. **The state of `Simulation<Dynamic>` is `dynamic_state.dynamic_stall`**, and of the
+    `ActuatorLine` the field `dynamic_stall`. `do_step` takes the state out of the dynamic state
+    during the solve (`take()`), as the solve borrows the whole simulation, and puts it back after
+    the commit. `initialize` resets it.
+17. **The force coefficient functions that are not used while solving take
+    `&[DynamicStallInput]`** instead of the state (and no longer the velocity, which was only used
+    by the dynamic stall model): `amounts_of_stall`, `lift_coefficients_pre_and_post_stall`,
+    `viscous_drag_coefficients`, `viscous_lift_forces` and `sectional_drag_forces`. They were
+    changed rather than duplicated, as they have no other users. New:
+    `dynamic_stall_segment_states` (evaluates the state on all line elements) and
+    `dynamic_stall_inputs_from_segment_states`.
+18. **`update_dynamic_stall_state` panics if the force input has no dynamic stall states** (it was
+    computed without the state), and line elements on wings without a dynamic stall model get the
+    default state, which is never used. `DynamicStallSegmentState` is serializable; no
+    pystormbird or cstormbird getter for the new field.
+19. **stormbird_setup**: its copy of the rule (`SimulationBuilder.check_dynamic_stall`) is removed
+    (the Rust side is the source of truth), and the docstring of `dynamic_stall` in
+    `sail_definition.py` is updated.
+
+### Step 4 progress
+
+- [x] 2026-12-13, 4a and 4b, with the review change (item 12), in commit `d3f226c`.
+  - Rust: `section_models/dynamic_stall/` (`DynamicStallParameters`, `DynamicStallState`, the
+    builder and the tests, with a test helper that holds parameters and state), the line force
+    model (field, builder, `data_update.rs`, `force_calculations.rs`, `corrections/`), the
+    solvers (`Iterative::solve` and `Linearized::solve` take the state), the simulation
+    (`solve_with_frozen_wake` takes the state; the steady `solve` passes `None`), the actuator
+    line, `SectionalForcesInput`, and `check_settings`.
+  - New tests: `dynamic_stall_with_a_quasi_steady_wake_in_the_dynamic_mode` (accepted, with a
+    state, and the max lift in a fast ramp is more than 5 % above the static one);
+    `dynamic_stall_is_not_used_in_the_steady_mode` (exactly the same forces with and without
+    dynamic stall at 5, 35, 10 and 25 degrees, no states in the force input and none in the
+    JSON); `the_new_state_is_the_state_in_the_force_input`; `new_state_is_not_initialized`; and
+    `no_dynamic_stall_state_without_dynamic_stall`.
+  - Tests: `cargo test --release` in stormbird, also with `--features parallel`,
+    `--features single_precision` and `--features padded_spatial_vectors`: all pass (308 tests,
+    306 with single precision, and the doc test), including `motion_rework_reference_matches`,
+    so the results are unchanged (no reference case uses dynamic stall). cstormbird:
+    `cargo test --release` passes. pystormbird, pystormflow and the C++ actuator line compile
+    (`cargo check --tests`). The Python reference matches in all 22 cases (wheel rebuilt).
+    `cargo doc`: only the redundant-link warning that was there before. stormbird_setup: a
+    `SimulationBuilder` with `QuasiSteadySettings` and dynamic stall is accepted; mypy reports
+    only the 4 errors that were there before.
+  - Change logs: stormbird (a breaking-change entry for the split, and a feature entry for
+    dynamic stall with the quasi-steady wake) and stormbird_setup (feature entry).
+  - Not updated: the book (step 5, see the notes under step 5) and the FMU (step 1e/1f; it does
+    not use the dynamic stall API directly).
+
 ## Relation to the motion rework
 
 The remaining steps of the motion rework are step 11 (interfaces) and step 12 (book, change logs,
@@ -1626,13 +1760,9 @@ removal of the reference harness). Decided with the user (2026-12-08):
   quasi-steady wake, `steady_state_strength_update` stays a setting of the dynamic wake, and
   `previous_circulation_strength` stays in both modes, see
   [Step 2 decisions](#step-2-decisions), items 17–23.)
-- The check in `SimulationBuilder::check_settings` that rejects dynamic stall with
-  `SimulationSettings::QuasiSteady` (tied to the wake type, not the mode). With no setting
-  rejected by the mode, dynamic stall is unused in the steady mode, and a time-domain simulation
-  with a quasi-steady wake and dynamic stall is a valid dynamic case, so the check is probably
-  removed (step 2, or step 4 when the dynamic stall state moves). If it is removed, the steady
-  solve must skip the dynamic stall update explicitly (see
-  [Step 2 decisions](#step-2-decisions), item 23).
+- (Settled 2026-12-13: the check in `SimulationBuilder::check_settings` that rejected dynamic
+  stall with `SimulationSettings::QuasiSteady` is removed, and a steady simulation has no dynamic
+  stall state, see [Step 4 decisions](#step-4-decisions), item 3.)
 - A default damping factor of the iterative solver that depends on the discretisation (the width
   of the strips relative to the chord), as a fixed default only converges below a limit (see
   [Step 2 decisions](#step-2-decisions), item 38). To be revisited by the user later.
