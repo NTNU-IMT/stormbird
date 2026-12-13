@@ -5,6 +5,13 @@
 `stormbird/src/lifting_line/tests/reference_data/motion_rework/`). Removed in the last step of the
 rework. The reference is generated from the commit tagged `motion-rework-reference`.
 
+The cases were made for the single lifting line FMU, `stormbird_lifting_line`, before it was split
+into a steady and a dynamic FMU (`plans/simulation_mode.md`, step 1). The time-domain cases are
+here, in the dynamic FMU, and the two steady-state cases (`fmu_steady_state_rotated_pose` and
+`fmu_steady_state_optimize_loading_rotated_pose`) moved to the steady FMU,
+`stormbird_lifting_line_steady`, with their part of the case generator and the rows of the tables
+below.
+
 ## Contents
 
 - `cases/`: one JSON file per case: the FMU parameters file (`parameters`, without `rotation_type`,
@@ -62,16 +69,8 @@ step 11.
 |---|---|---|
 | `fmu_added_mass_variable_time_steps` | 2 | 4 |
 | `fmu_given_body_velocity_as_freestream_degrees` | 3 | 5 |
-| `fmu_steady_state_optimize_loading_rotated_pose` | 8 | 8 |
 
 `fmu_given_body_velocity_as_freestream_degrees` changed with bug fix 3 (step 5): the ship velocity
 is in the freestream and varies in time, and the wake points are now moved with the freestream of
 the current time step instead of the previous one. The largest change is a few `1e-6` of the scale
 of the forces.
-
-`fmu_steady_state_optimize_loading_rotated_pose` did not change with bug fix 8 (step 8): with a
-heading of 20 degrees, the thrust along the body thrust direction and the old thrust along the
-world thrust direction choose the same loading among the tested loadings in all three wind
-conditions, so the result is the same. Bug fix 8 is tested in the stormbird test
-`optimal_steady_state_is_independent_of_the_heading`, where the old thrust chooses another
-loading for a heading of −150 degrees.

@@ -6,7 +6,7 @@
     <Algorithm>fixedStep</Algorithm>
 
     <Simulators>
-        <Simulator name="wing_sails" source="../../stormbird_lifting_line/target/fmu/release/StormbirdLiftingLine.fmu">
+        <Simulator name="wing_sails" source="../../stormbird_lifting_line_dynamic/target/fmu/release/StormbirdLiftingLineDynamic.fmu">
             <InitialValues>
                 <InitialValue variable = "parameters_path"> <String value="stormbird_parameters.json"/> </InitialValue>
 

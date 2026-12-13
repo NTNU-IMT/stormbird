@@ -6,8 +6,9 @@ License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl
 Setup of the Stormbird FMUs.
 """
 
-from .lifting_line_fmu import LiftingLineFmuParameters
+from .lifting_line_fmu import LiftingLineDynamicFmuParameters, LiftingLineSteadyFmuParameters
 
 __all__ = [
-    "LiftingLineFmuParameters",
+    "LiftingLineDynamicFmuParameters",
+    "LiftingLineSteadyFmuParameters",
 ]

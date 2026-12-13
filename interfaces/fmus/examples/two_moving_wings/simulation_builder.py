@@ -16,7 +16,7 @@ from stormbird_setup.circulation_corrections import CirculationCorrectionBuilder
 from stormbird_setup.section_models import SectionModel, Foil
 from stormbird_setup.lifting_line import SimulationBuilder, DynamicSettings, CompleteSailModelBuilder
 from stormbird_setup.wind import WindEnvironment
-from stormbird_setup.fmu import LiftingLineFmuParameters
+from stormbird_setup.fmu import LiftingLineDynamicFmuParameters
 
 
 @dataclass(kw_only=True)
@@ -92,12 +92,12 @@ class LiftingLineSimulation:
             wind_environment = WindEnvironment()
         )
 
-    def fmu_parameters(self) -> LiftingLineFmuParameters:
+    def fmu_parameters(self) -> LiftingLineDynamicFmuParameters:
         '''
         The parameters for the FMU, which contains the complete sail model as well as settings that
         are specific to the FMU.
         '''
-        return LiftingLineFmuParameters(
+        return LiftingLineDynamicFmuParameters(
             sail_model = self.sail_model_builder(),
             use_motion_velocity_linear_as_freestream = True,
             angles_in_degrees = True

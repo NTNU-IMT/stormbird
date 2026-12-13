@@ -2,20 +2,17 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
-//! Functional Mockup Unit (FMU) for dynamic lifting line simulations with the Stormbird library.
+//! Functional Mockup Unit (FMU) for dynamic lifting line simulations with the Stormbird library,
+//! i.e., time-domain simulations, with both quasi-steady and dynamic wakes.
 //!
-//! The FMU is built around the [`CompleteSailModel`] from Stormbird, which is set up from a single
-//! JSON file with parameters. See the README and the Stormbird book for more information.
+//! The FMU is built around the dynamic [`CompleteSailModel`] from Stormbird, which is set up from a
+//! single JSON file with parameters. Steady simulations are done with the steady FMU,
+//! `stormbird_lifting_line_steady`. See the README and the Stormbird book for more information.
 
-mod error_codes;
 mod input_filters;
 mod parameters;
 mod model_scaling;
 mod setup;
-
-use std::f64::consts::PI;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
 
 use fmu_from_struct::prelude::*;
 
@@ -23,27 +20,27 @@ use stormath::spatial_vector::SpatialVector;
 use stormath::rotation::Quaternion;
 use stormath::frame::{FrameVector, RigidBodyVelocity};
 use stormbird::common_utils::frames::World;
+use stormbird::common_utils::simulation_mode::Dynamic;
 
-use stormbird::common_utils::results::simulation::SimulationResult;
 use stormbird::controller::input::ControllerInput;
 use stormbird::lifting_line::complete_sail_model::CompleteSailModel;
 use stormbird::common_utils::motion::{
     BodyVelocityInput, MotionInput as SimulationMotionInput, PoseInput, VelocityInput,
 };
 
-use stormbird::wind::{
-    wind_condition::WindCondition,
-    wind_condition::velocity_variation::VelocityVariation,
-    wind_condition::velocity_variation::power_model::PowerModel,
+use stormbird_fmu_common::error_codes::{self, FmuError};
+use stormbird_fmu_common::inputs;
+use stormbird_fmu_common::outputs::FmuOutputs;
+use stormbird_fmu_common::sail_models;
+use stormbird_fmu_common::{
+    local_wing_angle_inputs, section_models_internal_state_inputs, write_fmu_outputs,
 };
 
-use error_codes::FmuError;
 use input_filters::{InputFilters, MotionInput};
 use parameters::FmuParameters;
 use model_scaling::ModelScaling;
 
-/// The maximum number of sails, given by the number of inputs and outputs for each sail
-pub const MAX_NR_SAILS: usize = 10;
+pub use stormbird_fmu_common::MAX_NR_SAILS;
 
 // Exactly one version of the FMI standard must be selected with the cargo features
 #[cfg(all(feature = "fmi2", feature = "fmi3"))]
@@ -55,8 +52,9 @@ compile_error!("Select the version of the FMI standard with either the 'fmi2' or
 #[derive(Debug, Default, Clone, Fmu)]
 #[cfg_attr(feature = "fmi2", fmu_from_struct(fmi_version = 2))]
 #[cfg_attr(feature = "fmi3", fmu_from_struct(fmi_version = 3))]
-/// FMU for a lifting line model using the Stormbird library.
-pub struct StormbirdLiftingLine {
+/// FMU for dynamic lifting line simulations, i.e., time-domain simulations, using the Stormbird
+/// library.
+pub struct StormbirdLiftingLineDynamic {
     #[fmu_from_struct(parameter)]
     /// Path to the parameters file. If empty, the parameters file is expected to be in the resource
     /// directory of the FMU.
@@ -296,26 +294,28 @@ pub struct StormbirdLiftingLine {
     /// Non public variables containing functionality from the Stormbird library
     parameters: Option<FmuParameters>,
     /// The active sail model, which is a copy of one of the templates
-    sail_model: Option<CompleteSailModel>,
+    sail_model: Option<CompleteSailModel<Dynamic>>,
     /// All the sail models from the parameters file, built but never simulated. They are cloned
     /// when activated, so that the active model always starts from a fresh state.
-    sail_model_templates: Vec<CompleteSailModel>,
+    sail_model_templates: Vec<CompleteSailModel<Dynamic>>,
     input_filters: Option<InputFilters>,
-    time_model_scaling: Option<ModelScaling>
+    time_model_scaling: Option<ModelScaling>,
+    /// The values of the outputs that are the same in both FMUs, which are copied into the output
+    /// fields
+    outputs: FmuOutputs,
 }
 
-impl FmuFunctions for StormbirdLiftingLine {
+impl FmuFunctions for StormbirdLiftingLineDynamic {
     /// Sets up the model. Errors, including panics, are reported through the `error_code` output,
     /// rather than as an error status to the importer.
     fn exit_initialization_mode(&mut self) {
-        let result = catch_unwind(AssertUnwindSafe(|| self.initialize()));
+        let result = error_codes::run_guarded(
+            error_codes::PANIC_DURING_INITIALIZATION,
+            || self.initialize()
+        );
 
-        match result {
-            Ok(Ok(())) => {},
-            Ok(Err(error)) => self.set_error(error),
-            Err(payload) => self.set_error(
-                FmuError::from_panic(error_codes::PANIC_DURING_INITIALIZATION, payload)
-            ),
+        if let Err(error) = result {
+            self.set_error(error);
         }
     }
 
@@ -327,23 +327,22 @@ impl FmuFunctions for StormbirdLiftingLine {
             return;
         }
 
-        let result = catch_unwind(AssertUnwindSafe(|| self.step(current_time, time_step)));
+        let result = error_codes::run_guarded(
+            error_codes::PANIC_DURING_TIME_STEP,
+            || self.step(current_time, time_step)
+        );
 
-        match result {
-            Ok(Ok(())) => {},
-            Ok(Err(error)) => self.set_error(error),
-            Err(payload) => self.set_error(
-                FmuError::from_panic(error_codes::PANIC_DURING_TIME_STEP, payload)
-            ),
+        if let Err(error) = result {
+            self.set_error(error);
         }
     }
 }
 
-impl StormbirdLiftingLine {
+impl StormbirdLiftingLineDynamic {
     /// Stores the error code as output, prints the error message, and removes the sail model, as
     /// its state may be inconsistent after an error. All other outputs are set to zero.
     fn set_error(&mut self, error: FmuError) {
-        eprintln!("Stormbird lifting line FMU, {}", error);
+        eprintln!("Stormbird lifting line dynamic FMU, {}", error);
 
         self.error_code = error.code;
         self.sail_model = None;
@@ -367,17 +366,13 @@ impl StormbirdLiftingLine {
             ));
         };
 
-        let elapsed_time = self.elapsed_time_since_previous_step(
-            current_time,
-            time_step,
-            !parameters.steady_state
-        );
+        let elapsed_time = self.elapsed_time_since_previous_step(current_time, time_step);
 
         // Switch to another sail model if the index has changed. This is done before the motion is
         // updated, so that the new model gets the motion from this time step.
         if self.sail_model_index != self.active_sail_model_index {
             eprintln!(
-                "Stormbird lifting line FMU: switching from sail model {} to {} at time {}",
+                "Stormbird lifting line dynamic FMU: switching from sail model {} to {} at time {}",
                 self.active_sail_model_index, self.sail_model_index, current_time
             );
 
@@ -417,8 +412,11 @@ impl StormbirdLiftingLine {
 
         self.set_control_values(&parameters)?;
 
-        let wind_condition = self.wind_condition(&parameters);
-        let reference_frame_velocity = self.reference_frame_velocity(&parameters, &motion_input);
+        let wind_condition = inputs::wind_condition(
+            parameters.angles_in_degrees,
+            self.wind_velocity,
+            self.wind_direction_coming_from,
+        );
 
         // The true wind. The velocity of the ship is part of the motion, either through the
         // reference frame velocity, or through the change in the pose.
@@ -471,83 +469,47 @@ impl StormbirdLiftingLine {
 
         let model = self.sail_model_mut()?;
 
-        let result = if parameters.steady_state_optimize_loading {
-            model.simulate_optimal_steady_state_condition_with_reference_frame_velocity(
-                &wind_condition,
-                reference_frame_velocity,
-                controller_loading
-            )
-        } else if parameters.steady_state {
-            model.simulate_steady_state_condition_with_reference_frame_velocity(
-                &wind_condition,
-                reference_frame_velocity,
-                controller_loading
-            )
-        } else {
-            model.lifting_line_simulation.do_step(
-                model_time,
-                simulation_time_step,
-                &freestream_velocity
-            )
-        };
+        let result = model.lifting_line_simulation.do_step(
+            model_time,
+            simulation_time_step,
+            &freestream_velocity
+        );
 
-        Self::check_result(&result)?;
+        error_codes::check_result(&result)?;
 
         let flow_measurements = model.flow_measurements_from_simulation_result(
             controller_loading,
             &result
         );
 
-        // In the steady state mode, the controller is applied by the steady state simulation.
-        //
         // The controller uses the communication step size, rather than the time since the previous
         // step, as the sail settings it computes are first used in the next step, at the end of
         // the communication step. The rate limits are therefore applied over this interval.
-        if !parameters.steady_state {
-            model.update_controller(model_time, time_step, &flow_measurements);
-        }
+        model.update_controller(model_time, time_step, &flow_measurements);
 
         self.model_steps_completed += 1;
 
         // The result is in the body frame. The outputs stay in the world frame, as with the old
         // default output coordinate system, until the FMU outputs are moved to the body frame in
-        // step 11 of plans/motion_rework.md
+        // step 1g of plans/simulation_mode.md
         self.set_force_output(&result.to_world());
         self.set_measurement_output(&flow_measurements);
 
         Ok(())
     }
 
-    fn sail_model(&self) -> Result<&CompleteSailModel, FmuError> {
+    fn sail_model(&self) -> Result<&CompleteSailModel<Dynamic>, FmuError> {
         self.sail_model.as_ref().ok_or_else(|| FmuError::new(
             error_codes::MODEL_NOT_INITIALIZED,
             "The sail model is not set up"
         ))
     }
 
-    fn sail_model_mut(&mut self) -> Result<&mut CompleteSailModel, FmuError> {
+    fn sail_model_mut(&mut self) -> Result<&mut CompleteSailModel<Dynamic>, FmuError> {
         self.sail_model.as_mut().ok_or_else(|| FmuError::new(
             error_codes::MODEL_NOT_INITIALIZED,
             "The sail model is not set up"
         ))
-    }
-
-    /// Checks that the forces, moments and input power in the result are finite
-    fn check_result(result: &SimulationResult) -> Result<(), FmuError> {
-        let force = result.integrated_forces_sum();
-        let moment = result.integrated_moments_sum();
-
-        let is_finite = (0..3).all(|i| force[i].is_finite() && moment[i].is_finite()) &&
-            result.input_power_sum().is_finite();
-
-        if is_finite {
-            Ok(())
-        } else {
-            Err(FmuError::new(
-                error_codes::NON_FINITE_RESULT,
-                "The simulation gave forces, moments or input power that are not finite"
-            ))
-        }
     }
 
     /// Sets the control values of the sails from the input, if there is no controller. With a
@@ -555,8 +517,16 @@ impl StormbirdLiftingLine {
     fn set_control_values(&mut self, parameters: &FmuParameters) -> Result<(), FmuError> {
         let nr_sails = self.sail_model()?.get_number_of_sails();
 
-        let local_wing_angles = self.local_wing_angles(parameters, nr_sails);
-        let section_models_internal_state = self.section_models_internal_state(nr_sails);
+        let local_wing_angles = inputs::local_wing_angles(
+            parameters.angles_in_degrees,
+            &local_wing_angle_inputs!(self),
+            nr_sails
+        );
+
+        let section_models_internal_state = inputs::section_models_internal_states(
+            &section_models_internal_state_inputs!(self),
+            nr_sails
+        );
 
         let model_steps_completed = self.model_steps_completed;
 
@@ -575,15 +545,8 @@ impl StormbirdLiftingLine {
     ///
     /// Returns `None` in the first call, as there is no previous call. If the time has not
     /// increased since the previous call, e.g., if the importer repeats a step, `None` is returned,
-    /// so that the communication step size is used instead, and a message is printed if
-    /// `print_message` is true. The message is not needed in the steady state mode, where the time
-    /// is not used.
-    fn elapsed_time_since_previous_step(
-        &mut self,
-        current_time: f64,
-        time_step: f64,
-        print_message: bool
-    ) -> Option<f64> {
+    /// so that the communication step size is used instead, and a message is printed.
+    fn elapsed_time_since_previous_step(&mut self, current_time: f64, time_step: f64) -> Option<f64> {
         let previous_step_time = self.previous_step_time.replace(current_time)?;
 
         let elapsed_time = current_time - previous_step_time;
@@ -591,14 +554,12 @@ impl StormbirdLiftingLine {
         if elapsed_time.is_finite() && elapsed_time > 0.0 {
             Some(elapsed_time)
         } else {
-            if print_message {
-                eprintln!(
-                    "Stormbird lifting line FMU: the time {} is not later than the time of the \
-                    previous step, {}. The communication step size, {}, is used as the time \
-                    since the previous step",
-                    current_time, previous_step_time, time_step
-                );
-            }
+            eprintln!(
+                "Stormbird lifting line dynamic FMU: the time {} is not later than the time of the \
+                previous step, {}. The communication step size, {}, is used as the time since the \
+                previous step",
+                current_time, previous_step_time, time_step
+            );
 
             None
         }
@@ -611,6 +572,8 @@ impl StormbirdLiftingLine {
     /// them again. The filters therefore always get the raw input, also if the importer does not
     /// set an input that has not changed.
     fn motion_input(&mut self, parameters: &FmuParameters) -> MotionInput {
+        let angle = |value: f64| inputs::input_angle(parameters.angles_in_degrees, value);
+
         let raw_input = MotionInput {
             translation: SpatialVector::new(
                 self.translation_x,
@@ -618,9 +581,9 @@ impl StormbirdLiftingLine {
                 self.translation_z
             ),
             rotation: SpatialVector::new(
-                Self::input_angle(parameters, self.rotation_x),
-                Self::input_angle(parameters, self.rotation_y),
-                Self::input_angle(parameters, self.rotation_z),
+                angle(self.rotation_x),
+                angle(self.rotation_y),
+                angle(self.rotation_z),
             ),
             velocity_linear: SpatialVector::new(
                 self.motion_velocity_linear_x,
@@ -628,9 +591,9 @@ impl StormbirdLiftingLine {
                 self.motion_velocity_linear_z,
             ),
             velocity_angular: SpatialVector::new(
-                Self::input_angle(parameters, self.motion_velocity_angular_x),
-                Self::input_angle(parameters, self.motion_velocity_angular_y),
-                Self::input_angle(parameters, self.motion_velocity_angular_z),
+                angle(self.motion_velocity_angular_x),
+                angle(self.motion_velocity_angular_y),
+                angle(self.motion_velocity_angular_z),
             ),
         };
 
@@ -665,8 +628,6 @@ impl StormbirdLiftingLine {
     /// The pose is the translation and rotation from the input. The velocities are found as
     /// follows:
     ///
-    /// - In the steady state mode: no motion (`Static`), as the ship velocity is given as the
-    ///   reference frame velocity.
     /// - With `use_motion_velocity`: the given velocities, also in the first time step. If
     ///   `use_motion_velocity_linear_as_freestream` is true, the linear velocity input is the
     ///   reference frame velocity instead, and the total linear velocity of the sails is the
@@ -693,7 +654,7 @@ impl StormbirdLiftingLine {
             parameters, motion_input, motion_input.velocity_angular
         );
 
-        let use_finite_difference = self.motion_is_initialized && !parameters.steady_state;
+        let use_finite_difference = self.motion_is_initialized;
 
         let reference_frame_velocity = self.reference_frame_velocity(parameters, motion_input);
 
@@ -719,9 +680,7 @@ impl StormbirdLiftingLine {
             (SpatialVector::default(), SpatialVector::default())
         };
 
-        let body_velocity = if parameters.steady_state {
-            BodyVelocityInput::Static
-        } else if parameters.use_motion_velocity {
+        let body_velocity = if parameters.use_motion_velocity {
             // If the linear motion velocity is the reference frame velocity, the sails move with
             // the reference frame and the change in translation relative to it
             let linear = if parameters.use_motion_velocity_linear_as_freestream {
@@ -759,66 +718,15 @@ impl StormbirdLiftingLine {
         Ok(())
     }
 
-    /// Converts an angle from the input to radians, if `angles_in_degrees` is set to true
-    fn input_angle(parameters: &FmuParameters, angle: f64) -> f64 {
-        if parameters.angles_in_degrees {
-            angle.to_radians()
-        } else {
-            angle
-        }
-    }
-
-    /// Converts an angle in radians to the output unit, i.e., degrees if `angles_in_degrees` is
-    /// set to true
-    fn output_angle(parameters: Option<&FmuParameters>, angle: f64) -> f64 {
-        if parameters.is_some_and(|parameters| parameters.angles_in_degrees) {
-            angle.to_degrees()
-        } else {
-            angle
-        }
-    }
-
-    /// Returns the wind direction in radians, within +/- 180 degrees
-    fn wind_direction(&self, parameters: &FmuParameters) -> f64 {
-        let mut wind_direction = Self::input_angle(parameters, self.wind_direction_coming_from);
-
-        if wind_direction < -PI {
-            wind_direction += 2.0 * PI;
-        } else if wind_direction > PI {
-            wind_direction -= 2.0 * PI;
-        }
-
-        wind_direction
-    }
-
-    /// Returns the wind condition from the wind input, with a power model for the velocity
-    /// variation with height
-    fn wind_condition(&self, parameters: &FmuParameters) -> WindCondition {
-        WindCondition {
-            direction_coming_from: self.wind_direction(parameters),
-            velocity_variation: VelocityVariation::PowerModel(
-                PowerModel {
-                    reference_velocity: self.wind_velocity,
-                    reference_height: PowerModel::default_reference_height(),
-                    power_factor: PowerModel::default_power_factor()
-                }
-            ),
-            parallel_gust: None,
-            perpendicular_gust: None,
-            vertical_gust: None
-        }
-    }
-
     /// Returns the reference frame velocity, in world axes. This is the linear motion velocity if
-    /// `use_motion_velocity_linear_as_freestream` is true, or in the steady state mode, and zero
-    /// otherwise. Without it, the velocity of the ship is taken into account through the motion
-    /// of the sails.
+    /// `use_motion_velocity_linear_as_freestream` is true, and zero otherwise. Without it, the
+    /// velocity of the ship is taken into account through the motion of the sails.
     fn reference_frame_velocity(
         &self,
         parameters: &FmuParameters,
         motion_input: &MotionInput
     ) -> FrameVector<World> {
-        if parameters.use_motion_velocity_linear_as_freestream || parameters.steady_state {
+        if parameters.use_motion_velocity_linear_as_freestream {
             FrameVector::from_raw(
                 self.motion_velocity_to_global(parameters, motion_input, motion_input.velocity_linear)
             )
@@ -827,204 +735,36 @@ impl StormbirdLiftingLine {
         }
     }
 
-    /// Returns the local wing angles from the input, in radians, for the given number of sails
-    fn local_wing_angles(&self, parameters: &FmuParameters, nr_sails: usize) -> Vec<f64> {
-        let raw_local_wing_angles = [
-            self.local_wing_angle_1,
-            self.local_wing_angle_2,
-            self.local_wing_angle_3,
-            self.local_wing_angle_4,
-            self.local_wing_angle_5,
-            self.local_wing_angle_6,
-            self.local_wing_angle_7,
-            self.local_wing_angle_8,
-            self.local_wing_angle_9,
-            self.local_wing_angle_10,
-        ];
-
-        raw_local_wing_angles.iter()
-            .take(nr_sails)
-            .map(|angle| Self::input_angle(parameters, *angle))
-            .collect()
+    /// Whether the angles of the inputs and outputs are in degrees. False before the parameters
+    /// are read.
+    fn angles_in_degrees(&self) -> bool {
+        self.parameters.as_ref().is_some_and(|parameters| parameters.angles_in_degrees)
     }
 
-    /// Returns the internal state of the section models from the input, for the given number of
-    /// sails
-    fn section_models_internal_state(&self, nr_sails: usize) -> Vec<f64> {
-        let raw_internal_state = [
-            self.section_models_internal_state_1,
-            self.section_models_internal_state_2,
-            self.section_models_internal_state_3,
-            self.section_models_internal_state_4,
-            self.section_models_internal_state_5,
-            self.section_models_internal_state_6,
-            self.section_models_internal_state_7,
-            self.section_models_internal_state_8,
-            self.section_models_internal_state_9,
-            self.section_models_internal_state_10,
-        ];
-
-        raw_internal_state.iter().take(nr_sails).copied().collect()
+    /// Copies the shared output values into the output fields
+    fn write_outputs(&mut self) {
+        write_fmu_outputs!(self, self.outputs);
     }
 
     /// Sets the forces, moments and input power to zero
     fn set_zero_force_output(&mut self) {
-        self.set_force_and_moment_output(
-            SpatialVector::default(),
-            SpatialVector::default(),
-            &[SpatialVector::default(); MAX_NR_SAILS],
-            &[SpatialVector::default(); MAX_NR_SAILS],
-        );
-
-        self.set_input_power_output(0.0, &[0.0; MAX_NR_SAILS]);
+        self.outputs.set_zero_forces();
+        self.write_outputs();
     }
 
     /// Sets the forces, moments and input power from the result, in the frame of the result
-    fn set_force_output(&mut self, result: &SimulationResult) {
-        let mut sail_forces = [SpatialVector::default(); MAX_NR_SAILS];
-        let mut sail_moments = [SpatialVector::default(); MAX_NR_SAILS];
-        let mut sail_input_power = [0.0; MAX_NR_SAILS];
-
-        for i in 0..result.nr_of_wings().min(MAX_NR_SAILS) {
-            sail_forces[i] = result.integrated_forces[i].total;
-            sail_moments[i] = result.integrated_moments[i].total;
-            sail_input_power[i] = result.input_power[i];
-        }
-
-        self.set_force_and_moment_output(
-            result.integrated_forces_sum(),
-            result.integrated_moments_sum(),
-            &sail_forces,
-            &sail_moments,
-        );
-
-        self.set_input_power_output(result.input_power_sum(), &sail_input_power);
-    }
-
-    /// Sets the input power outputs, both the total and for each sail
-    fn set_input_power_output(&mut self, total: f64, sail_input_power: &[f64; MAX_NR_SAILS]) {
-        self.input_power = total;
-
-        let outputs: [&mut f64; MAX_NR_SAILS] = [
-            &mut self.input_power_sail_1,
-            &mut self.input_power_sail_2,
-            &mut self.input_power_sail_3,
-            &mut self.input_power_sail_4,
-            &mut self.input_power_sail_5,
-            &mut self.input_power_sail_6,
-            &mut self.input_power_sail_7,
-            &mut self.input_power_sail_8,
-            &mut self.input_power_sail_9,
-            &mut self.input_power_sail_10,
-        ];
-
-        for (output, value) in outputs.into_iter().zip(sail_input_power) {
-            *output = *value;
-        }
-    }
-
-    /// Sets the force and moment outputs, both the total and for each sail
-    fn set_force_and_moment_output(
-        &mut self,
-        force: SpatialVector,
-        moment: SpatialVector,
-        sail_forces: &[SpatialVector; MAX_NR_SAILS],
-        sail_moments: &[SpatialVector; MAX_NR_SAILS],
-    ) {
-        self.force_x = force[0];
-        self.force_y = force[1];
-        self.force_z = force[2];
-
-        self.moment_x = moment[0];
-        self.moment_y = moment[1];
-        self.moment_z = moment[2];
-
-        let sail_outputs: [[&mut f64; 6]; MAX_NR_SAILS] = [
-            [&mut self.force_sail_1_x, &mut self.force_sail_1_y, &mut self.force_sail_1_z,
-             &mut self.moment_sail_1_x, &mut self.moment_sail_1_y, &mut self.moment_sail_1_z],
-            [&mut self.force_sail_2_x, &mut self.force_sail_2_y, &mut self.force_sail_2_z,
-             &mut self.moment_sail_2_x, &mut self.moment_sail_2_y, &mut self.moment_sail_2_z],
-            [&mut self.force_sail_3_x, &mut self.force_sail_3_y, &mut self.force_sail_3_z,
-             &mut self.moment_sail_3_x, &mut self.moment_sail_3_y, &mut self.moment_sail_3_z],
-            [&mut self.force_sail_4_x, &mut self.force_sail_4_y, &mut self.force_sail_4_z,
-             &mut self.moment_sail_4_x, &mut self.moment_sail_4_y, &mut self.moment_sail_4_z],
-            [&mut self.force_sail_5_x, &mut self.force_sail_5_y, &mut self.force_sail_5_z,
-             &mut self.moment_sail_5_x, &mut self.moment_sail_5_y, &mut self.moment_sail_5_z],
-            [&mut self.force_sail_6_x, &mut self.force_sail_6_y, &mut self.force_sail_6_z,
-             &mut self.moment_sail_6_x, &mut self.moment_sail_6_y, &mut self.moment_sail_6_z],
-            [&mut self.force_sail_7_x, &mut self.force_sail_7_y, &mut self.force_sail_7_z,
-             &mut self.moment_sail_7_x, &mut self.moment_sail_7_y, &mut self.moment_sail_7_z],
-            [&mut self.force_sail_8_x, &mut self.force_sail_8_y, &mut self.force_sail_8_z,
-             &mut self.moment_sail_8_x, &mut self.moment_sail_8_y, &mut self.moment_sail_8_z],
-            [&mut self.force_sail_9_x, &mut self.force_sail_9_y, &mut self.force_sail_9_z,
-             &mut self.moment_sail_9_x, &mut self.moment_sail_9_y, &mut self.moment_sail_9_z],
-            [&mut self.force_sail_10_x, &mut self.force_sail_10_y, &mut self.force_sail_10_z,
-             &mut self.moment_sail_10_x, &mut self.moment_sail_10_y, &mut self.moment_sail_10_z],
-        ];
-
-        for (i, outputs) in sail_outputs.into_iter().enumerate() {
-            let values = [
-                sail_forces[i][0], sail_forces[i][1], sail_forces[i][2],
-                sail_moments[i][0], sail_moments[i][1], sail_moments[i][2],
-            ];
-
-            for (output, value) in outputs.into_iter().zip(values) {
-                *output = value;
-            }
-        }
+    fn set_force_output(&mut self, result: &stormbird::common_utils::results::simulation::SimulationResult) {
+        self.outputs.set_forces(result);
+        self.write_outputs();
     }
 
     /// Sets the measured flow conditions and the current internal state for each sail as output.
     /// Sails without a measurement, including all sails if the slice is empty, get zero values.
     fn set_measurement_output(&mut self, flow_measurements: &[ControllerInput]) {
-        let mut angles_of_attack = [0.0; MAX_NR_SAILS];
-        let mut velocities = [0.0; MAX_NR_SAILS];
-        let mut apparent_wind_directions = [0.0; MAX_NR_SAILS];
-        let mut internal_states = [0.0; MAX_NR_SAILS];
+        let angles_in_degrees = self.angles_in_degrees();
 
-        let parameters = self.parameters.as_ref();
-
-        for (i, measurement) in flow_measurements.iter().take(MAX_NR_SAILS).enumerate() {
-            angles_of_attack[i] = Self::output_angle(parameters, measurement.angle_of_attack);
-            velocities[i] = measurement.velocity;
-            apparent_wind_directions[i] = Self::output_angle(
-                parameters,
-                measurement.apparent_wind_direction
-            );
-            internal_states[i] = measurement.current_internal_state;
-        }
-
-        let outputs: [(&mut f64, &mut f64, &mut f64, &mut f64); MAX_NR_SAILS] = [
-            (&mut self.angle_of_attack_measurement_1, &mut self.velocity_measurement_1,
-             &mut self.apparent_wind_direction_measurement_1, &mut self.controller_section_models_internal_state_1),
-            (&mut self.angle_of_attack_measurement_2, &mut self.velocity_measurement_2,
-             &mut self.apparent_wind_direction_measurement_2, &mut self.controller_section_models_internal_state_2),
-            (&mut self.angle_of_attack_measurement_3, &mut self.velocity_measurement_3,
-             &mut self.apparent_wind_direction_measurement_3, &mut self.controller_section_models_internal_state_3),
-            (&mut self.angle_of_attack_measurement_4, &mut self.velocity_measurement_4,
-             &mut self.apparent_wind_direction_measurement_4, &mut self.controller_section_models_internal_state_4),
-            (&mut self.angle_of_attack_measurement_5, &mut self.velocity_measurement_5,
-             &mut self.apparent_wind_direction_measurement_5, &mut self.controller_section_models_internal_state_5),
-            (&mut self.angle_of_attack_measurement_6, &mut self.velocity_measurement_6,
-             &mut self.apparent_wind_direction_measurement_6, &mut self.controller_section_models_internal_state_6),
-            (&mut self.angle_of_attack_measurement_7, &mut self.velocity_measurement_7,
-             &mut self.apparent_wind_direction_measurement_7, &mut self.controller_section_models_internal_state_7),
-            (&mut self.angle_of_attack_measurement_8, &mut self.velocity_measurement_8,
-             &mut self.apparent_wind_direction_measurement_8, &mut self.controller_section_models_internal_state_8),
-            (&mut self.angle_of_attack_measurement_9, &mut self.velocity_measurement_9,
-             &mut self.apparent_wind_direction_measurement_9, &mut self.controller_section_models_internal_state_9),
-            (&mut self.angle_of_attack_measurement_10, &mut self.velocity_measurement_10,
-             &mut self.apparent_wind_direction_measurement_10, &mut self.controller_section_models_internal_state_10),
-        ];
-
-        for (i, (angle_of_attack, velocity, apparent_wind_direction, internal_state)) in
-            outputs.into_iter().enumerate()
-        {
-            *angle_of_attack = angles_of_attack[i];
-            *velocity = velocities[i];
-            *apparent_wind_direction = apparent_wind_directions[i];
-            *internal_state = internal_states[i];
-        }
+        self.outputs.set_measurements(flow_measurements, angles_in_degrees);
+        self.write_outputs();
     }
 }
 

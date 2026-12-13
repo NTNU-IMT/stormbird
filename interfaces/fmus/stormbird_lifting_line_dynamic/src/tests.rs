@@ -6,7 +6,8 @@
 
 use super::*;
 
-use std::path::Path;
+use std::f64::consts::PI;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
@@ -51,7 +52,7 @@ fn parameters(nr_sails: usize) -> Value {
 
 /// Writes the content to a file in a temporary folder that is unique for each test
 fn write_file(test_name: &str, content: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join("stormbird_lifting_line_fmu_tests").join(test_name);
+    let folder = std::env::temp_dir().join("stormbird_lifting_line_dynamic_fmu_tests").join(test_name);
 
     std::fs::create_dir_all(&folder).unwrap();
 
@@ -63,8 +64,8 @@ fn write_file(test_name: &str, content: &str) -> PathBuf {
 }
 
 /// Creates the FMU with the parameters file at the given path, and exits the initialization mode
-fn initialized_fmu(parameters_path: &Path) -> StormbirdLiftingLine {
-    let mut fmu = StormbirdLiftingLine {
+fn initialized_fmu(parameters_path: &Path) -> StormbirdLiftingLineDynamic {
+    let mut fmu = StormbirdLiftingLineDynamic {
         parameters_path: parameters_path.to_string_lossy().to_string(),
         wind_velocity: 8.0,
         wind_direction_coming_from: 90.0,
@@ -78,13 +79,13 @@ fn initialized_fmu(parameters_path: &Path) -> StormbirdLiftingLine {
     fmu
 }
 
-fn run_steps(fmu: &mut StormbirdLiftingLine, nr_steps: usize) {
+fn run_steps(fmu: &mut StormbirdLiftingLineDynamic, nr_steps: usize) {
     for i in 0..nr_steps {
         fmu.do_step(i as f64 * TIME_STEP, TIME_STEP);
     }
 }
 
-fn force_magnitude(fmu: &StormbirdLiftingLine) -> f64 {
+fn force_magnitude(fmu: &StormbirdLiftingLineDynamic) -> f64 {
     SpatialVector::new(fmu.force_x, fmu.force_y, fmu.force_z).length()
 }
 
@@ -153,7 +154,7 @@ fn too_many_sails_gives_an_error() {
 
 #[test]
 fn step_without_initialization_gives_an_error() {
-    let mut fmu = StormbirdLiftingLine::default();
+    let mut fmu = StormbirdLiftingLineDynamic::default();
 
     fmu.do_step(0.0, TIME_STEP);
 
@@ -232,12 +233,12 @@ fn panics_during_simulation_are_caught() {
 }
 
 /// The motion of the last time step of the sail model
-fn applied_motion(fmu: &StormbirdLiftingLine) -> stormbird::common_utils::motion::AppliedMotion {
+fn applied_motion(fmu: &StormbirdLiftingLineDynamic) -> stormbird::common_utils::motion::AppliedMotion {
     fmu.sail_model.as_ref().unwrap()
-        .lifting_line_simulation.kinematics.previous_motion().unwrap().clone()
+        .lifting_line_simulation.dynamic_state.kinematics.previous_motion().unwrap().clone()
 }
 
-fn angular_velocity(fmu: &StormbirdLiftingLine) -> SpatialVector {
+fn angular_velocity(fmu: &StormbirdLiftingLineDynamic) -> SpatialVector {
     applied_motion(fmu).angular_velocity_world().raw()
 }
 
@@ -397,139 +398,17 @@ fn body_fixed_angular_velocity_input_is_converted_to_global() {
     );
 }
 
-fn steady_state_parameters(nr_sails: usize) -> Value {
-    let mut parameters = parameters(nr_sails);
-
-    parameters["steady_state"] = json!(true);
-
-    parameters
-}
-
-fn controller_json() -> Value {
-    json!({
-        "set_points": [{
-            "apparent_wind_directions_data": [-3.2, 3.2],
-            "angle_of_attack_data": [0.2, 0.2]
-        }, {
-            "apparent_wind_directions_data": [-3.2, 3.2],
-            "angle_of_attack_data": [0.2, 0.2]
-        }]
-    })
-}
-
-fn force(fmu: &StormbirdLiftingLine) -> SpatialVector {
-    SpatialVector::new(fmu.force_x, fmu.force_y, fmu.force_z)
-}
-
 #[test]
-/// The steady state mode should give the same result as the steady state method of the complete
-/// sail model, with the ship velocity from the linear motion velocity input
-fn steady_state_mode_matches_the_complete_sail_model() {
-    let parameters = steady_state_parameters(2);
+/// The steady state mode is in the steady FMU, so its parameters are unknown fields here
+fn steady_state_parameters_give_an_error() {
+    for name in ["steady_state", "steady_state_optimize_loading"] {
+        let mut steady_state = parameters(2);
+        steady_state[name] = json!(true);
 
-    let path = write_file("steady_state_mode", &parameters.to_string());
+        let path = write_file(name, &steady_state.to_string());
 
-    let mut fmu = initialized_fmu(&path);
-
-    let ship_speed = 6.0;
-
-    fmu.motion_velocity_linear_x = -ship_speed;
-    fmu.controller_loading = 1.0;
-
-    run_steps(&mut fmu, 1);
-
-    assert_eq!(fmu.error_code, error_codes::OK);
-
-    let mut model: CompleteSailModel = serde_json::from_value::<
-        stormbird::lifting_line::complete_sail_model::builder::CompleteSailModelBuilder
-    >(parameters["sail_model"].clone()).unwrap().build().unwrap();
-
-    model.set_local_wing_angles(&[10_f64.to_radians(), 10_f64.to_radians()]);
-
-    let wind_condition = WindCondition {
-        direction_coming_from: 90_f64.to_radians(),
-        velocity_variation: VelocityVariation::PowerModel(PowerModel {
-            reference_velocity: 8.0,
-            reference_height: PowerModel::default_reference_height(),
-            power_factor: PowerModel::default_power_factor(),
-        }),
-        parallel_gust: None,
-        perpendicular_gust: None,
-        vertical_gust: None,
-    };
-
-    let expected = model.simulate_steady_state_condition(&wind_condition, ship_speed, 1.0)
-        .integrated_forces_sum();
-
-    assert!(
-        (force(&fmu) - expected).length() < 1e-6 * expected.length(),
-        "FMU: {:?}, complete sail model: {:?}", force(&fmu), expected
-    );
-}
-
-#[test]
-/// In the steady state mode, the result should not depend on the time step or on earlier steps,
-/// and the motion of the sails should not give any velocity
-fn steady_state_mode_is_independent_of_time() {
-    let mut parameters = steady_state_parameters(2);
-    parameters["sail_model"]["controller"] = controller_json();
-
-    let path = write_file("steady_state_time", &parameters.to_string());
-
-    let mut fmu = initialized_fmu(&path);
-
-    fmu.motion_velocity_linear_x = -6.0;
-    fmu.controller_loading = 1.0;
-
-    fmu.do_step(0.0, TIME_STEP);
-
-    let first = force(&fmu);
-
-    fmu.rotation_x = 5.0;
-    fmu.do_step(TIME_STEP, 10.0 * TIME_STEP);
-
-    fmu.rotation_x = 0.0;
-    fmu.do_step(11.0 * TIME_STEP, 0.01);
-
-    assert_eq!(fmu.error_code, error_codes::OK);
-    assert_eq!(fmu.calculated_motion_velocity_angular_x, 0.0);
-    assert!((force(&fmu) - first).length() < 1e-6 * first.length());
-}
-
-#[test]
-fn steady_state_mode_with_optimized_loading() {
-    let mut parameters = steady_state_parameters(2);
-    parameters["sail_model"]["controller"] = controller_json();
-    parameters["steady_state_optimize_loading"] = json!(true);
-
-    let path = write_file("steady_state_optimize", &parameters.to_string());
-
-    let mut fmu = initialized_fmu(&path);
-
-    fmu.motion_velocity_linear_x = -6.0;
-    fmu.controller_loading = 1.0;
-
-    run_steps(&mut fmu, 1);
-
-    assert_eq!(fmu.error_code, error_codes::OK);
-    assert!(force_magnitude(&fmu) > 0.0);
-}
-
-#[test]
-fn inconsistent_steady_state_settings_give_errors() {
-    let mut dynamic = steady_state_parameters(2);
-    dynamic["sail_model"]["lifting_line_simulation"]["simulation_settings"] = json!({"Dynamic": {}});
-
-    let path = write_file("steady_state_dynamic", &dynamic.to_string());
-
-    assert_eq!(initialized_fmu(&path).error_code, 3);
-
-    let mut optimize_only = parameters(2);
-    optimize_only["steady_state_optimize_loading"] = json!(true);
-
-    let path = write_file("optimize_without_steady_state", &optimize_only.to_string());
-
-    assert_eq!(initialized_fmu(&path).error_code, 3);
+        assert_eq!(initialized_fmu(&path).error_code, 2, "{}", name);
+    }
 }
 
 #[test]
@@ -586,8 +465,8 @@ fn multiple_parameters(sail_models: Vec<Value>) -> Value {
 }
 
 /// Creates the FMU with the given sail model index as input during the initialization
-fn initialized_fmu_with_index(parameters_path: &Path, index: i32) -> StormbirdLiftingLine {
-    let mut fmu = StormbirdLiftingLine {
+fn initialized_fmu_with_index(parameters_path: &Path, index: i32) -> StormbirdLiftingLineDynamic {
+    let mut fmu = StormbirdLiftingLineDynamic {
         parameters_path: parameters_path.to_string_lossy().to_string(),
         wind_velocity: 8.0,
         wind_direction_coming_from: 90.0,
@@ -603,14 +482,14 @@ fn initialized_fmu_with_index(parameters_path: &Path, index: i32) -> StormbirdLi
 }
 
 /// Runs time steps from the given start index
-fn run_steps_from(fmu: &mut StormbirdLiftingLine, start: usize, nr_steps: usize) {
+fn run_steps_from(fmu: &mut StormbirdLiftingLineDynamic, start: usize, nr_steps: usize) {
     for i in start..start + nr_steps {
         fmu.do_step(i as f64 * TIME_STEP, TIME_STEP);
     }
 }
 
 /// The force, moment, power and measurement outputs, to compare two FMUs
-fn all_force_outputs(fmu: &StormbirdLiftingLine) -> Vec<f64> {
+fn all_force_outputs(fmu: &StormbirdLiftingLineDynamic) -> Vec<f64> {
     vec![
         fmu.force_x, fmu.force_y, fmu.force_z, fmu.moment_x, fmu.moment_y, fmu.moment_z,
         fmu.force_sail_1_x, fmu.force_sail_1_y, fmu.force_sail_2_x, fmu.force_sail_2_y,
@@ -618,7 +497,7 @@ fn all_force_outputs(fmu: &StormbirdLiftingLine) -> Vec<f64> {
     ]
 }
 
-fn assert_same_outputs(a: &StormbirdLiftingLine, b: &StormbirdLiftingLine) {
+fn assert_same_outputs(a: &StormbirdLiftingLineDynamic, b: &StormbirdLiftingLineDynamic) {
     for (value_a, value_b) in all_force_outputs(a).iter().zip(all_force_outputs(b)) {
         assert!(
             (value_a - value_b).abs() <= 1e-9 * (1.0 + value_b.abs()),
@@ -820,24 +699,16 @@ fn all_sail_models_are_checked_during_initialization() {
         ["section_points"] = json!([{"x": 0.0, "y": 0.0, "z": 0.0}]);
 
     let cases = [
-        ("check_invalid_model", vec![sail_model_json(1, false), invalid_model], false, 3),
+        ("check_invalid_model", vec![sail_model_json(1, false), invalid_model], 3),
         (
             "check_too_many_sails",
             vec![sail_model_json(1, false), sail_model_json(MAX_NR_SAILS + 1, false)],
-            false,
             error_codes::TOO_MANY_SAILS
-        ),
-        (
-            "check_steady_state",
-            vec![sail_model_json(1, false), sail_model_json(1, true)],
-            true,
-            3
         ),
     ];
 
-    for (name, sail_models, steady_state, expected_code) in cases {
-        let mut parameters = multiple_parameters(sail_models);
-        parameters["steady_state"] = json!(steady_state);
+    for (name, sail_models, expected_code) in cases {
+        let parameters = multiple_parameters(sail_models);
 
         let path = write_file(name, &parameters.to_string());
 
@@ -892,7 +763,7 @@ fn sail_models_serialize_in_the_same_format() {
 // ------------------------------------------------------------------------------------------------
 
 /// The translation of the sails, from the pose of the sail model
-fn translation(fmu: &StormbirdLiftingLine) -> SpatialVector {
+fn translation(fmu: &StormbirdLiftingLineDynamic) -> SpatialVector {
     fmu.sail_model.as_ref().unwrap().lifting_line_simulation.line_force_model.pose.translation().raw()
 }
 
@@ -990,7 +861,7 @@ fn finite_differences_use_the_time_since_the_previous_step() {
 fn finite_differences_use_the_scaled_time_since_the_previous_step() {
     let path = write_file("variable_step_size_scaled", &parameters(2).to_string());
 
-    let mut fmu = StormbirdLiftingLine {
+    let mut fmu = StormbirdLiftingLineDynamic {
         parameters_path: path.to_string_lossy().to_string(),
         time_model_scale: 100.0,
         wind_velocity: 8.0,

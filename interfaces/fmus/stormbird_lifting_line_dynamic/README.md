@@ -1,11 +1,15 @@
-# Functional Mockup Interface (FMI) to run lifting line simulations
+# Functional Mockup Interface (FMI) to run dynamic lifting line simulations
 
-This crate generates a Functional Mockup Unit (FMU) that can execute lifting line simulations in a
-dynamic situation, possibly together with other models that support the
-[FMI-standard](https://fmi-standard.org/). The FMU can be built for either version 2 or version 3 of
-the standard, with version 2 as the default.
+This crate generates a Functional Mockup Unit (FMU), `StormbirdLiftingLineDynamic`, that executes
+lifting line simulations in the time domain, possibly together with other models that support the
+[FMI-standard](https://fmi-standard.org/), e.g., for hybrid experiments or seakeeping. The FMU can
+be built for either version 2 or version 3 of the standard, with version 2 as the default.
 
-The FMU is built around the `CompleteSailModel` in Stormbird, which combines a lifting line
+Steady simulations, where each call to `do_step` is an independent steady state simulation, e.g.,
+in a ship simulator, are done with the separate steady FMU in `../stormbird_lifting_line_steady`.
+The code that is shared by the two FMUs is in the library crate `../stormbird_fmu_common`.
+
+The FMU is built around the dynamic `CompleteSailModel` in Stormbird, which combines a lifting line
 simulation with a wind environment and an optional controller. See the
 [Stormbird book](https://jarlekramer.github.io/stormbird_book_pages/) for more information about the
 model and about how to use the FMU.
@@ -17,26 +21,26 @@ The interface is automatically generated using the `Fmu` derive macro from
 - Install the cargo subcommand that builds and packages FMUs, by running
   `cargo install cargo-fmu-from-struct`
 - Run `cargo fmu-from-struct --release` in this folder. This compiles the library and packages it
-  as `target/fmu/release/StormbirdLiftingLine.fmu`. All arguments except `--resources` and
+  as `target/fmu/release/StormbirdLiftingLineDynamic.fmu`. All arguments except `--resources` and
   `-o/--output` are passed on to `cargo build`, so features can be activated as usual, e.g.,
   `cargo fmu-from-struct --release --features parallel`
 - The version of the FMI standard is selected with the cargo features `fmi2` (default) and `fmi3`.
   Exactly one of them must be active. To build an FMU for version 3, turn off the default feature:
   `cargo fmu-from-struct --release --no-default-features --features fmi3`. Both versions are
   written to the same path by default, so use `-o/--output` to keep both, e.g.,
-  `-o target/fmu/release/StormbirdLiftingLine_fmi3.fmu`. Version 2 is the most tested version.
+  `-o target/fmu/release/StormbirdLiftingLineDynamic_fmi3.fmu`. Version 2 is the most tested version.
 - Optional: to optimize specifically for the local CPU, first set the environment variable
   `RUSTFLAGS="-C target-cpu=native"`. The FMU will then not necessarily run on other computers.
 - Optional: use `--resources <PATH>` to include a folder as the `resources` folder in the FMU, for
   instance with a `parameters.json` file (see below). By default, the `resources` folder in this
   crate is used, if it exists.
-- Copy/move the resulting `StormbirdLiftingLine.fmu` to wherever you like, and load it using your
+- Copy/move the resulting `StormbirdLiftingLineDynamic.fmu` to wherever you like, and load it using your
   preferred FMI simulator to execute. This can for instance be
   [FMPy](https://github.com/CATIA-Systems/FMPy) or the simulator from
   [Open Simulation Platform](https://opensimulationplatform.com/)
 
 A plain `cargo build` compiles the library and writes the model description to
-`target/fmu/stormbird_lifting_line/modelDescription.xml`, where it can be inspected, but does not
+`target/fmu/stormbird_lifting_line_dynamic/modelDescription.xml`, where it can be inspected, but does not
 package the FMU.
 
 ## Input
@@ -71,13 +75,13 @@ specific to the FMU. Only `sail_model` is required:
     "motion_velocity_in_body_fixed_frame": false,
     "use_motion_velocity_linear_as_freestream": false,
     "input_moving_average_window_size": 0,
-    "number_of_iterations_before_building_model": 0,
-    "steady_state": false,
-    "steady_state_optimize_loading": false
+    "number_of_iterations_before_building_model": 0
 }
 ```
 
-The `sail_model` is the JSON representation of a `CompleteSailModelBuilder`, which can be generated
+The `sail_model` is the JSON representation of a `CompleteSailModelBuilder`, which is built in the
+dynamic mode, and can use both quasi-steady and dynamic settings for the lifting line simulation.
+It can be generated
 with the `CompleteSailModelBuilder` class in the
 [stormbird_setup](https://pypi.org/project/stormbird_setup/) Python package. Only the
 `lifting_line_simulation` is required. The `wind_environment` is the default wind environment if
@@ -85,15 +89,15 @@ not given. The `controller` is optional. Without a controller, the local wing an
 states are taken from the inputs of the FMU at every time step. With a controller, the inputs are
 only used as initial values.
 
-The whole parameters file can be set up in Python with the `LiftingLineFmuParameters` class in
+The whole parameters file can be set up in Python with the `LiftingLineDynamicFmuParameters` class in
 [stormbird_setup](https://pypi.org/project/stormbird_setup/), which has all the settings in the file
 as fields, with the same default values as the FMU, and checks that the settings are consistent:
 
 ```python
-from stormbird_setup.fmu import LiftingLineFmuParameters
+from stormbird_setup.fmu import LiftingLineDynamicFmuParameters
 from stormbird_setup.lifting_line import CompleteSailModelBuilder
 
-parameters = LiftingLineFmuParameters(
+parameters = LiftingLineDynamicFmuParameters(
     sail_model = CompleteSailModelBuilder(
         lifting_line_simulation = simulation_builder, # A lifting line SimulationBuilder
     ),
@@ -134,7 +138,7 @@ model, the index must be zero. The index of the model that is simulated is given
 
 All the models are built and checked when the FMU is set up, so errors in any of the models are
 reported at the start of the simulation, rather than when the model is switched to. In the
-`LiftingLineFmuParameters` class in stormbird_setup, `sail_model` can also be given as a list.
+`LiftingLineDynamicFmuParameters` class in stormbird_setup, `sail_model` can also be given as a list.
 
 When the index changes during a simulation, the FMU switches to the new model at the start of the
 next time step. The switch behaves as if the FMU was restarted with the new model:
@@ -193,9 +197,7 @@ The finite differences use the time since the previous call to `do_step`, i.e., 
 the current and the previous input, rather than the communication step size of the current call.
 The same time is used as the time step of the lifting line simulation, e.g., for the acceleration
 of the flow and for moving a dynamic wake. Variable communication step sizes are therefore
-supported, with one exception: the flow acceleration in Stormbird still assumes a constant time
-step, so added mass forces, if turned on (not the default), are not correct with variable step
-sizes. This will be fixed in a later version. In the first time step, and if the time does not
+supported, also for the added mass forces. In the first time step, and if the time does not
 increase from one call to the next, the communication step size is used instead.
 
 If `input_moving_average_window_size` is larger than zero, the translation, rotation and motion
@@ -216,28 +218,11 @@ ship simulator. Otherwise, they are given in the global coordinate system.
 The sails are simulated as long as the velocity they feel, i.e., the wind minus the motion of the
 sails, is not zero. A moving ship in calm wind therefore gives forces.
 
-## Time-domain and steady state mode
-By default, the FMU runs a time-domain simulation, where each call to `do_step` is a time step in
-the lifting line simulation, with the time and time step from the importer. This works with both
-quasi-steady and dynamic settings for the lifting line simulation. A controller, if any, is updated
-once per time step, using all its settings, such as input filters and rate limits, so it may need
-several time steps to reach the set points.
-
-With `"steady_state": true`, each call to `do_step` is instead an independent steady state
-simulation, using the steady state methods of the complete sail model:
-
-- The lifting line simulation must use quasi-steady settings. Dynamic settings give error code 3.
-- The sails are placed at the input translation and rotation, without any motion velocity.
-- The ship velocity is the linear motion velocity input, in the global or body fixed coordinate
-  system, depending on `motion_velocity_in_body_fixed_frame`.
-- With a controller, the model iterates between simulations and controller updates until the
-  controller output has converged, with `controller_loading` as the loading. The time-domain
-  settings of the controller are not used. Without a controller, the local wing angles and
-  internal states from the input are used.
-- With `"steady_state_optimize_loading": true`, the loading that gives the highest effective power
-  is searched for, up to the `controller_loading` input.
-
-The result does not depend on the time, the time step or earlier time steps.
+## Time steps and the controller
+Each call to `do_step` is a time step in the lifting line simulation, with the time and time step
+from the importer. This works with both quasi-steady and dynamic settings for the lifting line
+simulation. A controller, if any, is updated once per time step, using all its settings, such as
+input filters and rate limits, so it may need several time steps to reach the set points.
 
 ## Error codes
 The FMU is designed to not crash, or return an error status to the importer, due to errors in the

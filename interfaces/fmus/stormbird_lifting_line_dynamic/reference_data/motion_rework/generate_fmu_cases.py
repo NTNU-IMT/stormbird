@@ -185,19 +185,12 @@ add_case(
     }),
 )
 
-steady_pose = {
-    "translation_x": 0.0, "translation_y": 0.0, "translation_z": 0.0,
-    "rotation_x": math.radians(3.0), "rotation_y": 0.0, "rotation_z": math.radians(20.0),
-    "motion_velocity_linear_x": -6.0 * math.cos(math.radians(20.0)),
-    "motion_velocity_linear_y": -6.0 * math.sin(math.radians(20.0)),
-    "motion_velocity_linear_z": 0.0,
-}
+# The two steady-state cases (`fmu_steady_state_rotated_pose` and
+# `fmu_steady_state_optimize_loading_rotated_pose`) were made here for the FMU before the split into
+# a steady and a dynamic FMU (plans/simulation_mode.md, step 1). They moved to the steady FMU,
+# `stormbird_lifting_line_steady`, with the part of this script that made them.
 
-for optimize, name, changes in [
-    (False, "fmu_steady_state_rotated_pose", []),
-    (True, "fmu_steady_state_optimize_loading_rotated_pose", [{"bug": 8, "step": 8}]),
-]:
-    add_case(
+add_case(
         name,
         "Steady-state mode" + (" with optimized loading" if optimize else "") + ", quasi-steady, two "
         "foils with controller, a pose with roll and a heading of 20 degrees, ship velocity from the "

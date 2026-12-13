@@ -90,7 +90,7 @@ fn read_cases() -> Vec<FmuCase> {
     }
 }
 
-fn set_input(fmu: &mut StormbirdLiftingLine, name: &str, value: f64) {
+fn set_input(fmu: &mut StormbirdLiftingLineDynamic, name: &str, value: f64) {
     match name {
         "wind_velocity" => fmu.wind_velocity = value,
         "wind_direction_coming_from" => fmu.wind_direction_coming_from = value,
@@ -144,7 +144,7 @@ type StepOutputs = [StepOutput; 2];
 /// default, `Global`). The `Body` outputs are converted from them with the pose of the active sail
 /// model: `F_B = Rᵀ F_W` and `M_B = Rᵀ (M_W − t × F_W)`. The other outputs do not depend on the
 /// output coordinate system.
-fn record(fmu: &StormbirdLiftingLine, time: f64) -> StepOutputs {
+fn record(fmu: &StormbirdLiftingLineDynamic, time: f64) -> StepOutputs {
     let world = record_outputs(fmu, time);
 
     let pose = fmu.sail_model.as_ref()
@@ -184,7 +184,7 @@ fn record(fmu: &StormbirdLiftingLine, time: f64) -> StepOutputs {
 }
 
 /// Records the outputs of the FMU, as they are given by the FMU
-fn record_outputs(fmu: &StormbirdLiftingLine, time: f64) -> StepOutput {
+fn record_outputs(fmu: &StormbirdLiftingLineDynamic, time: f64) -> StepOutput {
     let mut values = BTreeMap::new();
 
     let mut insert = |name: &str, entries: Vec<Vec<f64>>| {
@@ -237,7 +237,7 @@ fn record_outputs(fmu: &StormbirdLiftingLine, time: f64) -> StepOutput {
 /// Runs a case, and returns the outputs of each time step for both output coordinate systems
 fn run_case(case: &FmuCase) -> Vec<StepOutputs> {
     let folder = std::env::temp_dir()
-        .join("stormbird_lifting_line_fmu_motion_rework")
+        .join("stormbird_lifting_line_dynamic_fmu_motion_rework")
         .join(&case.name);
 
     std::fs::create_dir_all(&folder).unwrap();
@@ -246,7 +246,7 @@ fn run_case(case: &FmuCase) -> Vec<StepOutputs> {
 
     std::fs::write(&parameters_path, prepare_parameters(case).to_string()).unwrap();
 
-    let mut fmu = StormbirdLiftingLine {
+    let mut fmu = StormbirdLiftingLineDynamic {
         parameters_path: parameters_path.to_string_lossy().to_string(),
         ..Default::default()
     };

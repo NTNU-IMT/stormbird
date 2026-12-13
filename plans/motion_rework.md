@@ -31,6 +31,11 @@ the `rotation` and `frame` modules are the one way to rotate, see
 (fixed pose from the builder, no motion), and the test of bug fix 10, see
 [Step 10 decisions](#step-10-decisions) and [Step 10 progress](#step-10-progress). **The next step
 is step 11.**
+**The FMU part of step 11 is moved to `plans/simulation_mode.md`, step 1g** (decided with the
+user, 2026-12-13, see its Step 1 decisions, item 23), with a simplified design that replaces the
+FMU item under [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs): only body-fixed
+motion inputs and outputs, no translation inputs, and the linear velocity always as the reference
+frame velocity. The FMU is also split into a steady and a dynamic FMU there.
 New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
@@ -838,8 +843,9 @@ that moving wings later only need the motion input and an update of the affected
   being the same rotation.
 - [x] New fixed-size 3×3 rotation matrix type (the existing `Matrix<T>` is dynamically sized), used
   for fast transformation of many vectors. Computed from the quaternion, not stored as state.
-- [ ] (Step 11.) Averaging of rotations with quaternions, for the moving average filter of the FMU (replaces
-  the averaging of unwrapped Euler angles, see the FMU item below).
+- [ ] (Step 11; moved to `plans/simulation_mode.md`, step 1g.) Averaging of rotations with
+  quaternions, for the moving average filter of the FMU (replaces the averaging of unwrapped Euler
+  angles, see the FMU item below).
 - [x] New `frame` module with the `Frame` trait, `FrameVector<F>`, `FramePoint<F>` (with
   `#[repr(transparent)]`), their arithmetic, `.raw()`/`from_raw`, and zero-copy slice conversion,
   see [Typed frames](#typed-frames).
@@ -915,7 +921,12 @@ that moving wings later only need the motion input and an update of the affected
 
 - [~] pystormbird: replace the motion setters with the motion input; results conversion helpers.
 - [x] cstormbird (and `cstormbird.h`): same, replacing the seven motion functions.
-- [ ] FMU: map inputs to the motion input. The motion velocity inputs are in the body frame by
+- [ ] FMU: **moved to `plans/simulation_mode.md`, step 1g, with a simplified design** (2026-12-13,
+  see its Step 1 decisions, item 23): body-fixed inputs only, no translation inputs, the linear
+  velocity always as the reference frame velocity (its horizontal part), `use_motion_velocity`
+  kept, body-frame outputs, the angular consistency residual, and the quaternion averaging. The
+  text below is the original plan, kept for reference.
+  Original: map inputs to the motion input. The motion velocity inputs are in the body frame by
   default, i.e., (u, v, w) and (p, q, r): the default of `motion_velocity_in_body_fixed_frame`
   changes from `false` to `true` (also in stormbird_setup), and the change of default is stated
   clearly in the change log and the FMU chapter, as setups that rely on the old default change
@@ -1201,7 +1212,8 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
 11. [ ] Interfaces: the remaining interface work that is not forced by an earlier API change
     (new FMU parameters and the replacement of `use_motion_velocity_linear_as_freestream`, the
     consistency residual output, stormbird_setup, the FMU and Python reference comparison), and
-    the stormflow and OpenFOAM checks.
+    the stormflow and OpenFOAM checks. (The FMU parts, including the FMU reference comparison
+    and the FMU classes of stormbird_setup, moved to `plans/simulation_mode.md`, step 1g.)
 12. [ ] Book, change logs, known-bugs list. Check that the permanent tests cover each kind of
     reference case, then remove the reference harness.
 

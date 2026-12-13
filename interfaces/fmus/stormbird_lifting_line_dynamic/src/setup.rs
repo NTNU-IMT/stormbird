@@ -5,21 +5,7 @@
 
 use super::*;
 
-impl StormbirdLiftingLine {
-    /// Function that checks if the parameters file path is set, and if not, sets the default path
-    /// to the resource directory of the FMU.
-    pub fn parameters_path(&self) -> PathBuf {
-        if self.parameters_path.is_empty() {
-            let mut path = self.fmu_info.resource_path.clone();
-
-            path.push("parameters.json");
-
-            path
-        } else {
-            PathBuf::from(&self.parameters_path)
-        }
-    }
-
+impl StormbirdLiftingLineDynamic {
     /// Reads the parameters file and builds all the parts of the model.
     ///
     /// All the sail models in the parameters file are built here, so that errors in any of them are
@@ -27,46 +13,14 @@ impl StormbirdLiftingLine {
     /// simulation. The built models are kept as templates, which are cloned when they are
     /// activated, so that switching is fast and always starts from a fresh state.
     pub fn initialize(&mut self) -> Result<(), FmuError> {
-        let parameters_path = self.parameters_path();
+        let parameters_path = sail_models::parameters_path(
+            &self.parameters_path,
+            &self.fmu_info.resource_path
+        );
 
-        let parameters = FmuParameters::from_json_file(&parameters_path).map_err(|error| {
-            FmuError::new(
-                error.code(),
-                format!(
-                    "Could not read the parameters file {}: {}",
-                    parameters_path.to_string_lossy(),
-                    error
-                )
-            )
-        })?;
+        let parameters: FmuParameters = sail_models::read_parameters(&parameters_path)?;
 
-        parameters.check()?;
-
-        let mut sail_model_templates = Vec::with_capacity(parameters.sail_model.builders().len());
-
-        for (index, builder) in parameters.sail_model.builders().iter().enumerate() {
-            let sail_model = builder.build().map_err(|error| {
-                FmuError::new(
-                    error.code(),
-                    format!("Could not build the sail model with index {}: {}", index, error)
-                )
-            })?;
-
-            let nr_sails = sail_model.get_number_of_sails();
-
-            if nr_sails > MAX_NR_SAILS {
-                return Err(FmuError::new(
-                    error_codes::TOO_MANY_SAILS,
-                    format!(
-                        "The sail model with index {} has {} sails, but the FMU only supports up \
-                        to {} sails",
-                        index, nr_sails, MAX_NR_SAILS
-                    )
-                ));
-            }
-
-            sail_model_templates.push(sail_model);
-        }
+        let sail_model_templates = parameters.sail_model.build::<Dynamic>()?;
 
         if parameters.input_moving_average_window_size > 0 {
             self.input_filters = Some(
@@ -109,20 +63,8 @@ impl StormbirdLiftingLine {
     /// different meaning. Otherwise, the next time step sets the position with zero velocity, as in
     /// the first time step of the FMU.
     pub fn activate_sail_model(&mut self, index: i32, time_offset: f64) -> Result<(), FmuError> {
-        let nr_models = self.sail_model_templates.len();
-
-        let template = usize::try_from(index).ok()
-            .and_then(|index| self.sail_model_templates.get(index))
-            .ok_or_else(|| FmuError::new(
-                error_codes::INVALID_SAIL_MODEL_INDEX,
-                format!(
-                    "The sail model index is {}, but there are only {} sail model(s) in the \
-                    parameters file, with indices from 0 to {}",
-                    index, nr_models, nr_models.saturating_sub(1)
-                )
-            ))?;
-
-        let mut new_model = template.clone();
+        let mut new_model = sail_models::sail_model_template(&self.sail_model_templates, index)?
+            .clone();
 
         let previous_simulation = self.sail_model.as_ref()
             .map(|model| &model.lifting_line_simulation);

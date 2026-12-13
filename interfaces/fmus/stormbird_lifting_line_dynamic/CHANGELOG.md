@@ -1,6 +1,6 @@
-# Change log Stormbird lifting line FMU
+# Change log Stormbird lifting line FMU (dynamic)
 
-This file contains an overview of the changes made to the Stormbird lifting line FMU. See the [Stormbird change log](../../../stormbird/CHANGELOG.md) for changes to the underlying models. The version of the FMU follows the version of Stormbird, except for patch versions with changes to the FMU only, such as 0.14.1, which still depends on Stormbird 0.14.0.
+This file contains an overview of the changes made to the dynamic Stormbird lifting line FMU, `stormbird_lifting_line_dynamic`, which was the only Stormbird lifting line FMU, `stormbird_lifting_line`, before version 0.15.0. See the [Stormbird change log](../../../stormbird/CHANGELOG.md) for changes to the underlying models. The version of the FMU follows the version of Stormbird, except for patch versions with changes to the FMU only, such as 0.14.1, which still depends on Stormbird 0.14.0.
 
 ## 0.15.0 - unreleased
 ### Bug fixes
@@ -12,6 +12,9 @@ This file contains an overview of the changes made to the Stormbird lifting line
 - In sail models with wings that are not straight, or with a wing rotation axis away from the span, the local wing angle now rotates the whole wing, and a change in the wing angle (e.g., from the controller) gives a motion velocity of the wing, see the [Stormbird change log](../../../stormbird/CHANGELOG.md). Straight wings with the default axis are unchanged.
 
 ### Breaking changes
+- The FMU is split into two FMUs, one for each simulation mode of Stormbird 0.15.0: this FMU, `stormbird_lifting_line_dynamic`, for time-domain simulations, and the new steady FMU, `stormbird_lifting_line_steady`, for steady state simulations, which replaces the steady state mode of this FMU (see its change log). The crate, the model name and the FMU file are renamed from `stormbird_lifting_line` / `StormbirdLiftingLine` to `stormbird_lifting_line_dynamic` / `StormbirdLiftingLineDynamic`. The code that is shared by the two FMUs is in the new library crate `stormbird_fmu_common`.
+    - The `steady_state` and `steady_state_optimize_loading` parameters are removed. A parameters file that contains them gives error code 2 (unknown field), also when they are `false`. The inputs and outputs are unchanged.
+    - The sail models are built in the dynamic mode of Stormbird, and get the solver defaults of the dynamic mode, which changes the results of setups that rely on the defaults: without a solver in the settings, the iterative solver is used also with quasi-steady settings (before: the linearized solver), and the iterative solver uses 20 iterations per time step and a damping factor of 0.05 by default with both wakes (before: 40 iterations with dynamic settings, and 1000 iterations and a damping factor of 0.04 with quasi-steady settings). Set the solver explicitly to keep the old behaviour. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
 - The inflow corrections in the sail models have new fields for the directions in the body frame. Sail models with inflow corrections and a non-default `zero_direction_vector` or `wind_rotation_axis` in the wind environment must set them. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
 - The `output_coordinate_system` of the line force model is removed in Stormbird 0.15.0, and sail models in the parameters file that contain it give an error. The force and moment outputs are in the world frame, with the moments about the world origin, as with the old default (`Global`). The Stormbird results are converted to the world frame in the FMU.
 

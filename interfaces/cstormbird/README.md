@@ -14,7 +14,7 @@ Arrays are always owned by the caller. Functions that write to an array take the
 
 ## Error codes
 
-The error codes are the same as in the rest of Stormbird, e.g., the `error_code` output of the [FMU](../fmus/stormbird_lifting_line/). The codes from 1 to 4 are the codes of the errors in Stormbird itself, the codes from 10 to 19 are used by the FMU, and the codes from 20 to 29 are specific to the C interface. The codes are available as constants in the header:
+The error codes are the same as in the rest of Stormbird, e.g., the `error_code` output of the [FMUs](../fmus/). The codes from 1 to 4 are the codes of the errors in Stormbird itself, the codes from 10 to 19 are used by the FMU, and the codes from 20 to 29 are specific to the C interface. The codes are available as constants in the header:
 
 | Code | Constant                        | Meaning                                                                                   |
 |------|---------------------------------|-------------------------------------------------------------------------------------------|

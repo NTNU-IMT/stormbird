@@ -1,5 +1,5 @@
 [package]
-name = "stormbird_lifting_line"
+name = "stormbird_lifting_line_dynamic"
 version = "0.15.0"
 edition = "2021"
 
@@ -8,6 +8,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 fmu_from_struct = "0.3.0"
+
+stormbird_fmu_common = { path = "../stormbird_fmu_common" }
 
 stormbird = { version = "0.15.0", path = "../../../stormbird" }
 stormath = { version = "0.6.0", path = "../../../stormath" }

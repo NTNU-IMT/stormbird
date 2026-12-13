@@ -1,0 +1,12 @@
+[package]
+name = "stormbird_fmu_common"
+version = "0.15.0"
+edition = "2021"
+description = "Code shared by the Stormbird lifting line FMUs"
+publish = false
+
+[dependencies]
+stormbird = { version = "0.15.0", path = "../../../stormbird" }
+stormath = { version = "0.6.0", path = "../../../stormath" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"

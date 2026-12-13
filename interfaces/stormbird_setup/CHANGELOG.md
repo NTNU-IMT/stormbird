@@ -4,6 +4,7 @@ This file contains an overview of the changes made to stormbird_setup, the Pytho
 
 ## 0.15.0 - unreleased
 ### Breaking changes
+- `LiftingLineFmuParameters` is renamed to `LiftingLineDynamicFmuParameters`, for the dynamic lifting line FMU, `StormbirdLiftingLineDynamic`, as the lifting line FMU is split into a dynamic and a steady FMU in version 0.15.0. The `steady_state` and `steady_state_optimize_loading` fields are removed (the steady state mode is the separate steady FMU, see the new `LiftingLineSteadyFmuParameters` below), and so is the check that the steady state mode uses quasi-steady settings.
 - `output_coordinate_system` and the `CoordinateSystem` enum are removed from the `LineForceModelBuilder`, as in Stormbird 0.15.0, where the results are always in the body frame and are converted to the world frame with `to_world`.
 
 - `InflowCorrections` has the new fields `reference_direction`, `rotation_axis` and `apparent_wind_reference_height`, as in Stormbird 0.15.0, where the corrections are applied in the body frame, relative to the ship. The defaults are fixed (`(1, 0, 0)`, `(0, 0, -1)` and 10 m) and do not follow the wind environment, so setups with inflow corrections and a non-default `zero_direction_vector` or `wind_rotation_axis` must set them.
@@ -14,6 +15,7 @@ This file contains an overview of the changes made to stormbird_setup, the Pytho
 - The `solver` of `QuasiSteadySettings` and `DynamicSettings` is `None` by default, and is then not written to the setup, so that Stormbird uses the default solver of the simulation mode (the linearized solver in the steady mode, the iterative solver in the dynamic mode). Before, the defaults were `Linearized()` and `Iterative()`. Requires Stormbird 0.15.0 or newer.
 
 ### Features
+- New `LiftingLineSteadyFmuParameters` class in `stormbird_setup.fmu`, for the parameters file of the new steady lifting line FMU, `StormbirdLiftingLineSteady`, with the fields `sail_model`, `angles_in_degrees` and `optimize_loading` (the old `steady_state_optimize_loading`). It does not check the lifting line settings itself; a dynamic wake is reported as an error by the FMU (Stormbird is the source of truth).
 - Dynamic stall models can be used together with `QuasiSteadySettings`, as in Stormbird 0.15.0, where they are used in dynamic simulations, and allowed, but not used, in steady simulations. Before, `SimulationBuilder` rejected the combination. Requires Stormbird 0.15.0 or newer.
 - New `InflowCorrections.up_direction` and `InflowCorrections.apparent_wind_direction`, which give the up direction of the corrections and the apparent wind direction that the corrections are looked up with.
 - New optional `local_wing_angle_damping_factor` and `wing_internal_state_damping_factor` in `ControllerSetPoints`, larger than zero and at most one, as in Stormbird 0.15.0: only this part of the change towards the set points is used in each controller update, in both simulation modes. `None` by default (the full change), and then not written to the setup. Requires Stormbird 0.15.0 or newer.
