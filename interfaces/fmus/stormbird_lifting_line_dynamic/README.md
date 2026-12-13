@@ -177,6 +177,8 @@ The outputs are:
   internal state of each sail
 - the angular velocity computed from the rotation inputs with finite differences, in body axes,
   `calculated_motion_velocity_angular_*`
+- the magnitude of the angular part of the motion consistency residual,
+  `motion_consistency_residual_angular`, see [Motion](#motion)
 - the index of the active sail model, `active_sail_model_index`
 - the error code, see below
 
@@ -224,6 +226,17 @@ before they are averaged, so that, e.g., headings of 179 and -179 degrees give a
 180 degrees, rather than zero. This assumes that each angle changes less than 180 degrees between
 two time steps. Each angle is averaged independently, which is a good approximation for the short
 windows that the filter is intended for.
+
+With `use_motion_velocity`, the output `motion_consistency_residual_angular` checks that the
+rotation and the angular velocity inputs describe the same motion. It is the magnitude of the
+difference between the angular velocity from the change in the rotation over the time step and the
+average of the angular velocity input at both ends of the time step, in rad/s (also with
+`angles_in_degrees`, as the calculated angular velocity). It is zero, to round-off, for a constant
+angular velocity, and small, of second order in the time step, for other consistent input, while,
+e.g., an angular velocity in world axes instead of body axes, or in the wrong units, gives a
+residual of the size of the error. It is zero without `use_motion_velocity`, as the angular velocity
+from finite differences is consistent by definition, and in the first time step. The FMU does not
+act on the residual; it is up to the user to judge it against the angular velocities of the case.
 
 The sails are simulated as long as the velocity they feel, i.e., the wind minus the motion of the
 sails, is not zero. A moving ship in calm wind therefore gives forces.

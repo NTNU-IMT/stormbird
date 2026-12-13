@@ -25,6 +25,9 @@ This file contains an overview of the changes made to the dynamic Stormbird lift
 - The inflow corrections in the sail models have new fields for the directions in the body frame. Sail models with inflow corrections and a non-default `zero_direction_vector` or `wind_rotation_axis` in the wind environment must set them. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
 - The `output_coordinate_system` of the line force model is removed in Stormbird 0.15.0, and sail models in the parameters file that contain it give an error. The frame of the force and moment outputs is no longer chosen in the sail model; they are always in the body frame (see above).
 
+### Features
+- New output `motion_consistency_residual_angular`: with `use_motion_velocity`, the magnitude of the difference between the angular velocity from the change in the rotation input and the average of the angular velocity input over the time step, in rad/s, which shows if the rotation and the angular velocity inputs do not describe the same motion, e.g., an angular velocity in the wrong axes. Zero with the angular velocity from finite differences, and in the first time step. Uses the motion consistency residual of Stormbird 0.15.0.
+
 ### Other changes
 - The motion input is given to the lifting line simulation with the new motion input of Stormbird 0.15.0. The parameters, inputs and outputs, and the results, are unchanged. The motion is now also stored in time steps where the simulation is not run (the waiting iterations and time steps with zero felt velocity), so that the next finite differences are taken from the last input.
 - With `use_motion_velocity_linear_as_freestream`, and in the steady state mode, the linear motion velocity is given to Stormbird as the velocity of the reference frame, instead of being added to the freestream. The results are unchanged, apart from the inflow corrections (see above).

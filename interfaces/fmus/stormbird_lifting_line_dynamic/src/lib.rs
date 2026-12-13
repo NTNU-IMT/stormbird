@@ -271,6 +271,15 @@ pub struct StormbirdLiftingLineDynamic {
     pub calculated_motion_velocity_angular_y: f64,
     pub calculated_motion_velocity_angular_z: f64,
 
+    /// Magnitude of the angular part of the motion consistency residual, in rad/s: the difference
+    /// between the angular velocity from the change in the rotation input over the time step and
+    /// the average of the given angular velocity input at both ends of the time step. Large values
+    /// indicate that the rotation and the angular velocity inputs do not describe the same motion,
+    /// e.g., an angular velocity in the wrong axes. Zero if `use_motion_velocity` is false, as the
+    /// angular velocity from finite differences is consistent by definition, and in the first time
+    /// step, where there is no previous input.
+    pub motion_consistency_residual_angular: f64,
+
     /// The FmuInfo variable is used by the fmu_from_struct macro to store information given about
     /// the FMU using the FMI-standard. This includes, for instance, the path to the unzipped
     /// resource directory which is later used to set a default path to the parameters file.
@@ -616,7 +625,8 @@ impl StormbirdLiftingLineDynamic {
     /// differences is zero, as there is no previous rotation. Otherwise, a non-zero initial
     /// rotation, e.g., a heading, would give a large angular velocity in the first time step.
     ///
-    /// The angular velocity from finite differences is always computed, and given as output.
+    /// The angular velocity from finite differences is always computed, and given as output, together
+    /// with the magnitude of the angular part of the motion consistency residual.
     fn update_motion(
         &mut self,
         motion_input: &MotionInput,
@@ -667,9 +677,18 @@ impl StormbirdLiftingLineDynamic {
             reference_frame_velocity: Some(reference_frame_velocity),
         })?;
 
+        // Only the angular part of the residual is given, as the linear part has no meaning
+        // without translation
+        let consistency_residual_angular = if use_motion_velocity && motion_is_initialized {
+            simulation.motion_preview(time_step).consistency_residual.angular.raw().length()
+        } else {
+            0.0
+        };
+
         self.calculated_motion_velocity_angular_x = calculated_angular_velocity[0];
         self.calculated_motion_velocity_angular_y = calculated_angular_velocity[1];
         self.calculated_motion_velocity_angular_z = calculated_angular_velocity[2];
+        self.motion_consistency_residual_angular = consistency_residual_angular;
 
         self.motion_is_initialized = true;
 

@@ -1287,6 +1287,17 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
     removed, mypy clean), the `two_moving_wings` example (translation connections and the flag
     removed; checked end to end with a parameters file written by stormbird_setup, with a temporary
     test, removed), README and change logs updated. 157 variables in the packaged FMU.
+  - [x] Part 3, the angular consistency residual output (item 23):
+    `motion_consistency_residual_angular`, the magnitude of the angular part of the residual of
+    the motion that the next step uses (`motion_preview`), in rad/s as the calculated angular
+    velocity. Zero without `use_motion_velocity` (finite differences are consistent by definition,
+    as the motion rework plan says for `FiniteDifference` input; the FMU always gives the motion as
+    `Given`, so the residual of the solver would otherwise be the first-order
+    `½ (ω_n − ω_{n−1})`), and in the first time step (no previous input; the residual would be
+    taken from the builder pose). New tests: a consistent yaw rate with roll gives zero to
+    round-off, an angular velocity in world axes instead of body axes gives the injected error,
+    and finite differences give zero. The harness does not record it (not in the reference).
+    README and change log updated; 158 variables in the packaged FMU.
 
 ### Step 2 decisions
 

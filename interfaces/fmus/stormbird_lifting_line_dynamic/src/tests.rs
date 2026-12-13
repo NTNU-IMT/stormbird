@@ -1026,3 +1026,98 @@ fn the_outputs_are_in_the_body_frame() {
         );
     }
 }
+
+// ------------------------------------------------------------------------------------------------
+// Motion consistency residual
+// ------------------------------------------------------------------------------------------------
+
+/// Runs an FMU with a constant yaw rate around a heading of 90 degrees, in the rotation input, and
+/// the given angular velocity input, in degrees per second, and returns the residual output of
+/// each time step
+fn residuals_with_yaw_rate(
+    test_name: &str,
+    use_motion_velocity: bool,
+    angular_velocity: SpatialVector
+) -> Vec<f64> {
+    let mut given = parameters(2);
+    given["use_motion_velocity"] = json!(use_motion_velocity);
+
+    let path = write_file(test_name, &given.to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    let yaw_rate = 5.0;
+
+    fmu.motion_velocity_angular_x = angular_velocity[0];
+    fmu.motion_velocity_angular_y = angular_velocity[1];
+    fmu.motion_velocity_angular_z = angular_velocity[2];
+
+    let mut residuals = Vec::new();
+
+    for i in 0..5 {
+        let time = i as f64 * TIME_STEP;
+
+        fmu.rotation_x = 10.0;
+        fmu.rotation_z = 90.0 + yaw_rate * time;
+        fmu.do_step(time, TIME_STEP);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        residuals.push(fmu.motion_consistency_residual_angular);
+    }
+
+    residuals
+}
+
+#[test]
+/// A given angular velocity that matches the change in the rotation gives a residual of zero, to
+/// round-off, as the residual is exact for a constant body angular velocity. The yaw rate is around
+/// the world z-axis, which is not a body axis with the roll, so the body angular velocity is
+/// `R_xᵀ (0, 0, r)` with the roll `R_x` (the rotation type is XYZ by default).
+fn consistent_angular_velocity_gives_zero_residual() {
+    let roll = 10_f64.to_radians();
+
+    let consistent = SpatialVector::new(0.0, roll.sin(), roll.cos()) * 5.0;
+
+    let residuals = residuals_with_yaw_rate("consistent_residual", true, consistent);
+
+    assert_eq!(residuals[0], 0.0, "no previous input in the first time step");
+
+    for residual in &residuals[1..] {
+        assert!(*residual < 1e-12, "residuals: {:?}", residuals);
+    }
+}
+
+#[test]
+/// An angular velocity in the wrong axes, here the world axes instead of the body axes, is caught
+/// by the residual, which recovers the injected error: the difference between the body angular
+/// velocity and the given one, as both are constant
+fn angular_velocity_in_the_wrong_axes_gives_a_residual() {
+    let roll = 10_f64.to_radians();
+
+    let world = SpatialVector::new(0.0, 0.0, 5.0);
+    let body = SpatialVector::new(0.0, roll.sin(), roll.cos()) * 5.0;
+
+    let expected = (body - world).length().to_radians();
+
+    let residuals = residuals_with_yaw_rate("wrong_axes_residual", true, world);
+
+    // From the third step, both ends of the time step have the wrong velocity
+    for residual in &residuals[2..] {
+        assert!(
+            (residual - expected).abs() < 1e-9 * expected,
+            "residuals: {:?}, expected: {}", residuals, expected
+        );
+    }
+}
+
+#[test]
+/// With the angular velocity from finite differences, the residual is zero, as it is consistent
+/// by definition, also if the angular velocity input is wrong (it is not used)
+fn finite_differences_give_zero_residual() {
+    let residuals = residuals_with_yaw_rate(
+        "finite_difference_residual", false, SpatialVector::new(3.0, 0.0, 0.0)
+    );
+
+    assert!(residuals.iter().all(|residual| *residual == 0.0), "residuals: {:?}", residuals);
+}
