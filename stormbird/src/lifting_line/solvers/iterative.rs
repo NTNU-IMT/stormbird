@@ -30,104 +30,61 @@ pub enum VariableToUpdate {
     AngleOfAttack
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-/// Builder for the iterative solver in quasi-steady simulations. Uses more iterations and a
-/// lower damping factor by default than the solver in dynamic simulations, as there is no previous
-/// time step to start from.
-pub struct QuasiSteadyIterativeBuilder {
-    /// Maximum number of iterations
-    #[serde(default="QuasiSteadyIterativeBuilder::default_max_iterations_per_time_step")]
+/// The defaults of the iterative solver that depend on the
+/// [simulation mode](crate::common_utils::simulation_mode), i.e., the values that an
+/// [`IterativeBuilder`] uses for the fields that are not set.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IterativeSolverDefaults {
+    /// Maximum number of iterations in each solution
     pub max_iterations_per_time_step: usize,
     /// Damping factor for the update of the variable in each iteration
-    #[serde(default="QuasiSteadyIterativeBuilder::default_damping_factor")]
     pub damping_factor: Float,
-    /// The solver stops when the average absolute residual is below this value
-    #[serde(default="Iterative::default_residual_tolerance_absolute")]
-    pub residual_tolerance_absolute: Float,
-    /// The solver stops when the maximum change in the circulation strength is below this value
-    #[serde(default="Iterative::default_strength_difference_tolerance")]
-    pub strength_difference_tolerance: Float,
-    /// How the induced velocities are used, including optional empirical corrections
-    #[serde(default)]
-    pub induced_velocities: InducedVelocitySettings,
-    /// If true, the iterations start from the solution of the linearized solver
-    #[serde(default)]
+    /// Whether the iterations start from the solution of the linearized solver
     pub start_with_linearized_solution: bool,
-    /// Factor multiplied with the initial solution before the iterations start
-    #[serde(default="QuasiSteadyIterativeBuilder::default_one")]
-    pub correction_factor_initial_solution: Float,
-    /// The variable to update in each iteration
-    #[serde(default)]
-    pub variable_to_update: VariableToUpdate
-}
-
-impl QuasiSteadyIterativeBuilder {
-    /// Default maximum number of iterations (1000)
-    pub fn default_max_iterations_per_time_step() -> usize {1000}
-    /// Default damping factor (0.04)
-    pub fn default_damping_factor() -> Float {0.04}
-    /// Returns 1.0. Used as the default value for factors.
-    pub fn default_one() -> Float {1.0}
-
-    /// Builds the iterative solver
-    pub fn build(&self) -> Iterative {
-        Iterative {
-            max_iterations_per_time_step: self.max_iterations_per_time_step,
-            damping_factor: self.damping_factor,
-            residual_tolerance_absolute: self.residual_tolerance_absolute,
-            strength_difference_tolerance: self.strength_difference_tolerance,
-            induced_velocities: self.induced_velocities.clone(),
-            use_raw_circulation_during_iterations: false,
-            start_with_linearized_solution: self.start_with_linearized_solution,
-            correction_factor_initial_solution: self.correction_factor_initial_solution,
-            variable_to_update: self.variable_to_update
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Settings for the iterative lifting line solver, which finds the circulation strength with a
-/// damped fixed-point iteration
-pub struct Iterative {
-    /// Maximum number of iterations in each time step
-    #[serde(default="Iterative::default_max_iterations_per_time_step")]
-    pub max_iterations_per_time_step: usize,
-    /// Damping factor for the update of the variable in each iteration
-    #[serde(default="Iterative::default_damping_factor")]
-    pub damping_factor: Float,
-    /// The solver stops when the average absolute residual is below this value
-    #[serde(default="Iterative::default_residual_tolerance_absolute")]
+/// Builder for the [`Iterative`] solver.
+///
+/// The fields that are `None` get the defaults of the simulation mode when the solver is built,
+/// see [`IterativeSolverDefaults`]. A value that is set is used in both modes. `None` is kept
+/// when the builder is serialized, so that a setup file does not fix the defaults of one mode.
+pub struct IterativeBuilder {
+    /// Maximum number of iterations in each solution. Default depends on the mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_iterations_per_time_step: Option<usize>,
+    /// Damping factor for the update of the variable in each iteration. Default depends on the
+    /// mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damping_factor: Option<Float>,
+    /// The solver stops when the average absolute residual is below this value (default 1e-4)
+    #[serde(default="IterativeBuilder::default_residual_tolerance_absolute")]
     pub residual_tolerance_absolute: Float,
     /// The solver stops when the maximum change in the circulation strength is below this value
-    #[serde(default="Iterative::default_strength_difference_tolerance")]
+    /// (default 1e-6)
+    #[serde(default="IterativeBuilder::default_strength_difference_tolerance")]
     pub strength_difference_tolerance: Float,
     /// How the induced velocities are used, including optional empirical corrections
     #[serde(default)]
     pub induced_velocities: InducedVelocitySettings,
     /// If true, the circulation corrections in the line force model are not applied during the
-    /// iterations
-    #[serde(default="Iterative::default_use_raw_circulation_during_iterations")]
-    pub use_raw_circulation_during_iterations: bool,
-    /// If true, the iterations start from the solution of the linearized solver
+    /// iterations (default false)
     #[serde(default)]
-    pub start_with_linearized_solution: bool,
-    /// Factor multiplied with the initial solution before the iterations start
-    #[serde(default="Iterative::default_one")]
+    pub use_raw_circulation_during_iterations: bool,
+    /// If true, the iterations start from the solution of the linearized solver. Default depends
+    /// on the mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_with_linearized_solution: Option<bool>,
+    /// Factor multiplied with the initial solution before the iterations start (default 1.0)
+    #[serde(default="IterativeBuilder::default_one")]
     pub correction_factor_initial_solution: Float,
     /// The variable to update in each iteration
     #[serde(default)]
     pub variable_to_update: VariableToUpdate
 }
 
-impl Iterative {
-    /// Default value for `use_raw_circulation_during_iterations` (false)
-    pub fn default_use_raw_circulation_during_iterations() -> bool {false}
-    /// Default maximum number of iterations in each time step (40)
-    pub fn default_max_iterations_per_time_step() -> usize {40}
-    /// Default damping factor (0.05)
-    pub fn default_damping_factor() -> Float {0.05}
+impl IterativeBuilder {
     /// Default tolerance for the residual (1e-4)
     pub fn default_residual_tolerance_absolute() -> Float {1e-4}
     /// Default tolerance for the change in the circulation strength (1e-6)
@@ -135,6 +92,66 @@ impl Iterative {
     /// Returns 1.0. Used as the default value for factors.
     pub fn default_one() -> Float {1.0}
 
+    /// Builds the iterative solver, with the given defaults for the fields that are not set
+    pub fn build_with_defaults(&self, defaults: &IterativeSolverDefaults) -> Iterative {
+        Iterative {
+            max_iterations_per_time_step: self.max_iterations_per_time_step
+                .unwrap_or(defaults.max_iterations_per_time_step),
+            damping_factor: self.damping_factor.unwrap_or(defaults.damping_factor),
+            residual_tolerance_absolute: self.residual_tolerance_absolute,
+            strength_difference_tolerance: self.strength_difference_tolerance,
+            induced_velocities: self.induced_velocities.clone(),
+            use_raw_circulation_during_iterations: self.use_raw_circulation_during_iterations,
+            start_with_linearized_solution: self.start_with_linearized_solution
+                .unwrap_or(defaults.start_with_linearized_solution),
+            correction_factor_initial_solution: self.correction_factor_initial_solution,
+            variable_to_update: self.variable_to_update
+        }
+    }
+}
+
+impl Default for IterativeBuilder {
+    fn default() -> Self {
+        Self {
+            max_iterations_per_time_step: None,
+            damping_factor: None,
+            residual_tolerance_absolute: Self::default_residual_tolerance_absolute(),
+            strength_difference_tolerance: Self::default_strength_difference_tolerance(),
+            induced_velocities: InducedVelocitySettings::default(),
+            use_raw_circulation_during_iterations: false,
+            start_with_linearized_solution: None,
+            correction_factor_initial_solution: Self::default_one(),
+            variable_to_update: VariableToUpdate::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+/// The iterative lifting line solver, which finds the circulation strength with a damped
+/// fixed-point iteration. Built from an [`IterativeBuilder`], with all values set.
+pub struct Iterative {
+    /// Maximum number of iterations in each solution
+    pub max_iterations_per_time_step: usize,
+    /// Damping factor for the update of the variable in each iteration
+    pub damping_factor: Float,
+    /// The solver stops when the average absolute residual is below this value
+    pub residual_tolerance_absolute: Float,
+    /// The solver stops when the maximum change in the circulation strength is below this value
+    pub strength_difference_tolerance: Float,
+    /// How the induced velocities are used, including optional empirical corrections
+    pub induced_velocities: InducedVelocitySettings,
+    /// If true, the circulation corrections in the line force model are not applied during the
+    /// iterations
+    pub use_raw_circulation_during_iterations: bool,
+    /// If true, the iterations start from the solution of the linearized solver
+    pub start_with_linearized_solution: bool,
+    /// Factor multiplied with the initial solution before the iterations start
+    pub correction_factor_initial_solution: Float,
+    /// The variable to update in each iteration
+    pub variable_to_update: VariableToUpdate
+}
+
+impl Iterative {
     /// Solves for the circulation strength, starting from the initial solution.
     ///
     /// The solver works in the body frame: the felt freestream velocity must be in body axes, and
@@ -403,35 +420,4 @@ impl Iterative {
     }
 
     
-}
-
-impl Default for Iterative {
-    fn default() -> Self {
-        Iterative {
-            max_iterations_per_time_step: Iterative::default_max_iterations_per_time_step(),
-            damping_factor: Iterative::default_damping_factor(),
-            residual_tolerance_absolute: Iterative::default_residual_tolerance_absolute(),
-            strength_difference_tolerance: Iterative::default_strength_difference_tolerance(),
-            induced_velocities: InducedVelocitySettings::default(),
-            use_raw_circulation_during_iterations: Iterative::default_use_raw_circulation_during_iterations(),
-            start_with_linearized_solution: false,
-            correction_factor_initial_solution: Iterative::default_one(),
-            variable_to_update: VariableToUpdate::default()
-        }
-    }
-}
-
-impl Default for QuasiSteadyIterativeBuilder {
-    fn default() -> Self {
-        QuasiSteadyIterativeBuilder {
-            max_iterations_per_time_step: QuasiSteadyIterativeBuilder::default_max_iterations_per_time_step(),
-            damping_factor: QuasiSteadyIterativeBuilder::default_damping_factor(),
-            residual_tolerance_absolute: Iterative::default_residual_tolerance_absolute(),
-            strength_difference_tolerance: Iterative::default_strength_difference_tolerance(),
-            induced_velocities: InducedVelocitySettings::default(),
-            start_with_linearized_solution: false,
-            correction_factor_initial_solution: QuasiSteadyIterativeBuilder::default_one(),
-            variable_to_update: VariableToUpdate::default()
-        }
-    }
 }

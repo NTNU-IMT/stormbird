@@ -10,7 +10,7 @@ use crate::lifting_line::simulation_builder::{
     SimulationSettings,
     QuasiSteadySettings,
 };
-use crate::lifting_line::solvers::QuasiSteadySolverBuilder;
+use crate::lifting_line::solvers::SolverBuilder;
 use crate::lifting_line::solvers::linearized::{Linearized, InducedVelocityCorrectionMethod};
 
 use stormath::type_aliases::Float;
@@ -62,7 +62,7 @@ fn lift_coefficients_with_settings(
             reference_frame_velocity: Default::default(),
             line_force_model,
             simulation_settings: SimulationSettings::QuasiSteady(QuasiSteadySettings {
-                solver: QuasiSteadySolverBuilder::Linearized(solver.clone()),
+                solver: Some(SolverBuilder::Linearized(solver.clone())),
                 ..Default::default()
             })
         }.build().unwrap();
@@ -157,7 +157,7 @@ fn viscous_lift_in_the_circulation_keeps_the_post_stall_lift() {
 /// of the linearized solver should not include this component, so that the angles of
 /// attack and the forces are the same as for the iterative solver, which always removes it.
 fn a_pitched_wing_gives_the_same_angles_of_attack_with_both_solvers() {
-    use crate::lifting_line::solvers::iterative::QuasiSteadyIterativeBuilder;
+    use crate::lifting_line::solvers::iterative::IterativeBuilder;
     use super::test_setup::RectangularWing;
 
     let pitch = Float::to_radians(30.0);
@@ -176,9 +176,9 @@ fn a_pitched_wing_gives_the_same_angles_of_attack_with_both_solvers() {
         let mut settings = QuasiSteadySettings::default();
 
         if iterative {
-            settings.solver = QuasiSteadySolverBuilder::Iterative(
-                QuasiSteadyIterativeBuilder::default()
-            );
+            settings.solver = Some(SolverBuilder::Iterative(
+                IterativeBuilder::default()
+            ));
         }
 
         let mut simulation = SimulationBuilder::new(

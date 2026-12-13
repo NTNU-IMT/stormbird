@@ -8,7 +8,7 @@ use crate::lifting_line::prelude::*;
 use crate::common_utils::simulation_mode::Dynamic;
 
 use crate::lifting_line::solvers::{
-    QuasiSteadySolverBuilder,
+    SolverBuilder,
     linearized::Linearized
 };
 use crate::lifting_line::simulation_builder::{
@@ -64,7 +64,7 @@ fn wing_sails_speed_test() {
     }
 
     let settings = QuasiSteadySettings{
-        solver: QuasiSteadySolverBuilder::Linearized(Linearized::default()),
+        solver: Some(SolverBuilder::Linearized(Linearized::default())),
         ..Default::default()
     };
 

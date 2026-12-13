@@ -14,6 +14,7 @@ use crate::lifting_line::wake::{
 };
 
 use crate::lifting_line::wake::settings::QuasiSteadyWakeSettings;
+use crate::lifting_line::solvers::iterative::{IterativeBuilder, IterativeSolverDefaults};
 
 use super::simulation::Simulation;
 
@@ -25,11 +26,11 @@ use crate::error::Error;
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields)]
-/// Settings for a quasi-steady simulation.
+/// Settings for a simulation with a quasi-steady wake.
 pub struct QuasiSteadySettings {
-    /// Builder for the solver
-    #[serde(default)]
-    pub solver: QuasiSteadySolverBuilder,
+    /// Builder for the solver. The default (`None`) depends on the simulation mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solver: Option<SolverBuilder>,
     /// Settings for the quasi-steady wake
     #[serde(default)]
     pub wake: QuasiSteadyWakeSettings,
@@ -37,11 +38,11 @@ pub struct QuasiSteadySettings {
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields)]
-/// Settings for a dynamic simulation.
+/// Settings for a simulation with a dynamic wake. Only used in the dynamic simulation mode.
 pub struct DynamicSettings {
-    /// The solver
-    #[serde(default)]
-    pub solver: Solver,
+    /// Builder for the solver. The default (`None`) depends on the simulation mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solver: Option<SolverBuilder>,
     /// Builder for the dynamic wake
     #[serde(default)]
     pub wake: DynamicWakeBuilder,
@@ -50,16 +51,17 @@ pub struct DynamicSettings {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
-/// Enum that determines what type of simulation to run. 
-/// 
-/// Both quasi-steady and dynamic simulations are supported. The settings for each simulation type 
-/// is stored as a member variable of each variant.
+/// The wake model of the simulation, together with the settings of the wake and the solver.
+///
+/// The variant chooses the *wake*, not the [simulation mode](crate::common_utils::simulation_mode),
+/// which is chosen when the simulation is built. Both variants can be used in the dynamic mode,
+/// while the steady mode can only use `QuasiSteady`.
 pub enum SimulationSettings {
-    /// Quasi-steady simulation, where the wake is made of horseshoe vortices aligned with the
-    /// freestream in each time step
+    /// Quasi-steady wake, made of horseshoe vortices aligned with the felt freestream in each
+    /// solution
     QuasiSteady(QuasiSteadySettings),
-    /// Dynamic simulation, where the wake is made of vortex panels that are shed from the wings and
-    /// moved with the flow
+    /// Dynamic wake, made of vortex panels that are shed from the wings and moved with the flow in
+    /// each time step. Only in the dynamic mode.
     Dynamic(DynamicSettings),
 }
 
@@ -170,14 +172,29 @@ impl SimulationBuilder {
 
         let frozen_wake = FrozenWake::initialize(line_force_model.wing_indices.clone());
 
-        let solver = match &self.simulation_settings {
-            SimulationSettings::Dynamic(settings) => {
-                settings.solver.clone()
-            },
-            SimulationSettings::QuasiSteady(settings) => {
-                settings.solver.build()
-            }
+        // **Temporary**: the defaults of the solver depend on the wake type, as before the
+        // builders with mode-dependent defaults. Replaced by the defaults of the mode in the
+        // following commit.
+        let (solver_builder, iterative_defaults) = match &self.simulation_settings {
+            SimulationSettings::QuasiSteady(settings) => (
+                settings.solver.clone().unwrap_or(SolverBuilder::Linearized(Default::default())),
+                IterativeSolverDefaults {
+                    max_iterations_per_time_step: 1000,
+                    damping_factor: 0.04,
+                    start_with_linearized_solution: false,
+                },
+            ),
+            SimulationSettings::Dynamic(settings) => (
+                settings.solver.clone().unwrap_or(SolverBuilder::Iterative(IterativeBuilder::default())),
+                IterativeSolverDefaults {
+                    max_iterations_per_time_step: 40,
+                    damping_factor: 0.05,
+                    start_with_linearized_solution: false,
+                },
+            ),
         };
+
+        let solver = solver_builder.build_with_defaults(&iterative_defaults);
 
         Ok(Simulation::from_parts(
             line_force_model,

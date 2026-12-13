@@ -10,9 +10,8 @@ use crate::lifting_line::simulation_builder::{
     QuasiSteadySettings,
 };
 use crate::lifting_line::solvers::{
-    Solver,
-    QuasiSteadySolverBuilder,
-    iterative::{Iterative, QuasiSteadyIterativeBuilder},
+    SolverBuilder,
+    iterative::IterativeBuilder,
     velocity_corrections::InducedVelocitySettings,
 };
 
@@ -124,10 +123,10 @@ fn relative_lift_error_for_two_sails_far_apart(
 /// with multiple sails, but correct with only one sail.
 fn no_self_induced_velocity() {
     let settings = DynamicSettings{
-        solver: Solver::Iterative(Iterative {
+        solver: Some(SolverBuilder::Iterative(IterativeBuilder {
             induced_velocities: neglect_self_induced_velocities(),
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     };
 
@@ -145,10 +144,10 @@ fn no_self_induced_velocity() {
 /// that the setting is part of the solver rather than the dynamic wake.
 fn no_self_induced_velocity_quasi_steady() {
     let settings = QuasiSteadySettings {
-        solver: QuasiSteadySolverBuilder::Iterative(QuasiSteadyIterativeBuilder {
+        solver: Some(SolverBuilder::Iterative(IterativeBuilder {
             induced_velocities: neglect_self_induced_velocities(),
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     };
 

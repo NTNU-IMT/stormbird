@@ -20,7 +20,7 @@ use crate::lifting_line::simulation_builder::{
     DynamicSettings, QuasiSteadySettings, SimulationBuilder, SimulationSettings,
 };
 use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
-use crate::lifting_line::solvers::{QuasiSteadySolverBuilder, iterative::QuasiSteadyIterativeBuilder};
+use crate::lifting_line::solvers::{SolverBuilder, iterative::IterativeBuilder};
 use crate::test_utils::tolerance;
 
 use super::test_setup::RectangularWing;
@@ -337,10 +337,10 @@ fn steady_simulation_requires_quasi_steady_wake() {
 fn steady_solve_is_repeatable() {
     let mut iterative_builder = builder();
     iterative_builder.simulation_settings = SimulationSettings::QuasiSteady(QuasiSteadySettings {
-        solver: QuasiSteadySolverBuilder::Iterative(QuasiSteadyIterativeBuilder {
-            max_iterations_per_time_step: 5,
+        solver: Some(SolverBuilder::Iterative(IterativeBuilder {
+            max_iterations_per_time_step: Some(5),
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     });
 

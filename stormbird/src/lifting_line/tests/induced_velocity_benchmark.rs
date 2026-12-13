@@ -15,8 +15,8 @@ use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 
 use crate::lifting_line::solvers::{
-    QuasiSteadySolverBuilder,
-    iterative::QuasiSteadyIterativeBuilder,
+    SolverBuilder,
+    iterative::IterativeBuilder,
 };
 use crate::lifting_line::simulation::Simulation;
 use crate::common_utils::simulation_mode::Dynamic;
@@ -139,7 +139,7 @@ fn induced_velocity_benchmark() {
     let mut sim_qs = SimulationBuilder::new(
         line_force_model_builder(),
         SimulationSettings::QuasiSteady(QuasiSteadySettings {
-            solver: QuasiSteadySolverBuilder::Iterative(QuasiSteadyIterativeBuilder::default()),
+            solver: Some(SolverBuilder::Iterative(IterativeBuilder::default())),
             ..Default::default()
         })
     ).build().unwrap();

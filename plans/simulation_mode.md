@@ -1261,6 +1261,38 @@ Settled with the user (2026-12-13), after an overview of the open questions of s
       the implementation.
 31. **The mode types are exported in the `common_utils` prelude** (open since step 0).
 
+Settled with the user (2026-12-13), for the solver builders with mode-dependent defaults (2e),
+from a design that was reviewed first:
+
+32. **One `SolverBuilder`** (`Iterative(IterativeBuilder)` / `Linearized(Linearized)`) replaces
+    `QuasiSteadySolverBuilder` and the serialized `Solver`, and `IterativeBuilder` replaces
+    `QuasiSteadyIterativeBuilder`. `QuasiSteadySettings.solver` and `DynamicSettings.solver` are
+    `Option<SolverBuilder>`: `None` gives the default variant of the mode (`Linearized` steady,
+    `Iterative` dynamic). The JSON keys are unchanged, so existing setup files still load.
+33. **`Option` only where the default depends on the mode**: `max_iterations_per_time_step`
+    (1000 / 20), `damping_factor` (0.04 / 0.25) and `start_with_linearized_solution` (true /
+    false), serialized with `skip_serializing_if = "Option::is_none"`. The other fields keep plain
+    serde defaults; `use_raw_circulation_during_iterations` (false) is now also available with the
+    quasi-steady wake.
+34. **The defaults are on `SimulationMode`**: an associated constant with the iterative defaults
+    (a small `IterativeSolverDefaults` structure in the solver module) and `default_solver()`.
+    `SolverBuilder::build::<M>()` and `IterativeBuilder::build::<M>()` fill them in. The built
+    `Solver` and `Iterative` are runtime values, without serde. No `resolved::<M>()`: the doc
+    comments state both defaults, and `Simulation::solver` shows the values that are used.
+35. **stormbird_setup follows the Rust defaults.** The Rust side is the source of truth, and
+    stormbird_setup is only an interface to the Rust settings, without hard-coded defaults (its
+    `Iterative` had 20 and 0.1, out of sync with Rust). The mode-dependent fields and the solver
+    are optional (`None`), serialized with `exclude_none`, and
+    `use_raw_circulation_during_iterations` is added. The default sails keep their explicit
+    values. This changes the results for stormbird_setup users that relied on its defaults
+    (stated in its change log).
+36. **Two commits**: first the new builders with today's defaults (a temporary rule that depends
+    on the wake type, so that nothing changes), then the mode defaults, with the change in results
+    (tests that relied on the old defaults, change logs).
+37. **`SimulationSettings` keeps its variants** (decision 30); the doc comments state that the
+    variant chooses the wake (and that only `QuasiSteady` can be used in the steady mode), not the
+    mode.
+
 ### Step 2 progress
 
 - [x] 2026-12-12, 2a (commit `f3961e0`, together with 2b): `Simulation<M: SimulationMode>` in

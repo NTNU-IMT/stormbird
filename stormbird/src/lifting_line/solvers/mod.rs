@@ -14,13 +14,14 @@ pub mod velocity_corrections;
 
 use iterative::{
     Iterative,
-    QuasiSteadyIterativeBuilder
+    IterativeBuilder,
+    IterativeSolverDefaults,
 };
 use linearized::Linearized;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-/// The solver used to find the circulation strength in a lifting line simulation
+#[derive(Debug, Clone)]
+/// The solver used to find the circulation strength in a lifting line simulation. Built from a
+/// [`SolverBuilder`].
 pub enum Solver {
     /// Iterative solver
     Iterative(Iterative),
@@ -28,46 +29,29 @@ pub enum Solver {
     Linearized(Linearized)
 }
 
-impl Default for Solver {
-    fn default() -> Self {
-        Solver::Iterative(Iterative::default())
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Builder for the solver in quasi-steady simulations
-pub enum QuasiSteadySolverBuilder {
+/// Builder for the solver of a lifting line simulation
+pub enum SolverBuilder {
     /// Iterative solver
-    Iterative(QuasiSteadyIterativeBuilder),
+    Iterative(IterativeBuilder),
     /// Linearized solver
     Linearized(Linearized)
 }
 
-impl Default for QuasiSteadySolverBuilder {
-    fn default() -> Self {
-        QuasiSteadySolverBuilder::Linearized(Linearized::default())
-    }
-}
-
-impl QuasiSteadySolverBuilder {
-    /// Builds the solver
-    pub fn build(&self) -> Solver {
+impl SolverBuilder {
+    /// Builds the solver, with the given defaults for the fields of the iterative solver that are
+    /// not set
+    pub fn build_with_defaults(&self, iterative_defaults: &IterativeSolverDefaults) -> Solver {
         match self {
-            Self::Linearized(settings) => {
-                Solver::Linearized(settings.clone())
-            },
-            Self::Iterative(builder) => {
-                Solver::Iterative(builder.build())
-            }
+            Self::Linearized(settings) => Solver::Linearized(settings.clone()),
+            Self::Iterative(builder) => Solver::Iterative(builder.build_with_defaults(iterative_defaults)),
         }
     }
-
 }
 
 /// Re-exports of commonly used structures, to simplify imports
 pub mod prelude {
-    pub use super::Solver;
-    pub use super::QuasiSteadySolverBuilder;
+    pub use super::{Solver, SolverBuilder};
 }
 
