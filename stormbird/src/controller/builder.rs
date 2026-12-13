@@ -7,32 +7,40 @@ use crate::line_force_model::LineForceModel;
 
 use serde::{Deserialize, Serialize};
 
-use super::Controller;
-use super::set_points::ControllerSetPoints;
+use super::{Controller, DynamicState};
+use super::set_points::ControllerSetPointsBuilder;
 use super::measurements::SpanwiseMeasurementBuilder;
 use super::input_filter::ControllerInputFilter;
+
+use crate::common_utils::simulation_mode::SimulationMode;
 
 use stormath::type_aliases::Float;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Builder for the controller
+/// Builder for the controller.
+///
+/// The builder does not depend on the
+/// [simulation mode](crate::common_utils::simulation_mode): the same settings can be built in both
+/// modes, with [`build`](Self::build). Settings that are only used in the dynamic mode are stated
+/// in their documentation; they are allowed, but not used, in the steady mode.
 pub struct ControllerBuilder {
     /// The set points for each sail
-    pub set_points: Vec<ControllerSetPoints>,
+    pub set_points: Vec<ControllerSetPointsBuilder>,
     /// How to measure the representative flow conditions on the sails
     #[serde(default)]
     pub spanwise_measurement: SpanwiseMeasurementBuilder,
-    /// The number of time steps between each update of the controller
+    /// The number of time steps between each update of the controller. Only used in the dynamic
+    /// mode.
     #[serde(default = "ControllerBuilder::default_time_steps_between_updates")]
     pub time_steps_between_updates: usize,
-    /// The time when the controller starts to be used
+    /// The time when the controller starts to be used. Only used in the dynamic mode.
     #[serde(default)]
     pub start_time: Float,
     /// Optional window size for a moving average of the measured input to the controller, given as
     /// the number of inputs to average over. The filter is only used if the window size is larger
     /// than zero. A new input is added to the average each time the controller is updated, also
-    /// when it does not change the output.
+    /// when it does not change the output. Only used in the dynamic mode.
     #[serde(default)]
     pub moving_average_window_size: Option<usize>,
     /// If true, the input velocity is used when measuring the apparent wind direction, rather than
@@ -59,33 +67,45 @@ impl ControllerBuilder {
         Self::from_json_string(&json_string)
     }
 
-    /// Builds the controller for the given line force model
+    /// Builds the controller for the given line force model, in the given
+    /// [simulation mode](crate::common_utils::simulation_mode), e.g., `build::<Steady>(..)` or
+    /// `build::<Dynamic>(..)`. The settings that are only used in the dynamic mode are not part of
+    /// a steady controller.
     ///
     /// # Errors
-    /// If `time_steps_between_updates` is zero, or if the spanwise measurement is not valid.
-    pub fn build(&self, line_force_model: &LineForceModel) -> Result<Controller, Error> {
+    /// If `time_steps_between_updates` is zero, if the spanwise measurement is not valid, or if
+    /// the set points are not valid, see [`ControllerSetPointsBuilder::build`]. The settings are
+    /// checked in both modes.
+    pub fn build<M: SimulationMode>(
+        &self,
+        line_force_model: &LineForceModel
+    ) -> Result<Controller<M>, Error> {
         if self.time_steps_between_updates == 0 {
             return Err(Error::invalid_input(
                 "time_steps_between_updates in the controller must be at least one"
             ));
         }
 
-        let input_filters = match self.moving_average_window_size {
-            Some(window_size) if window_size > 0 => Some(
-                vec![ControllerInputFilter::new(window_size); line_force_model.nr_wings()]
-            ),
-            _ => None,
-        };
-
-        Ok(Controller {
-            set_points: self.set_points.clone(),
-            spanwise_measurement: self.spanwise_measurement.build(line_force_model)?,
+        let dynamic_state = M::dynamic_only(|| DynamicState {
             time_steps_between_updates: self.time_steps_between_updates,
             start_time: self.start_time,
             time_step_index: 0,
             last_update_time: None,
+            input_filters: match self.moving_average_window_size {
+                Some(window_size) if window_size > 0 => Some(
+                    vec![ControllerInputFilter::new(window_size); line_force_model.nr_wings()]
+                ),
+                _ => None,
+            },
+        });
+
+        Ok(Controller {
+            set_points: self.set_points.iter()
+                .map(|set_points| set_points.build::<M>())
+                .collect::<Result<_, _>>()?,
+            spanwise_measurement: self.spanwise_measurement.build(line_force_model)?,
             use_input_velocity_for_apparent_wind_direction: self.use_input_velocity_for_apparent_wind_direction,
-            input_filters,
+            dynamic_state,
         })
     }
 }
@@ -95,6 +115,7 @@ mod tests {
     use super::*;
 
     use crate::controller::input::ControllerInput;
+    use crate::common_utils::simulation_mode::{Steady, Dynamic};
     use crate::line_force_model::builder::LineForceModelBuilder;
     use crate::line_force_model::builder::single_wing::WingBuilder;
     use crate::section_models::SectionModel;
@@ -123,7 +144,7 @@ mod tests {
 
     fn controller_builder(moving_average_window_size: Option<usize>) -> ControllerBuilder {
         ControllerBuilder {
-            set_points: vec![ControllerSetPoints {
+            set_points: vec![ControllerSetPointsBuilder {
                 apparent_wind_directions_data: vec![-1.0, 1.0],
                 angle_of_attack_data: Some(vec![0.0, 0.0]),
                 use_effective_angle_of_attack: true,
@@ -154,17 +175,21 @@ mod tests {
             ..controller_builder(None)
         };
 
-        assert!(matches!(builder.build(&model), Err(Error::InvalidInput(_))));
+        assert!(matches!(builder.build::<Dynamic>(&model), Err(Error::InvalidInput(_))));
+        assert!(matches!(builder.build::<Steady>(&model), Err(Error::InvalidInput(_))));
     }
 
     #[test]
     fn input_filters_are_only_used_with_a_positive_window_size() {
         let model = single_wing_model();
 
-        assert!(controller_builder(None).build(&model).unwrap().input_filters.is_none());
-        assert!(controller_builder(Some(0)).build(&model).unwrap().input_filters.is_none());
+        let input_filters = |window_size| controller_builder(window_size)
+            .build::<Dynamic>(&model).unwrap().dynamic_state.input_filters;
 
-        let filters = controller_builder(Some(3)).build(&model).unwrap().input_filters;
+        assert!(input_filters(None).is_none());
+        assert!(input_filters(Some(0)).is_none());
+
+        let filters = input_filters(Some(3));
 
         assert_eq!(filters.map(|f| f.len()), Some(model.nr_wings()));
     }
@@ -176,8 +201,8 @@ mod tests {
 
         // With a zero angle of attack set point, the effective angle of attack controller changes
         // the local wing angle by the measured angle of attack.
-        let mut unfiltered = controller_builder(None).build(&model).unwrap();
-        let mut filtered = controller_builder(Some(2)).build(&model).unwrap();
+        let mut unfiltered = controller_builder(None).build::<Dynamic>(&model).unwrap();
+        let mut filtered = controller_builder(Some(2)).build::<Dynamic>(&model).unwrap();
 
         for controller in [&mut unfiltered, &mut filtered] {
             controller.update(0.0, time_step, &[input(0.1)], &model);
@@ -202,7 +227,7 @@ mod tests {
         let nr_steps_between_updates = 10;
 
         let builder = ControllerBuilder {
-            set_points: vec![ControllerSetPoints {
+            set_points: vec![ControllerSetPointsBuilder {
                 max_local_wing_angle_change_rate: Some(max_change_rate),
                 ..controller_builder(None).set_points[0].clone()
             }],
@@ -210,7 +235,7 @@ mod tests {
             ..controller_builder(None)
         };
 
-        let mut controller = builder.build(&model).unwrap();
+        let mut controller = builder.build::<Dynamic>(&model).unwrap();
 
         // A large angle of attack, so that the wing angle is always limited by the change rate
         let mut current_local_wing_angle = 0.0;
@@ -237,5 +262,53 @@ mod tests {
             (current_local_wing_angle - expected).abs() < tolerance(1e-9, 1e-5),
             "Local wing angle: {}, expected: {}", current_local_wing_angle, expected
         );
+    }
+
+    #[test]
+    /// A steady controller only contains the settings that it uses: the time-domain settings and
+    /// state, and the change rate limits, are not part of it
+    fn steady_controller_has_no_dynamic_state() {
+        use crate::common_utils::simulation_mode::NotUsed;
+
+        let model = single_wing_model();
+
+        let builder = ControllerBuilder {
+            set_points: vec![ControllerSetPointsBuilder {
+                max_local_wing_angle_change_rate: Some(0.1),
+                wing_internal_state_max_change_rate: Some(0.1),
+                ..controller_builder(None).set_points[0].clone()
+            }],
+            ..controller_builder(Some(3))
+        };
+
+        let steady = builder.build::<Steady>(&model).unwrap();
+
+        let _: NotUsed = steady.dynamic_state;
+        let _: NotUsed = steady.set_points[0].rate_limits;
+
+        let dynamic = builder.build::<Dynamic>(&model).unwrap();
+
+        assert_eq!(dynamic.set_points[0].rate_limits.max_local_wing_angle, Some(0.1));
+        assert!(dynamic.dynamic_state.input_filters.is_some());
+    }
+
+    #[test]
+    /// Without rate limits and input filters, the first update of a dynamic controller gives the
+    /// same output as a steady controller
+    fn steady_output_is_the_first_dynamic_update_without_limits() {
+        let model = single_wing_model();
+        let builder = controller_builder(None);
+
+        let steady = builder.build::<Steady>(&model).unwrap();
+        let mut dynamic = builder.build::<Dynamic>(&model).unwrap();
+
+        let inputs = [ControllerInput { current_local_wing_angle: 0.2, ..input(0.3) }];
+
+        let steady_output = steady.output(&inputs, &model);
+        let dynamic_output = dynamic.update(0.0, 0.1, &inputs, &model).unwrap();
+
+        assert_eq!(steady_output.local_wing_angles, dynamic_output.local_wing_angles);
+        assert_eq!(steady_output.internal_states, dynamic_output.internal_states);
+        assert_eq!(steady.get_local_wing_angles(&inputs, &model), steady_output.local_wing_angles);
     }
 }

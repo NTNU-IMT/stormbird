@@ -5,6 +5,7 @@
 
 use crate::line_force_model::builder::LineForceModelBuilder;
 use crate::controller::builder::ControllerBuilder;
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::error::Error;
 
 use serde::{Serialize, Deserialize};
@@ -142,7 +143,7 @@ impl ActuatorLineBuilder {
         }
 
         let controller = match &self.controller {
-            Some(controller_builder) => Some(controller_builder.build(&line_force_model)?),
+            Some(controller_builder) => Some(controller_builder.build::<Dynamic>(&line_force_model)?),
             None => None,
         };
 

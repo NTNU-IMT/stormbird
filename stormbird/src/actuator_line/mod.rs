@@ -82,7 +82,7 @@ pub struct ActuatorLine {
     /// Settings for the velocity sampling
     pub sampling_settings: SamplingSettings,
     /// Optional controller that sets the local wing angles and internal states during the simulation
-    pub controller: Option<Controller>,
+    pub controller: Option<Controller<Dynamic>>,
     /// The time to start solving
     pub start_time: Float,
     /// The current iteration of the simulation

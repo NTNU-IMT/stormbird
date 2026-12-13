@@ -26,6 +26,10 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
   wake type is an associated type of `SimulationMode`. The planned steady-state update of the
   dynamic wake is dropped, and `steady_state_strength_update` stays a setting of the dynamic wake
   (time-domain only). See [Step 2 decisions](#step-2-decisions), items 17–23.
+- **Step 3** is done (2026-12-13, one commit together with this update of the plan): `Controller<M>` and
+  `ControllerSetPoints<M>`, with the time-domain settings, state and rate limits only in the
+  dynamic mode (3a), and new damping factors in the set points for both modes (3b). See
+  [Step 3 decisions](#step-3-decisions) and [Step 3 progress](#step-3-progress).
 - Commits so far: `23c64a1` (step 0), `2901732` (1a part 1), `aea0164` (1a part 2, renames and
   `set_pose` / `set_motion`), `18905e5` (1b and 1c), `f3961e0` (2a and 2b).
 
@@ -44,6 +48,9 @@ an order chosen by the user:
 
 - in step 1: other signature changes;
 - then the interfaces: the Python and C `Simulation` per mode, and the FMU split (1e, 1f).
+
+(2026-12-13: the interfaces of step 2 and step 3 are done; step 3 is committed; next is step 4
+or the FMU split.)
 
 **How the work is done:** collaboratively with the user, one small step (or commit) at a time:
 settle the open points of a step with the user before it is implemented, and update this plan as
@@ -842,8 +849,13 @@ regression, unless it is explained and added to this plan before it is accepted.
    - ~~Steady-state update of the wake~~: dropped (2026-12-13, item 17).
 
    The order of the open sub-steps is decided by the user, with 2c first and the interfaces last.
-3. [ ] **`Controller<M>`.** Time-domain state and settings only in the dynamic mode.
+3. [x] **`Controller<M>`.** Time-domain state and settings only in the dynamic mode.
    `CompleteSailModel<M>` holds a `Controller<M>`; the actuator line uses `Controller<Dynamic>`.
+   Done in two parts (see [Step 3 decisions](#step-3-decisions)):
+   - [x] 3a. `Controller<M>` and `ControllerSetPoints<M>` (with `ControllerSetPointsBuilder`),
+     methods split by mode, no change in results.
+   - [x] 3b. Damping factors in the set points, for both modes (off by default, no change in
+     results).
 4. [ ] **Dynamic state out of the line force model.** Split the dynamic stall model into
    parameters and state, move the state to `Simulation<Dynamic>` and the actuator line, and pass
    the dynamic inputs to the force calculations explicitly. The steady side can then no longer
@@ -1474,6 +1486,113 @@ Made during the implementation of the interfaces of step 2, **to be reviewed by 
     functions), stormbird_setup, and stormbird (`check_reference_frame_velocity` public). READMEs:
     cstormbird (pystormbird has no `Simulation` section).
   - Not updated: the lifting line FMU (step 1e/1f) and the book (step 5).
+
+### Step 3 decisions
+
+Settled with the user (2026-12-13), at the start of step 3:
+
+1. **The mode is in both the controller and the set points**: `Controller<M>` and
+   `ControllerSetPoints<M>`. The builders stay mode-independent (`ControllerBuilder::build::<M>`),
+   and accept all settings in both modes, but the runtime structures only have the dynamic-only
+   settings and state in the dynamic mode: the input filters, the update interval, the start
+   time, the time step counter, the time of the last update, and the change rate limits.
+2. **A damping factor for the change of the controller output**, which works in both modes, as the
+   rate limits (which keep the controller from causing instabilities itself) only exist in the
+   dynamic mode, and the steady mode had no such mechanism. Part of the set points, off by default,
+   and only a part of the change towards the value from the set points is used. **One factor per
+   variable**: `local_wing_angle_damping_factor` and `wing_internal_state_damping_factor`
+   (mirroring the two rate limits), `Option<Float>` with `None` as off, larger than zero and at
+   most one (an error when the controller is built). The convention is the one of the iterative
+   solver, `new = current + factor · (target − current)`, with the difference of the wing angle
+   wrapped to ±π. The order: the target (with the maximum value of the internal state), then the
+   damping, then the rate limits (dynamic mode).
+3. **All steady methods in a steady `impl` block, without `steady_state` in the names**:
+   `Controller::steady_state_output` is `output`; the set point methods
+   `get_*_without_rate_limit` are the steady `get_local_wing_angle(input)` and
+   `get_internal_state(wing_index, line_force_model, input)`.
+4. **`get_local_wing_angles` and `get_internal_states` in both modes**, without the time step in
+   the steady mode.
+5. **The steady controller iterations of the complete sail model**: the convergence is checked on
+   the output *without* damping (`Controller::target_output`), as the damped output would loosen
+   the tolerance by the damping factor; and the first settings, from the freestream, are not
+   damped, as they are only an initial guess, which would otherwise depend on the settings left by
+   an earlier call. The default `max_controller_iterations` (10) is unchanged; its documentation
+   says that damping needs more iterations.
+6. **Names**: `ControllerSetPointsBuilder` (serialized, the JSON keys are unchanged) and
+   `controller::DynamicState` (the same name as the group of the `Simulation`, in another module).
+
+Decided during the implementation (to be reviewed by the user):
+
+7. **Files** as for the complete sail model and the simulation: `controller/mod.rs` (the structure
+   and the shared `target_output`), `controller/steady.rs` and `controller/dynamic.rs` (with
+   `DynamicState`). (The set points were first kept in one file; see item 14.)
+8. **`DynamicState` holds both settings and state** (`time_steps_between_updates`, `start_time`,
+   `time_step_index`, `last_update_time`, `input_filters`), all public as before; the rate limits
+   are a separate `RateLimits` in each set point (`ControllerSetPoints::rate_limits`).
+9. **New shared methods** on the set points: `target_local_wing_angle` and
+   `target_internal_state` (the value from the set points, including the maximum value, without
+   any limit on the change), and `damped_local_wing_angle` and `damped_internal_state`; and the
+   free functions `damp_value` and `damp_angle`, next to `limit_value` and `limit_angle`. The
+   private angle wrapping is a free function, as an associated function of a generic type would
+   need the mode at the call site.
+10. **The damping is applied whether there is set point data or not** (without data, the target
+    is zero). The internal state rate limit is still only applied with internal state data, as
+    before.
+11. **`ControllerSetPointsBuilder::build::<M>()` returns a `Result`** (the damping factor check),
+    and the `ControllerBuilder` checks are the same in both modes (e.g., zero
+    `time_steps_between_updates` is also an error for a steady controller).
+12. **Tests**: the assertion that the steady controller's `time_step_index` stays zero is removed
+    (the field does not exist on a steady controller, which the compiler now checks).
+
+Settled with the user (2026-12-13), after a review of 3a and 3b:
+
+13. **The damping factors are grouped, as the rate limits, with short names in the groups**: in
+    `ControllerSetPoints<M>`, `damping_factors: DampingFactors { local_wing_angle,
+    wing_internal_state }` (both modes) and `rate_limits: M::DynamicOnly<RateLimits> {
+    max_local_wing_angle, max_wing_internal_state }` (dynamic only), as the structure already says
+    what the values are. The builder fields are unchanged (flat, with the full names), so the
+    JSON is unchanged.
+14. **The set points are a folder**, `controller/set_points/`: `mod.rs` (the free functions, the
+    enum, the groups, the structure and the shared methods), `builder.rs`
+    (`ControllerSetPointsBuilder`, re-exported from `mod.rs`), `steady.rs`, `dynamic.rs` and
+    `tests.rs`.
+
+### Step 3 progress
+
+- [x] 2026-12-13, 3a (committed together with 3b and the review changes): `Controller<M>`, `ControllerSetPoints<M>`,
+  `ControllerSetPointsBuilder`, `RateLimits` and `controller::DynamicState` (decisions 1, 3, 4, 6–9,
+  11, 12). `CompleteSailModel<M>` holds `Option<Controller<M>>`, the `ActuatorLine`
+  `Option<Controller<Dynamic>>`.
+  - New tests: a steady controller has no dynamic state or rate limits (`NotUsed`), and the
+    steady output is the first dynamic update without limits; the builder tests build both modes.
+  - `cargo test --release` in stormbird: all pass (299 tests and the doc test), including
+    `motion_rework_reference_matches`, so the results are unchanged. pystormbird, cstormbird and
+    the C++ actuator line compile unchanged (`cargo check --tests`), as they do not use the
+    controller directly. The lifting line FMU is not built (step 1e/1f).
+  - Change log: a breaking-change entry for `Controller<M>`.
+  - A snapshot of 3a alone was saved in `C:/tmp/stormbird_step3a/`, but it is from before the
+    review changes (items 13 and 14), which touch both parts.
+- [x] 2026-12-13, 3b: the damping factors (decisions 2, 5, 10).
+  - The steady `simulate_with_reference_frame_velocity` of the complete sail model uses
+    `target_output` for the initial guess and the convergence check, and the damped `output` for
+    the next iteration (identical to before without damping).
+  - New tests: `damp_angle` across ±π; the damping in both modes, and the undamped target;
+    the rate limit after the damping; invalid factors (0, negative, above one, NaN) in both modes;
+    and a steady complete sail model with the effective angle of attack controller, where the
+    damped controller (0.5) converges to the same wing angles and forces as the undamped one
+    (checked to fail when the damped model is limited to 3 iterations).
+  - `cargo test --release` in stormbird: all pass (304 tests and the doc test), including
+    `motion_rework_reference_matches`. Feature configurations: see below.
+  - stormbird_setup: the two damping fields in `ControllerSetPoints` (`None` by default, not
+    written; validated to (0, 1]).
+  - Change logs: stormbird (feature entry) and stormbird_setup.
+  - Not updated: the book (`utils/control_system.md`, step 5) and the FMU (step 1e/1f).
+- [x] 2026-12-13, review changes (items 13 and 14): `DampingFactors`, the short names in the
+  groups, and the `set_points/` folder. Tests: `cargo test --release` in stormbird, also with
+  `--features parallel`, `--features single_precision` and `--features padded_spatial_vectors`:
+  all pass (304 tests, 302 with single precision, and the doc test), including
+  `motion_rework_reference_matches`. pystormbird, cstormbird and the C++ actuator line compile.
+  No new `cargo doc` warnings. Change log updated.
 
 ## Relation to the motion rework
 

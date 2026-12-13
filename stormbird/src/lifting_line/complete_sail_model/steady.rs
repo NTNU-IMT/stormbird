@@ -168,10 +168,15 @@ impl CompleteSailModel<Steady> {
     /// The simulation is a true steady state, which is independent of earlier calls:
     /// - The ship is at the current pose (see [`set_pose`](Self::set_pose)), and moves with the
     ///   ship speed, without any other motion.
-    /// - The controller is applied with [`Controller::steady_state_output`](crate::controller::Controller::steady_state_output), which gives the set
-    ///   points directly. Settings that are only meaningful in the time domain, i.e., input
-    ///   filters, rate limits, the number of time steps between updates and the start time, are not
-    ///   used, and the internal state of the controller is not changed.
+    /// - The controller is applied with
+    ///   [`Controller::output`](crate::controller::Controller::output), which gives the set
+    ///   points directly, with the damping factors of the set points, if given. A steady
+    ///   controller has no time-domain settings or state, i.e., no input filters, rate limits,
+    ///   number of time steps between updates or start time. The first controller settings, from
+    ///   the freestream, are not damped, and the iterations are converged when the output without
+    ///   damping ([`Controller::target_output`](crate::controller::Controller::target_output)) is
+    ///   close enough to the settings of the last simulation. With damping, more iterations are
+    ///   needed (`max_controller_iterations` in the settings).
     /// - The steady part of the wind condition is used, so any gusts are neglected.
     /// - Each iteration is a steady solve of the lifting line simulation, see
     ///   [`Simulation::solve`](crate::lifting_line::simulation::Simulation::solve), with a
@@ -225,7 +230,8 @@ impl CompleteSailModel<Steady> {
         let freestream_velocity = self.freestream_velocity_internal(wind_condition, None);
 
         // Apply initial controller settings based on the wind conditions alone, which neglects the
-        // lift-induced velocities.
+        // lift-induced velocities. This is only an initial guess, so the target output is used
+        // without damping, which would otherwise make it depend on the earlier settings.
         if let Some(controller) = &self.controller {
             let line_force_model = &self.lifting_line_simulation.line_force_model;
 
@@ -247,7 +253,7 @@ impl CompleteSailModel<Steady> {
                 &controller.spanwise_measurement,
             );
 
-            let output = controller.steady_state_output(
+            let output = controller.target_output(
                 &controller_inputs,
                 line_force_model
             );
@@ -279,13 +285,15 @@ impl CompleteSailModel<Steady> {
                 &result
             );
 
-            let output = controller.steady_state_output(
+            // The convergence is checked against the target output, without damping, as the
+            // damping reduces the change in each iteration, also far from convergence
+            let target_output = controller.target_output(
                 &controller_inputs,
                 &self.lifting_line_simulation.line_force_model
             );
 
             let converged = self.controller_output_is_converged(
-                &output,
+                &target_output,
                 &wing_angles_before,
                 &internal_states_before
             );
@@ -293,6 +301,11 @@ impl CompleteSailModel<Steady> {
             if converged || iteration >= self.settings.max_controller_iterations {
                 return result;
             }
+
+            let output = controller.output(
+                &controller_inputs,
+                &self.lifting_line_simulation.line_force_model
+            );
 
             self.lifting_line_simulation.line_force_model.set_controller_output(&output);
         }

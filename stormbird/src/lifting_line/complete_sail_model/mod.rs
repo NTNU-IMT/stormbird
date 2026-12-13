@@ -73,7 +73,7 @@ pub struct CompleteSailModel<M: SimulationMode> {
     /// Optional control system for the sails. Without a controller, the sails are operated with the
     /// local wing angles and internal states that are set directly on the model, and the controller
     /// loading has no effect.
-    pub controller: Option<Controller>,
+    pub controller: Option<Controller<M>>,
     /// Settings that are specific to the complete sail model
     pub settings: CompleteSailModelSettings,
     /// Spanwise measurement used for the flow measurements when there is no controller

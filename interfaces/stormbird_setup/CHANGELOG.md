@@ -15,6 +15,7 @@ This file contains an overview of the changes made to stormbird_setup, the Pytho
 
 ### Features
 - New `InflowCorrections.up_direction` and `InflowCorrections.apparent_wind_direction`, which give the up direction of the corrections and the apparent wind direction that the corrections are looked up with.
+- New optional `local_wing_angle_damping_factor` and `wing_internal_state_damping_factor` in `ControllerSetPoints`, larger than zero and at most one, as in Stormbird 0.15.0: only this part of the change towards the set points is used in each controller update, in both simulation modes. `None` by default (the full change), and then not written to the setup. Requires Stormbird 0.15.0 or newer.
 - New optional `rotation_axis` in the `WingBuilder`, with the new `WingRotationAxis` class (`point` and `direction`), for the axis that the local wing angle rotates the wing around. The default is the span axis of a straight wing, as before. Requires Stormbird 0.15.0 or newer.
 
 ### Bug fixes

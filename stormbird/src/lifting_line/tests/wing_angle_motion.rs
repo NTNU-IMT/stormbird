@@ -22,7 +22,7 @@ use stormath::frame::FrameVector;
 use crate::common_utils::frames::World;
 use crate::controller::builder::ControllerBuilder;
 use crate::controller::measurements::SpanwiseMeasurementBuilder;
-use crate::controller::set_points::ControllerSetPoints;
+use crate::controller::set_points::ControllerSetPointsBuilder;
 use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::complete_sail_model::builder::CompleteSailModelBuilder;
 use crate::lifting_line::simulation_builder::{
@@ -354,7 +354,7 @@ fn added_mass_on_a_wing_rotating_around_an_offset_axis() {
 fn controller_rate_limit_limits_the_wing_angle_rate() {
     let max_change_rate = Float::to_radians(5.0);
 
-    let set_points = ControllerSetPoints {
+    let set_points = ControllerSetPointsBuilder {
         apparent_wind_directions_data: vec![-Float::to_radians(180.0), Float::to_radians(180.0)],
         angle_of_attack_data: Some(vec![Float::to_radians(10.0); 2]),
         max_local_wing_angle_change_rate: Some(max_change_rate),

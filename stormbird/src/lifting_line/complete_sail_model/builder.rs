@@ -83,7 +83,7 @@ impl CompleteSailModelBuilder {
         let line_force_model = &lifting_line_simulation.line_force_model;
 
         let controller = match &self.controller {
-            Some(controller_builder) => Some(controller_builder.build(line_force_model)?),
+            Some(controller_builder) => Some(controller_builder.build::<M>(line_force_model)?),
             None => None,
         };
 

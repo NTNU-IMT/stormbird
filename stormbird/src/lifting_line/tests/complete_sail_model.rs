@@ -14,9 +14,10 @@ use crate::controller::input::ControllerInput;
 
 use crate::controller::builder::ControllerBuilder;
 use crate::controller::measurements::SpanwiseMeasurementBuilder;
-use crate::controller::set_points::{ControllerSetPoints, InternalStateSetPointType};
+use crate::controller::set_points::{ControllerSetPointsBuilder, InternalStateSetPointType};
 use crate::lifting_line::complete_sail_model::CompleteSailModel;
 use crate::lifting_line::complete_sail_model::builder::CompleteSailModelBuilder;
+use crate::lifting_line::complete_sail_model::settings::CompleteSailModelSettings;
 use crate::lifting_line::simulation_builder::{SimulationBuilder, SimulationSettings, QuasiSteadySettings};
 use crate::lifting_line::solvers::{SolverBuilder, linearized::Linearized};
 use crate::line_force_model::builder::LineForceModelBuilder;
@@ -60,7 +61,7 @@ fn simulation_builder() -> SimulationBuilder {
 }
 
 fn controller_builder() -> ControllerBuilder {
-    let set_points = ControllerSetPoints {
+    let set_points = ControllerSetPointsBuilder {
         apparent_wind_directions_data: vec![-Float::to_radians(180.0), Float::to_radians(180.0)],
         angle_of_attack_data: Some(vec![Float::to_radians(10.0); 2]),
         ..Default::default()
@@ -251,6 +252,59 @@ fn relative_difference(a: SpatialVector, b: SpatialVector) -> Float {
 }
 
 #[test]
+/// A damped controller in the steady mode needs more iterations, but converges to the same
+/// result as the undamped controller, as the convergence is checked without the damping
+fn steady_state_with_damping_converges_to_the_same_result() {
+    let effective_controller = |damping_factor: Option<Float>| {
+        let mut builder = controller_builder();
+
+        for set_points in builder.set_points.iter_mut() {
+            set_points.use_effective_angle_of_attack = true;
+            set_points.local_wing_angle_damping_factor = damping_factor;
+        }
+
+        builder
+    };
+
+    let steady_model = |damping_factor: Option<Float>| {
+        CompleteSailModelBuilder {
+            lifting_line_simulation: SimulationBuilder {
+                simulation_settings: linearized_settings(),
+                ..simulation_builder()
+            },
+            wind_environment: WindEnvironment::default(),
+            controller: Some(effective_controller(damping_factor)),
+            settings: CompleteSailModelSettings {
+                max_controller_iterations: 200,
+                allowed_angle_error: 1e-5,
+                ..Default::default()
+            },
+        }.build::<Steady>().unwrap()
+    };
+
+    let mut undamped = steady_model(None);
+    let mut damped = steady_model(Some(0.5));
+
+    let undamped_forces = undamped.simulate(&beam_wind(), SHIP_VELOCITY, 1.0).integrated_forces_sum();
+    let damped_forces = damped.simulate(&beam_wind(), SHIP_VELOCITY, 1.0).integrated_forces_sum();
+
+    let undamped_angles = &undamped.lifting_line_simulation.line_force_model.local_wing_angles;
+    let damped_angles = &damped.lifting_line_simulation.line_force_model.local_wing_angles;
+
+    for (undamped_angle, damped_angle) in undamped_angles.iter().zip(damped_angles) {
+        assert!(
+            (undamped_angle - damped_angle).abs() < tolerance(1e-4, 1e-3),
+            "undamped: {}, damped: {}", undamped_angle, damped_angle
+        );
+    }
+
+    assert!(
+        relative_difference(undamped_forces, damped_forces) < tolerance(1e-4, 1e-3),
+        "undamped: {:?}, damped: {:?}", undamped_forces, damped_forces
+    );
+}
+
+#[test]
 /// Settings that are only meaningful in the time domain should not affect the steady state, and
 /// the result should not depend on earlier conditions
 fn steady_state_is_independent_of_time_domain_settings_and_history() {
@@ -283,11 +337,6 @@ fn steady_state_is_independent_of_time_domain_settings_and_history() {
         relative_difference(reference, with_history) < 1e-6,
         "reference: {:?}, with history: {:?}", reference, with_history
     );
-
-    // The controller state is not changed by the steady state simulations
-    let controller = model_with_history.controller.as_ref().unwrap();
-
-    assert_eq!(controller.time_step_index, 0);
 }
 
 #[test]
@@ -329,7 +378,7 @@ fn steady_state_result_matches_the_final_sail_settings() {
         });
     }
 
-    let set_points = ControllerSetPoints {
+    let set_points = ControllerSetPointsBuilder {
         apparent_wind_directions_data: vec![-Float::to_radians(180.0), Float::to_radians(180.0)],
         internal_state_data: Some(vec![3.0, 3.0]),
         internal_state_set_point_type: InternalStateSetPointType::SectionModel,
