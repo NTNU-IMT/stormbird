@@ -940,3 +940,35 @@ fn dynamic_simulation_uses_the_time_since_the_previous_step() {
 
     assert_same_outputs(&fmu_a, &fmu_b);
 }
+
+#[test]
+/// The force and moment outputs are in the body frame, so a heading gives the same outputs when the
+/// wind turns with the ship. The wind direction is positive around the wind rotation axis, which is
+/// -z by default, and the heading around +z.
+fn the_outputs_are_in_the_body_frame() {
+    let path = write_file("body_frame", &parameters(2).to_string());
+
+    let mut with_heading = initialized_fmu(&path);
+    let mut without_heading = initialized_fmu(&path);
+
+    with_heading.rotation_z = 30.0;
+    with_heading.wind_direction_coming_from = 60.0;
+
+    run_steps(&mut with_heading, 3);
+    run_steps(&mut without_heading, 3);
+
+    assert_eq!(with_heading.error_code, error_codes::OK);
+    assert!(force_magnitude(&without_heading) > 0.0);
+
+    let outputs = |fmu: &StormbirdLiftingLineDynamic| vec![
+        fmu.force_x, fmu.force_y, fmu.force_z, fmu.moment_x, fmu.moment_y, fmu.moment_z,
+        fmu.force_sail_2_x, fmu.force_sail_2_y, fmu.moment_sail_2_z,
+    ];
+
+    for (a, b) in outputs(&with_heading).iter().zip(outputs(&without_heading)) {
+        assert!(
+            (a - b).abs() <= 1e-9 * (1.0 + b.abs()),
+            "{:?} vs {:?}", outputs(&with_heading), outputs(&without_heading)
+        );
+    }
+}

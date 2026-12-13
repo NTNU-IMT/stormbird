@@ -26,10 +26,12 @@ below.
   measurements, `controller_section_models_internal_state`, the calculated motion velocities,
   `error_code` and `active_sail_model_index`), for both output coordinate systems of the sail
   models (`Body` and `Global`). The output coordinate system was removed from the sail models in
-  step 6 of the rework, and the FMU then always gives the world-frame (`Global`) forces and
-  moments. The harness compares them with the `Global` reference directly, and converts them to the
-  body frame with the pose of the active sail model for the `Body` reference
-  (`F_B = Rᵀ F_W`, `M_B = Rᵀ (M_W − t × F_W)`).
+  step 6 of the rework, and the FMU then gave the world-frame (`Global`) forces and moments. Since
+  step 1g of `plans/simulation_mode.md`, the FMU gives the body-frame forces and moments, which the
+  harness compares with the `Body` reference directly, and converts to the world frame with the
+  pose of the active sail model for the `Global` reference (`F_W = R F_B`,
+  `M_W = R M_B + t × F_W`). The calculated angular velocity is in body axes since then, and is
+  converted to world axes (`ω_W = R ω_B`), as in the reference.
 - `manifest.json`: reference files regenerated in bug-fix commits, as in the stormbird harness.
 
 The harness is `src/motion_rework_reference.rs`, which drives the FMU struct directly, as the other

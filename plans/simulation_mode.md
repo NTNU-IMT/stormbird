@@ -1108,9 +1108,10 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
       full (u, v, w) is the total body velocity, so the forces include the vertical part, while
       the geometry does not move vertically (as there is no translation).
     - **`use_motion_velocity` is kept**, as today: given velocities, or finite differences of the
-      rotation inputs, as an importer may not want to give the velocities directly. How the
-      linear velocity is used with finite differences (only through `U_ref`, or with the given
-      vertical part) is settled at the start of 1g.
+      rotation inputs, as an importer may not want to give the velocities directly. With finite
+      differences, the vertical part of the linear velocity input still goes into the body
+      velocity (settled with the user, 2026-12-13, at the start of 1g), so the linear velocity
+      input is used in the same way in both cases.
     - **Consistency residual:** only the magnitude of the angular part is given as output (the
       linear part has no meaning without translation, apart from the vertical part that is left
       out of the geometry).
@@ -1252,6 +1253,18 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
     steady FMU (with a temporary test, removed). mypy on the `fmu` module: no issues.
   - README, change log (a new FMU, with the differences from the old steady state mode), the
     reference README, and the root change log list. Not updated: the book (step 5).
+- [~] 2026-12-13, 1g (each part in its own commit; 1e and 1f committed together in `1b8ae3d`):
+  - [x] Part 1, body-frame outputs of the dynamic FMU (item 22): the result is given to the
+    outputs as it is (no `to_world()`), and `calculated_motion_velocity_angular_*` is the body
+    angular velocity of the finite-difference motion. The harness compares the outputs with the
+    `Body` reference directly and converts them for `Global` (`F_W = R F_B`,
+    `M_W = R M_B + t × F_W`, and `ω_W = R ω_B` for the calculated angular velocity, which the
+    reference has in world axes). All 6 cases match without any regenerated reference file, so
+    the outputs are the old outputs in another frame. Checked that the comparison is sensitive to
+    the conversion (dropping the `t × F` term gives 273 differences, and not rotating the forces
+    621). New test `the_outputs_are_in_the_body_frame` (a heading with the wind turned with it
+    gives the same outputs). README, change log (a breaking-change entry, and the entry on
+    `output_coordinate_system` corrected) and the harness README updated.
 
 ### Step 2 decisions
 

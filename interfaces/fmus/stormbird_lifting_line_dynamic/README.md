@@ -170,14 +170,17 @@ to a valid value.
 
 ## Output
 The outputs are:
-- the total forces and moments, and the forces and moments on each sail
+- the total forces and moments, and the forces and moments on each sail, in the **body frame**,
+  i.e., in the axes of the ship, with the moments about the origin of the body
 - the power consumed by the sails, in total, `input_power`, and for each sail, `input_power_sail_1`
   to `input_power_sail_10`. The power is computed with the input power model of each wing, e.g.,
   for the motors of rotor sails or the fans of suction sails, and is zero for sails that do not
   need power.
 - the angle of attack, velocity and apparent wind direction measured on each sail, and the current
   internal state of each sail
-- the velocities of the motion computed from the translation and rotation inputs
+- the velocities of the motion computed from the translation and rotation inputs with finite
+  differences: the linear velocity relative to the reference frame, in world axes, and the angular
+  velocity in body axes
 - the index of the active sail model, `active_sail_model_index`
 - the error code, see below
 

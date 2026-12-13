@@ -121,7 +121,8 @@ pub struct StormbirdLiftingLineDynamic {
     /// Index of the sail model that is currently simulated
     pub active_sail_model_index: i32,
 
-    /// Global forces and moments acting on the lifting line model.
+    /// Forces and moments acting on the sails, in total, in the body frame, i.e., in the axes of the
+    /// ship, with the moments about the origin of the body.
     pub force_x: f64,
     pub force_y: f64,
     pub force_z: f64,
@@ -129,7 +130,7 @@ pub struct StormbirdLiftingLineDynamic {
     pub moment_y: f64,
     pub moment_z: f64,
 
-    /// Individual sail forces
+    /// Forces and moments on each sail, in the body frame
     pub force_sail_1_x: f64,
     pub force_sail_1_y: f64,
     pub force_sail_1_z: f64,
@@ -263,7 +264,9 @@ pub struct StormbirdLiftingLineDynamic {
     pub controller_section_models_internal_state_9: f64,
     pub controller_section_models_internal_state_10: f64,
 
-    /// Calculated rigid body velocity, primarily used for debugging purposes.
+    /// Calculated rigid body velocity, from finite differences of the translation and rotation
+    /// inputs, primarily used for debugging purposes. The linear velocity is relative to the
+    /// reference frame, in world axes, and the angular velocity is in body axes.
     pub calculated_motion_velocity_linear_x: f64,
     pub calculated_motion_velocity_linear_y: f64,
     pub calculated_motion_velocity_linear_z: f64,
@@ -489,10 +492,9 @@ impl StormbirdLiftingLineDynamic {
 
         self.model_steps_completed += 1;
 
-        // The result is in the body frame. The outputs stay in the world frame, as with the old
-        // default output coordinate system, until the FMU outputs are moved to the body frame in
-        // step 1g of plans/simulation_mode.md
-        self.set_force_output(&result.to_world());
+        // The result, and so the outputs, are in the body frame, with the moments about the origin
+        // of the body
+        self.set_force_output(&result);
         self.set_measurement_output(&flow_measurements);
 
         Ok(())
@@ -668,13 +670,14 @@ impl StormbirdLiftingLineDynamic {
             simulation.line_force_model.rotation_type,
         );
 
-        // The velocities from finite differences, relative to the reference frame, in world axes
+        // The velocities from finite differences: the linear velocity relative to the reference
+        // frame, in world axes, and the angular velocity in body axes
         let (calculated_velocity_linear, calculated_velocity_angular) = if use_finite_difference {
             let motion = simulation.finite_difference_motion_preview(pose.pose(), time_step);
 
             (
                 motion.linear_velocity_relative_to_reference_frame().raw(),
-                motion.angular_velocity_world().raw(),
+                motion.body_velocity.angular.raw(),
             )
         } else {
             (SpatialVector::default(), SpatialVector::default())

@@ -139,41 +139,53 @@ fn prepare_parameters(case: &FmuCase) -> Value {
 /// The outputs of one time step, for each output coordinate system in `OUTPUT_SYSTEMS`
 type StepOutputs = [StepOutput; 2];
 
-/// Records the outputs of the FMU for both output coordinate systems of the reference. Since step 6
-/// of the motion rework, the FMU always gives the forces and moments in the world frame (the old
-/// default, `Global`). The `Body` outputs are converted from them with the pose of the active sail
-/// model: `F_B = Rᵀ F_W` and `M_B = Rᵀ (M_W − t × F_W)`. The other outputs do not depend on the
-/// output coordinate system.
+/// Records the outputs of the FMU for both output coordinate systems of the reference. Since step
+/// 1g of `plans/simulation_mode.md`, the FMU gives the forces and moments in the body frame, with
+/// the moments about the body origin, which are compared with the `Body` reference directly. The
+/// `Global` outputs are converted from them with the pose of the active sail model:
+/// `F_W = R F_B` and `M_W = R M_B + t × F_W`. The calculated angular velocity is also in body axes
+/// since step 1g, while the reference has it in world axes (in both systems), so it is converted
+/// with `ω_W = R ω_B`. The other outputs do not depend on the output coordinate system.
 fn record(fmu: &StormbirdLiftingLineDynamic, time: f64) -> StepOutputs {
-    let world = record_outputs(fmu, time);
+    let mut body = record_outputs(fmu, time);
 
     let pose = fmu.sail_model.as_ref()
         .map(|model| model.lifting_line_simulation.line_force_model.pose)
         .unwrap_or_else(stormbird::common_utils::frames::Pose::identity);
 
-    let to_body = |v: &[f64]| -> SpatialVector {
-        pose.inverse().apply_vector(FrameVector::from_raw(SpatialVector::from([v[0], v[1], v[2]]))).raw()
+    let to_world = |v: &[f64]| -> SpatialVector {
+        pose.apply_vector(
+            FrameVector::<stormbird::common_utils::frames::Body>::from_raw(
+                SpatialVector::from([v[0], v[1], v[2]])
+            )
+        ).raw()
     };
 
     let translation = pose.translation().raw();
 
-    let mut body = world.clone();
+    let angular_velocity: Vec<Vec<f64>> = body.values["calculated_motion_velocity_angular"].iter()
+        .map(|v| to_world(v).0.to_vec())
+        .collect();
+
+    body.values.insert("calculated_motion_velocity_angular".to_string(), angular_velocity);
+
+    let mut world = body.clone();
 
     for (force_name, moment_name) in [("force", "moment"), ("force_sail", "moment_sail")] {
-        let forces = &world.values[force_name];
-        let moments = &world.values[moment_name];
+        let forces = &body.values[force_name];
+        let moments = &body.values[moment_name];
 
-        let body_forces: Vec<Vec<f64>> = forces.iter().map(|force| to_body(force).0.to_vec()).collect();
+        let world_forces: Vec<SpatialVector> = forces.iter().map(|force| to_world(force)).collect();
 
-        let body_moments: Vec<Vec<f64>> = moments.iter().zip(forces).map(|(moment, force)| {
-            let force = SpatialVector::from([force[0], force[1], force[2]]);
-            let moment = SpatialVector::from([moment[0], moment[1], moment[2]]);
-
-            to_body(&(moment - translation.cross(force)).0).0.to_vec()
+        let world_moments: Vec<Vec<f64>> = moments.iter().zip(&world_forces).map(|(moment, force)| {
+            (to_world(moment) + translation.cross(*force)).0.to_vec()
         }).collect();
 
-        body.values.insert(force_name.to_string(), body_forces);
-        body.values.insert(moment_name.to_string(), body_moments);
+        world.values.insert(
+            force_name.to_string(),
+            world_forces.iter().map(|force| force.0.to_vec()).collect()
+        );
+        world.values.insert(moment_name.to_string(), world_moments);
     }
 
     OUTPUT_SYSTEMS.map(|system| match system {
