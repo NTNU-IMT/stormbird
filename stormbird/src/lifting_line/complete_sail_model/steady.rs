@@ -173,15 +173,14 @@ impl CompleteSailModel<Steady> {
     ///   filters, rate limits, the number of time steps between updates and the start time, are not
     ///   used, and the internal state of the controller is not changed.
     /// - The steady part of the wind condition is used, so any gusts are neglected.
-    /// - The dynamic stall models, if any, are reset before each iteration, so that they give the
-    ///   static values.
     /// - Each iteration is a steady solve of the lifting line simulation, see
-    ///   [`Simulation::solve`](crate::lifting_line::simulation::Simulation::solve), so the flow
-    ///   acceleration (added mass) is zero.
+    ///   [`Simulation::solve`](crate::lifting_line::simulation::Simulation::solve), with a
+    ///   quasi-steady wake and without dynamic stall, so the flow acceleration (added mass) is
+    ///   zero, and the solve does not depend on earlier calls.
+    /// - The time of the result is zero.
     ///
-    /// **Note**: the rest of the state is not restored: the wake (also a dynamic wake) and the
-    /// dynamic stall models are updated by the iterations, and the local wing angles and internal
-    /// states are left at the steady-state controller output.
+    /// **Note**: with a controller, the local wing angles and internal states are left at the
+    /// steady-state controller output.
     ///
     /// # Arguments
     /// - `wind_condition`: structure containing variables defining the wind condition.
@@ -264,20 +263,10 @@ impl CompleteSailModel<Steady> {
             let wing_angles_before = line_force_model.local_wing_angles.clone();
             let internal_states_before = Self::representative_internal_states(line_force_model);
 
-            // The iterations are not a time history, so the dynamic stall models, if any, should
-            // give static values
-            self.lifting_line_simulation.line_force_model.reset_dynamic_stall();
-
-            let mut result = self.lifting_line_simulation.solve(
+            let result = self.lifting_line_simulation.solve(
                 &freestream_velocity,
                 reference_frame_velocity,
             );
-
-            // **Temporary**: the iteration number is used as the time of the result, as before
-            // the steady solve of the lifting line simulation, so that the results of the
-            // reference harness are unchanged. To be removed with the steady-state update of the
-            // wake.
-            result.time = iteration as Float;
 
             iteration += 1;
 

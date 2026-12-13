@@ -17,7 +17,9 @@ rework. The commit that the reference is generated from is tagged `motion-rework
   force model in step 6 of the rework; since then, the adapter records `Body` from the result,
   which is always in the body frame, and `Global` from the result converted with `to_world`.
 - `manifest.json`: records every reference file that is regenerated in a bug-fix commit, with the
-  bug number from the table in the plan.
+  bug number from the table in the plan. Changes from the simulation mode plan
+  (`plans/simulation_mode.md`) are recorded with `"plan": "simulation_mode"`, the step and the
+  reason, instead of a bug number.
 
 ## Running
 

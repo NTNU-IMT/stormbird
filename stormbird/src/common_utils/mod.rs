@@ -21,4 +21,5 @@ pub mod prelude {
         AppliedMotion, BodyVelocityInput, MotionConsistencyResidual, MotionInput, PoseInput,
         VelocityInput,
     };
+    pub use super::simulation_mode::{SimulationMode, Steady, Dynamic, NotUsed};
 }

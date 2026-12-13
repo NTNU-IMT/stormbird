@@ -56,6 +56,18 @@
       "file": "bug5_kinked_wing_with_wing_angle.json",
       "bug": 5,
       "step": 7
+    },
+    {
+      "file": "csm_steady_state_identity_pose.json",
+      "plan": "simulation_mode",
+      "step": 2,
+      "reason": "The time of a steady result is zero, instead of the controller iteration number. Only the time is changed, by editing the file; the values are unchanged."
+    },
+    {
+      "file": "bug8_optimal_loading_with_rotated_pose.json",
+      "plan": "simulation_mode",
+      "step": 2,
+      "reason": "The time of a steady result is zero, instead of the controller iteration number. Only the time is changed, by editing the file; the values are unchanged."
     }
   ]
 }

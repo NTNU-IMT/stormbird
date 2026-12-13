@@ -37,13 +37,11 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
   `interfaces/pystormbird/src/lifting_line/simulation.rs`; the complete sail model wrappers
   compile).
 
-**Next:** 2c (the wake per mode and the dynamic state, items 17–28) is implemented, not committed
-yet (2026-12-13). The Rust side is finished before the interfaces (decided with the user,
+**Next:** 2c (the wake per mode and the dynamic state, items 17–28) is committed (`c6be8db`), and
+the clean-up after it (items 29 and 31) is implemented, not committed yet (2026-12-13). The Rust side is finished before the interfaces (decided with the user,
 2026-12-13, as the API still changes while the work goes on), so the remaining candidates are, in
 an order chosen by the user:
 
-- the clean-up of the remaining temporary items of 2a (`first_time_step_completed` and the
-  iteration number as the time of a steady result);
 - the builders with mode-dependent defaults;
 - in step 1: other signature changes;
 - then the interfaces: the Python and C `Simulation` per mode, and the FMU split (1e, 1f).
@@ -821,9 +819,10 @@ regression, unless it is explained and added to this plan before it is accepted.
      `get_freestream_velocity_points` with only the control points in the steady mode, and
      `STEADY_STATE_TIME_STEP` removed. No change in results (no steady reference case
      uses a dynamic wake).
-   - [ ] Clean-up of the remaining temporary items: `first_time_step_completed` (dynamic only, or
-     an explicit restart method) and the iteration number as the time of a steady result (item
-     5), with the reference cases that change.
+   - [x] 2d. Clean-up of the remaining temporary items (items 29 and 31): the time of a steady
+     result is zero (item 5), the dynamic stall reset in the steady controller iterations is
+     removed, and the mode types are in the `common_utils` prelude. (`first_time_step_completed`
+     was already done in 2c, item 27.)
    - [ ] Solver builders with mode-dependent defaults (see
      [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults), to be planned
      again first), with the change in results in its own commit.
@@ -1313,6 +1312,25 @@ Settled with the user (2026-12-13), after an overview of the open questions of s
     state), the `KinematicsTracker` entry and the `simulation_mode` entry.
   - Not built: pystormbird, cstormbird and the lifting line FMU (the FMU tests use
     `simulation.kinematics`, to be updated with the FMU split).
+- [x] 2026-12-13, 2d (not committed yet): the clean-up after 2c (items 29 and 31).
+  - `CompleteSailModel<Steady>::simulate_with_reference_frame_velocity` no longer writes the
+    iteration number into the time of the result (zero, from `Simulation<Steady>::solve`), and no
+    longer resets the dynamic stall models before each iteration (a steady simulation has no
+    dynamic stall). Its doc comment no longer has the caveat about the state that is not restored.
+  - `SimulationMode`, `Steady`, `Dynamic` and `NotUsed` in the `common_utils` prelude (and so in
+    the lifting line prelude). No name conflicts in the core crate.
+  - Reference cases: only the time changes, in two cases with a controller,
+    `csm_steady_state_identity_pose` (3, 3, 4) and `bug8_optimal_loading_with_rotated_pose`
+    (2, 2), now zero (`bug9_repeated_steady_state_with_added_mass` was already zero, as it has no
+    controller). The times were edited in the reference files, instead of regenerating them, so
+    that the diff only shows the time, and the values from the tagged reference are kept. Recorded
+    in `manifest.json` with `"plan": "simulation_mode"` and the reason (described in the
+    harness README). The Python reference records the time from the case input, not from the
+    result, and is unchanged.
+  - Tests: as for 2c, all pass in all four configurations, including
+    `motion_rework_reference_matches`. No new compiler or `cargo doc` warnings.
+  - Change log: the time of a steady result in the `CompleteSailModel<M>` entry, and the prelude
+    in the `simulation_mode` entry.
 
 ## Relation to the motion rework
 
