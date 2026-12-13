@@ -17,9 +17,8 @@ mod setup;
 use fmu_from_struct::prelude::*;
 
 use stormath::spatial_vector::SpatialVector;
-use stormath::rotation::Quaternion;
 use stormath::frame::{FrameVector, RigidBodyVelocity};
-use stormbird::common_utils::frames::World;
+use stormbird::common_utils::frames::{Body, World};
 use stormbird::common_utils::simulation_mode::Dynamic;
 
 use stormbird::controller::input::ControllerInput;
@@ -64,19 +63,21 @@ pub struct StormbirdLiftingLineDynamic {
     /// Variables specifying the wind conditions.
     pub wind_velocity: f64,
     pub wind_direction_coming_from: f64,
-    /// Variables used to set the position and rotation of the model.
-    pub translation_x: f64,
-    pub translation_y: f64,
-    pub translation_z: f64,
+    /// The rotation of the ship, as Euler angles applied as given by the rotation type of the sail
+    /// model. There is no translation: the ship moves with the linear velocity below.
     pub rotation_x: f64,
     pub rotation_y: f64,
     pub rotation_z: f64,
-    /// Optional variables that can be used to set velocity due to motion of the model. This can be
-    /// used, for instance, if the motion of the models is estimated or measured externally, such as
-    /// in an experiment, or when the model is used together with a rigid body simulator.
+    /// The linear velocity of the ship, (u, v, w), in body axes. The horizontal part of the
+    /// velocity, in world axes, is the velocity of the reference frame, i.e., the velocity of the
+    /// ship that the sails are moved with. The full velocity, including any vertical part, is the
+    /// linear velocity of the sails. The vertical part does not move the geometry of the sails.
     pub motion_velocity_linear_x: f64,
     pub motion_velocity_linear_y: f64,
     pub motion_velocity_linear_z: f64,
+    /// The angular velocity of the ship, (p, q, r), in body axes. Only used if
+    /// `use_motion_velocity` is true. Otherwise, the angular velocity is found from finite
+    /// differences of the rotation input.
     pub motion_velocity_angular_x: f64,
     pub motion_velocity_angular_y: f64,
     pub motion_velocity_angular_z: f64,
@@ -264,12 +265,8 @@ pub struct StormbirdLiftingLineDynamic {
     pub controller_section_models_internal_state_9: f64,
     pub controller_section_models_internal_state_10: f64,
 
-    /// Calculated rigid body velocity, from finite differences of the translation and rotation
-    /// inputs, primarily used for debugging purposes. The linear velocity is relative to the
-    /// reference frame, in world axes, and the angular velocity is in body axes.
-    pub calculated_motion_velocity_linear_x: f64,
-    pub calculated_motion_velocity_linear_y: f64,
-    pub calculated_motion_velocity_linear_z: f64,
+    /// Calculated angular velocity, in body axes, from finite differences of the rotation inputs,
+    /// primarily used for debugging purposes. Zero in the first time step.
     pub calculated_motion_velocity_angular_x: f64,
     pub calculated_motion_velocity_angular_y: f64,
     pub calculated_motion_velocity_angular_z: f64,
@@ -398,7 +395,7 @@ impl StormbirdLiftingLineDynamic {
 
         // The motion is updated in every time step, also while waiting for the simulation to start,
         // so that the velocities from finite differences are correct when the simulation starts.
-        self.update_motion(&parameters, &motion_input, simulation_time_step)?;
+        self.update_motion(&motion_input, simulation_time_step)?;
 
         let waiting_iterations_is_done =
             self.iterations_completed >= parameters.number_of_iterations_before_building_model;
@@ -421,8 +418,8 @@ impl StormbirdLiftingLineDynamic {
             self.wind_direction_coming_from,
         );
 
-        // The true wind. The velocity of the ship is part of the motion, either through the
-        // reference frame velocity, or through the change in the pose.
+        // The true wind. The velocity of the ship is part of the motion, through the reference
+        // frame velocity and the linear velocity of the sails.
         let freestream_velocity = self.sail_model()?.freestream_velocity(
             &wind_condition,
             model_time,
@@ -568,7 +565,7 @@ impl StormbirdLiftingLineDynamic {
     }
 
     /// Returns the motion input in the units used by Stormbird, filtered with the moving average
-    /// filters if they are activated. The velocities are in the coordinate system of the input.
+    /// filters if they are activated. The velocities are in body axes.
     ///
     /// The inputs of the FMU are never changed, as they keep their value until the importer sets
     /// them again. The filters therefore always get the raw input, also if the importer does not
@@ -577,11 +574,6 @@ impl StormbirdLiftingLineDynamic {
         let angle = |value: f64| inputs::input_angle(parameters.angles_in_degrees, value);
 
         let raw_input = MotionInput {
-            translation: SpatialVector::new(
-                self.translation_x,
-                self.translation_y,
-                self.translation_z
-            ),
             rotation: SpatialVector::new(
                 angle(self.rotation_x),
                 angle(self.rotation_y),
@@ -605,137 +597,83 @@ impl StormbirdLiftingLineDynamic {
         }
     }
 
-    /// Converts a velocity from the motion input to the global coordinate system, if the motion
-    /// velocity is given in the body fixed coordinate system. The conversion uses the rotation from
-    /// the same motion input.
-    fn motion_velocity_to_global(
-        &self,
-        parameters: &FmuParameters,
-        motion_input: &MotionInput,
-        velocity: SpatialVector
-    ) -> SpatialVector {
-        match &self.sail_model {
-            Some(model) if parameters.motion_velocity_in_body_fixed_frame => {
-                Quaternion::from_euler_angles(
-                    motion_input.rotation,
-                    model.lifting_line_simulation.line_force_model.rotation_type
-                ).rotate_vector(velocity)
-            },
-            _ => velocity,
-        }
-    }
-
     /// Sets the motion of the sails for the next time step from the input.
     ///
-    /// The pose is the translation and rotation from the input. The velocities are found as
-    /// follows:
+    /// The pose is the rotation from the input, with no translation. The linear velocity input,
+    /// (u, v, w) in body axes, is used as follows:
     ///
-    /// - With `use_motion_velocity`: the given velocities, also in the first time step. If
-    ///   `use_motion_velocity_linear_as_freestream` is true, the linear velocity input is the
-    ///   reference frame velocity instead, and the total linear velocity of the sails is the
-    ///   reference frame velocity plus the finite difference of the translation (zero in the first
-    ///   time step).
-    /// - Otherwise: finite differences from the previous translation and rotation, over the given
-    ///   time step, which should be the time since the previous sample of the input. In the first
-    ///   call, the pose is set with zero velocity, as there is no previous motion. Otherwise, a
-    ///   non-zero initial position, e.g., a ship position far from the origin or a heading, would
-    ///   give a large velocity in the first time step.
+    /// - The velocity of the reference frame is the horizontal part of the linear velocity in
+    ///   world axes, i.e., `R (u, v, w)` projected onto the plane normal to the up direction of the
+    ///   wind environment. The reference frame velocity is horizontal, so that it never moves a
+    ///   symmetry plane of the wake, such as the deck of the ship.
+    /// - The linear velocity of the sails is the full (u, v, w), so that the forces include any
+    ///   vertical velocity, e.g., from heave, while the geometry does not move vertically.
     ///
-    /// The velocities from finite differences are always computed, and given as outputs.
+    /// The angular velocity is the angular velocity input, (p, q, r) in body axes, if
+    /// `use_motion_velocity` is true. Otherwise, it is found from finite differences of the
+    /// rotation since the previous time step, over the given time step, which should be the time
+    /// since the previous sample of the input. In the first call, the angular velocity from finite
+    /// differences is zero, as there is no previous rotation. Otherwise, a non-zero initial
+    /// rotation, e.g., a heading, would give a large angular velocity in the first time step.
+    ///
+    /// The angular velocity from finite differences is always computed, and given as output.
     fn update_motion(
         &mut self,
-        parameters: &FmuParameters,
         motion_input: &MotionInput,
         time_step: f64
     ) -> Result<(), FmuError> {
-        let motion_velocity_linear = self.motion_velocity_to_global(
-            parameters, motion_input, motion_input.velocity_linear
-        );
+        let use_motion_velocity = self.parameters.as_ref()
+            .is_some_and(|parameters| parameters.use_motion_velocity);
 
-        let motion_velocity_angular = self.motion_velocity_to_global(
-            parameters, motion_input, motion_input.velocity_angular
-        );
-
-        let use_finite_difference = self.motion_is_initialized;
-
-        let reference_frame_velocity = self.reference_frame_velocity(parameters, motion_input);
+        let motion_is_initialized = self.motion_is_initialized;
 
         let model = self.sail_model_mut()?;
+
+        let up_direction = model.wind_environment.up_direction.normalize();
 
         let simulation = &mut model.lifting_line_simulation;
 
         let pose = PoseInput::from_euler_angles(
-            motion_input.translation,
+            SpatialVector::default(),
             motion_input.rotation,
             simulation.line_force_model.rotation_type,
         );
 
-        // The velocities from finite differences: the linear velocity relative to the reference
-        // frame, in world axes, and the angular velocity in body axes
-        let (calculated_velocity_linear, calculated_velocity_angular) = if use_finite_difference {
-            let motion = simulation.finite_difference_motion_preview(pose.pose(), time_step);
+        let linear_velocity = FrameVector::<Body>::from_raw(motion_input.velocity_linear);
 
-            (
-                motion.linear_velocity_relative_to_reference_frame().raw(),
-                motion.body_velocity.angular.raw(),
-            )
+        let reference_frame_velocity = FrameVector::<World>::from_raw(
+            pose.pose().apply_vector(linear_velocity).raw().project_on_plane(up_direction)
+        );
+
+        let calculated_angular_velocity = if motion_is_initialized {
+            simulation.finite_difference_motion_preview(pose.pose(), time_step)
+                .body_velocity.angular.raw()
         } else {
-            (SpatialVector::default(), SpatialVector::default())
+            SpatialVector::default()
         };
 
-        let body_velocity = if parameters.use_motion_velocity {
-            // If the linear motion velocity is the reference frame velocity, the sails move with
-            // the reference frame and the change in translation relative to it
-            let linear = if parameters.use_motion_velocity_linear_as_freestream {
-                calculated_velocity_linear + reference_frame_velocity.raw()
-            } else {
-                motion_velocity_linear
-            };
-
-            BodyVelocityInput::Given(VelocityInput::World(RigidBodyVelocity {
-                linear: FrameVector::from_raw(linear),
-                angular: FrameVector::from_raw(motion_velocity_angular),
-            }))
-        } else if use_finite_difference {
-            BodyVelocityInput::FiniteDifference
+        let angular_velocity = if use_motion_velocity {
+            motion_input.velocity_angular
         } else {
-            BodyVelocityInput::Static
+            calculated_angular_velocity
         };
 
         simulation.set_motion(SimulationMotionInput {
             pose,
-            body_velocity,
+            body_velocity: BodyVelocityInput::Given(VelocityInput::Body(RigidBodyVelocity {
+                linear: linear_velocity,
+                angular: FrameVector::from_raw(angular_velocity),
+            })),
             reference_frame_velocity: Some(reference_frame_velocity),
         })?;
 
-        // Set the computed velocity to the outputs
-        self.calculated_motion_velocity_linear_x = calculated_velocity_linear[0];
-        self.calculated_motion_velocity_linear_y = calculated_velocity_linear[1];
-        self.calculated_motion_velocity_linear_z = calculated_velocity_linear[2];
-        self.calculated_motion_velocity_angular_x = calculated_velocity_angular[0];
-        self.calculated_motion_velocity_angular_y = calculated_velocity_angular[1];
-        self.calculated_motion_velocity_angular_z = calculated_velocity_angular[2];
+        self.calculated_motion_velocity_angular_x = calculated_angular_velocity[0];
+        self.calculated_motion_velocity_angular_y = calculated_angular_velocity[1];
+        self.calculated_motion_velocity_angular_z = calculated_angular_velocity[2];
 
         self.motion_is_initialized = true;
 
         Ok(())
-    }
-
-    /// Returns the reference frame velocity, in world axes. This is the linear motion velocity if
-    /// `use_motion_velocity_linear_as_freestream` is true, and zero otherwise. Without it, the
-    /// velocity of the ship is taken into account through the motion of the sails.
-    fn reference_frame_velocity(
-        &self,
-        parameters: &FmuParameters,
-        motion_input: &MotionInput
-    ) -> FrameVector<World> {
-        if parameters.use_motion_velocity_linear_as_freestream {
-            FrameVector::from_raw(
-                self.motion_velocity_to_global(parameters, motion_input, motion_input.velocity_linear)
-            )
-        } else {
-            FrameVector::zero()
-        }
     }
 
     /// Whether the angles of the inputs and outputs are in degrees. False before the parameters

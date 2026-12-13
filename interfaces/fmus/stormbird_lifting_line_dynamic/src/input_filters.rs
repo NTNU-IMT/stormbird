@@ -12,10 +12,8 @@ use stormath::spatial_vector::SpatialVector;
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 /// The motion input of the FMU, in the units used by Stormbird, i.e., with angles in radians.
 ///
-/// The velocities are given in the coordinate system of the input, which is either the global or
-/// the body fixed coordinate system, depending on the parameters of the FMU.
+/// The velocities are in body axes.
 pub struct MotionInput {
-    pub translation: SpatialVector,
     pub rotation: SpatialVector,
     pub velocity_linear: SpatialVector,
     pub velocity_angular: SpatialVector,
@@ -97,7 +95,6 @@ impl VectorFilter {
 /// angle is computed independently, which is a good approximation of the average orientation for
 /// the short windows that the filter is intended for.
 pub struct InputFilters {
-    translation: VectorFilter,
     rotation: VectorFilter,
     rotation_unwrappers: [AngleUnwrapper; 3],
     velocity_linear: VectorFilter,
@@ -107,7 +104,6 @@ pub struct InputFilters {
 impl InputFilters {
     pub fn new(window_size: usize) -> Self {
         Self {
-            translation: VectorFilter::new(window_size),
             rotation: VectorFilter::new(window_size),
             rotation_unwrappers: [AngleUnwrapper::default(); 3],
             velocity_linear: VectorFilter::new(window_size),
@@ -124,7 +120,6 @@ impl InputFilters {
         }
 
         MotionInput {
-            translation: self.translation.filter(input.translation),
             rotation: self.rotation.filter(continuous_rotation),
             velocity_linear: self.velocity_linear.filter(input.velocity_linear),
             velocity_angular: self.velocity_angular.filter(input.velocity_angular),
@@ -190,17 +185,17 @@ mod tests {
         let mut filters = InputFilters::new(2);
 
         let input = |x: f64| MotionInput {
-            translation: SpatialVector::new(x, 0.0, 0.0),
-            velocity_linear: SpatialVector::new(0.0, x, 0.0),
+            velocity_linear: SpatialVector::new(x, 0.0, 0.0),
+            velocity_angular: SpatialVector::new(0.0, x, 0.0),
             ..Default::default()
         };
 
-        assert_eq!(filters.filter(&input(0.0)).translation[0], 0.0);
-        assert_eq!(filters.filter(&input(2.0)).translation[0], 1.0);
+        assert_eq!(filters.filter(&input(0.0)).velocity_linear[0], 0.0);
+        assert_eq!(filters.filter(&input(2.0)).velocity_linear[0], 1.0);
 
         let filtered = filters.filter(&input(2.0));
 
-        assert_eq!(filtered.translation[0], 2.0);
-        assert_eq!(filtered.velocity_linear[1], 2.0);
+        assert_eq!(filtered.velocity_linear[0], 2.0);
+        assert_eq!(filtered.velocity_angular[1], 2.0);
     }
 }

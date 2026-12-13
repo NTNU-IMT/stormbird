@@ -1,6 +1,6 @@
 # Two moving wings
 
-This example shows how to model two wing sails on a ship that rolls, using the Stormbird lifting line FMU together with a simple FMU that gives a tabulated motion. The sails have no controller, so the local wing angles are given as input to the FMU.
+This example shows how to model two wing sails on a ship that rolls, using the Stormbird lifting line FMU together with a simple FMU that gives a tabulated motion. The sails have no controller, so the local wing angles are given as input to the FMU. The speed of the ship is given with the body-fixed linear velocity input of the Stormbird FMU, `motion_velocity_linear_x`, in `OspSystemStructure.xml`, and the roll with the rotation input from the motion FMU.
 
 ## Running the example
 1. Build the FMUs by running `cargo fmu-from-struct --release` in the `stormbird_lifting_line_dynamic` folder and in the `utils/tabulated_motion` folder. See the README in the `stormbird_lifting_line_dynamic` folder for more.

@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use serde::{Serialize, Deserialize};
 use serde_json::Value;
 
+use stormath::rotation::{Quaternion, RotationType};
+
 use super::*;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -63,6 +65,11 @@ const OUTPUT_SYSTEMS: [&str; 2] = ["Body", "Global"];
 const RELATIVE_TOLERANCE: f64 = 1e-9;
 const ZERO_TOLERANCE: f64 = 1e-12;
 
+/// Outputs in the reference files that the FMU does not have anymore, and that are therefore not
+/// compared: the linear velocity from finite differences was removed in step 1g of
+/// `plans/simulation_mode.md`, together with the translation input.
+const REMOVED_OUTPUTS: [&str; 1] = ["calculated_motion_velocity_linear"];
+
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("reference_data/motion_rework")
 }
@@ -94,9 +101,6 @@ fn set_input(fmu: &mut StormbirdLiftingLineDynamic, name: &str, value: f64) {
     match name {
         "wind_velocity" => fmu.wind_velocity = value,
         "wind_direction_coming_from" => fmu.wind_direction_coming_from = value,
-        "translation_x" => fmu.translation_x = value,
-        "translation_y" => fmu.translation_y = value,
-        "translation_z" => fmu.translation_z = value,
         "rotation_x" => fmu.rotation_x = value,
         "rotation_y" => fmu.rotation_y = value,
         "rotation_z" => fmu.rotation_z = value,
@@ -116,9 +120,152 @@ fn set_input(fmu: &mut StormbirdLiftingLineDynamic, name: &str, value: f64) {
     }
 }
 
-/// Sets the rotation type in all sail models
+/// The motion inputs of the cases, which are the inputs of the FMU before step 1g of
+/// `plans/simulation_mode.md`
+const LEGACY_MOTION_INPUTS: [&str; 12] = [
+    "translation_x", "translation_y", "translation_z",
+    "rotation_x", "rotation_y", "rotation_z",
+    "motion_velocity_linear_x", "motion_velocity_linear_y", "motion_velocity_linear_z",
+    "motion_velocity_angular_x", "motion_velocity_angular_y", "motion_velocity_angular_z",
+];
+
+/// Maps the motion inputs of the cases, from before step 1g of `plans/simulation_mode.md`, to the
+/// body-fixed motion inputs of the FMU.
+///
+/// The old FMU had the translation as input, and the linear velocity of the sails, in world axes,
+/// was one of:
+///
+/// - Finite differences of the translation, `(t_n − t_{n−1}) / h_n` (zero in the first step),
+///   plus the reference frame velocity, if `use_motion_velocity` was false
+/// - The linear velocity input, if `use_motion_velocity` was true, in world axes, or in body axes
+///   if `motion_velocity_in_body_fixed_frame` was true
+/// - With `use_motion_velocity_linear_as_freestream`, the linear velocity input (in the axes
+///   above) was the reference frame velocity, and the linear velocity of the sails was the finite
+///   difference of the translation plus the reference frame velocity
+///
+/// This velocity is given to the FMU in body axes, `v_B = R_nᵀ v_W`, with the rotation from the
+/// rotation input. A given angular velocity is mapped in the same way. The translation itself can
+/// not be given to the FMU anymore, so cases with translation change in the position of the sails
+/// (e.g., the height above the water, for the wind profile) and in the wake, and so do cases with a
+/// vertical reference frame velocity, which the FMU now leaves out of the reference frame velocity.
+/// With the input filters, the old FMU filtered the translation rather than the velocity. These
+/// changes are recorded in the manifest.
+struct LegacyMotion {
+    angles_in_degrees: bool,
+    rotation_type: RotationType,
+    use_motion_velocity: bool,
+    motion_velocity_in_body_fixed_frame: bool,
+    use_motion_velocity_linear_as_freestream: bool,
+    /// The current values of the old inputs, which keep their values until they are set again
+    inputs: BTreeMap<String, f64>,
+    /// The time and translation of the previous step
+    previous: Option<(f64, SpatialVector)>,
+}
+
+impl LegacyMotion {
+    fn new(case: &FmuCase) -> Self {
+        let flag = |name: &str| case.parameters.get(name)
+            .map(|value| value.as_bool().unwrap())
+            .unwrap_or(false);
+
+        Self {
+            angles_in_degrees: flag("angles_in_degrees"),
+            rotation_type: serde_json::from_value(Value::String(case.rotation_type.clone())).unwrap(),
+            use_motion_velocity: flag("use_motion_velocity"),
+            motion_velocity_in_body_fixed_frame: flag("motion_velocity_in_body_fixed_frame"),
+            use_motion_velocity_linear_as_freestream: flag("use_motion_velocity_linear_as_freestream"),
+            inputs: BTreeMap::new(),
+            previous: None,
+        }
+    }
+
+    fn vector(&self, name: &str) -> SpatialVector {
+        let value = |axis: &str| self.inputs.get(&format!("{}_{}", name, axis)).copied().unwrap_or(0.0);
+
+        SpatialVector::new(value("x"), value("y"), value("z"))
+    }
+
+    /// Stores the old inputs of a step, and returns the new motion inputs. Only used once per
+    /// step, as the finite differences use the previous step.
+    fn map_step(&mut self, time: f64, step_inputs: &BTreeMap<String, f64>) -> BTreeMap<String, f64> {
+        for (name, value) in step_inputs {
+            if LEGACY_MOTION_INPUTS.contains(&name.as_str()) {
+                self.inputs.insert(name.clone(), *value);
+            }
+        }
+
+        let rotation_input = self.vector("rotation");
+
+        let rotation = if self.angles_in_degrees {
+            SpatialVector::new(
+                rotation_input[0].to_radians(),
+                rotation_input[1].to_radians(),
+                rotation_input[2].to_radians(),
+            )
+        } else {
+            rotation_input
+        };
+
+        let quaternion = Quaternion::from_euler_angles(rotation, self.rotation_type);
+
+        let to_world = |velocity: SpatialVector| quaternion.rotate_vector(velocity);
+        let to_body = |velocity: SpatialVector| quaternion.inverse().rotate_vector(velocity);
+
+        let translation = self.vector("translation");
+
+        let translation_velocity = match self.previous.replace((time, translation)) {
+            Some((previous_time, previous_translation)) => {
+                assert!(time > previous_time, "The times of the cases must increase");
+
+                (translation - previous_translation) / (time - previous_time)
+            },
+            None => SpatialVector::default(),
+        };
+
+        let velocity_input_to_world = |velocity: SpatialVector| if self.motion_velocity_in_body_fixed_frame {
+            to_world(velocity)
+        } else {
+            velocity
+        };
+
+        let reference_frame_velocity = if self.use_motion_velocity_linear_as_freestream {
+            velocity_input_to_world(self.vector("motion_velocity_linear"))
+        } else {
+            SpatialVector::default()
+        };
+
+        let linear_velocity = if self.use_motion_velocity && !self.use_motion_velocity_linear_as_freestream {
+            velocity_input_to_world(self.vector("motion_velocity_linear"))
+        } else {
+            translation_velocity + reference_frame_velocity
+        };
+
+        let angular_velocity = velocity_input_to_world(self.vector("motion_velocity_angular"));
+
+        let mut mapped = BTreeMap::new();
+
+        let mut insert = |name: &str, value: SpatialVector| {
+            for (i, axis) in ["x", "y", "z"].iter().enumerate() {
+                mapped.insert(format!("{}_{}", name, axis), value[i]);
+            }
+        };
+
+        insert("rotation", rotation_input);
+        insert("motion_velocity_linear", to_body(linear_velocity));
+        insert("motion_velocity_angular", to_body(angular_velocity));
+
+        mapped
+    }
+}
+
+/// Sets the rotation type in all sail models, and removes the parameters of the old motion inputs
 fn prepare_parameters(case: &FmuCase) -> Value {
     let mut parameters = case.parameters.clone();
+
+    let object = parameters.as_object_mut().unwrap();
+
+    object.remove("motion_velocity_in_body_fixed_frame");
+    object.remove("use_motion_velocity_linear_as_freestream");
 
     let set = |model: &mut Value| {
         let line_force_model = model["lifting_line_simulation"]["line_force_model"]
@@ -230,11 +377,6 @@ fn record_outputs(fmu: &StormbirdLiftingLineDynamic, time: f64) -> StepOutput {
         vec![fmu.controller_section_models_internal_state_1],
         vec![fmu.controller_section_models_internal_state_2],
     ]);
-    insert("calculated_motion_velocity_linear", vec![vec![
-        fmu.calculated_motion_velocity_linear_x,
-        fmu.calculated_motion_velocity_linear_y,
-        fmu.calculated_motion_velocity_linear_z,
-    ]]);
     insert("calculated_motion_velocity_angular", vec![vec![
         fmu.calculated_motion_velocity_angular_x,
         fmu.calculated_motion_velocity_angular_y,
@@ -263,8 +405,21 @@ fn run_case(case: &FmuCase) -> Vec<StepOutputs> {
         ..Default::default()
     };
 
+    let mut legacy_motion = LegacyMotion::new(case);
+
+    let step_inputs: Vec<BTreeMap<String, f64>> = case.steps.iter().map(|step| {
+        let mut inputs: BTreeMap<String, f64> = step.inputs.iter()
+            .filter(|(name, _)| !LEGACY_MOTION_INPUTS.contains(&name.as_str()))
+            .map(|(name, value)| (name.clone(), *value))
+            .collect();
+
+        inputs.extend(legacy_motion.map_step(step.time, &step.inputs));
+
+        inputs
+    }).collect();
+
     // The inputs of the first step are set before the initialization, as an importer would do
-    for (name, value) in &case.steps[0].inputs {
+    for (name, value) in &step_inputs[0] {
         set_input(&mut fmu, name, *value);
     }
 
@@ -272,8 +427,8 @@ fn run_case(case: &FmuCase) -> Vec<StepOutputs> {
 
     let mut outputs = Vec::with_capacity(case.steps.len());
 
-    for step in &case.steps {
-        for (name, value) in &step.inputs {
+    for (step, inputs) in case.steps.iter().zip(&step_inputs) {
+        for (name, value) in inputs {
             set_input(&mut fmu, name, *value);
         }
 
@@ -358,6 +513,10 @@ fn compare(reference: &CaseOutput, new: &CaseOutput) -> Vec<String> {
 
         for (i_step, (reference_step, new_step)) in reference_steps.iter().zip(new_steps).enumerate() {
             for (name, reference_entries) in &reference_step.values {
+                if REMOVED_OUTPUTS.contains(&name.as_str()) {
+                    continue;
+                }
+
                 let new_entries = &new_step.values[name];
 
                 let group_scale = scale[group_of(name)];
@@ -505,6 +664,10 @@ fn compare_with_tolerance(reference: &CaseOutput, new: &CaseOutput, relative_tol
 
         for (reference_step, new_step) in reference_steps.iter().zip(new_steps) {
             for (name, reference_entries) in &reference_step.values {
+                if REMOVED_OUTPUTS.contains(&name.as_str()) {
+                    continue;
+                }
+
                 let group_scale = scale[group_of(name)].max(1e-300);
 
                 for (a, b) in reference_entries.iter().zip(&new_step.values[name]) {

@@ -51,13 +51,12 @@ The FMU has two parameters:
 - `time_model_scale`: if larger than zero, the time and time step are scaled from model scale to
   full scale with the square root of this value. This is a deliberate workaround for hybrid
   experiments, where all FMUs in the system share the same real time, so a scaled time can not be
-  given to a single FMU. **Only the time is scaled.** All other inputs, such as the translation,
+  given to a single FMU. **Only the time is scaled.** All other inputs, such as the rotation,
   the motion velocities and the wind velocity, are used as they are, and the forces and moments are
   given as they are. The normal way to use the FMU in hybrid experiments is to do all other
   scaling between model scale and full scale outside the FMU, e.g., in dedicated logic between the
-  experiment and the simulation. Note that the velocities computed from the translation and
-  rotation inputs with finite differences use the scaled time between the steps, so the
-  translation must be given in full scale.
+  experiment and the simulation. Note that the angular velocity computed from the rotation inputs
+  with finite differences uses the scaled time between the steps.
 
 The parameters file contains the complete sail model, under `sail_model`, and settings that are
 specific to the FMU. Only `sail_model` is required:
@@ -72,8 +71,6 @@ specific to the FMU. Only `sail_model` is required:
     },
     "angles_in_degrees": false,
     "use_motion_velocity": false,
-    "motion_velocity_in_body_fixed_frame": false,
-    "use_motion_velocity_linear_as_freestream": false,
     "input_moving_average_window_size": 0,
     "number_of_iterations_before_building_model": 0
 }
@@ -178,23 +175,39 @@ The outputs are:
   need power.
 - the angle of attack, velocity and apparent wind direction measured on each sail, and the current
   internal state of each sail
-- the velocities of the motion computed from the translation and rotation inputs with finite
-  differences: the linear velocity relative to the reference frame, in world axes, and the angular
-  velocity in body axes
+- the angular velocity computed from the rotation inputs with finite differences, in body axes,
+  `calculated_motion_velocity_angular_*`
 - the index of the active sail model, `active_sail_model_index`
 - the error code, see below
 
 ## Motion
-The translation and rotation inputs set the position of the sails. The rotation inputs are the
-angles around the x, y and z axes, applied in the order given by the `rotation_type` in the line
-force model (default: around x, then y, then z, i.e., the same as yaw, pitch and roll). The
-velocities of the motion are computed from the change in the translation and rotation with finite
-differences. The angular velocity is computed from the change in the rotation matrix, so it is the
-angular velocity vector, which is correct also when several angles are different from zero, e.g., a
-roll motion with a heading.
+The motion inputs are body-fixed, as from a ship simulator, and there is no translation input:
 
-In the first time step, there is no previous position, so the velocities are zero. The motion is
-tracked in every time step, also while waiting for `number_of_iterations_before_building_model`.
+- `rotation_x`, `rotation_y` and `rotation_z`: the rotation of the ship, as the angles around the
+  x, y and z axes, applied in the order given by the `rotation_type` in the line force model
+  (default: around x, then y, then z, i.e., the same as yaw, pitch and roll).
+- `motion_velocity_linear_x`, `_y` and `_z`: the linear velocity of the ship, (u, v, w), in body
+  axes. This is always used, also when `use_motion_velocity` is false.
+- `motion_velocity_angular_x`, `_y` and `_z`: the angular velocity of the ship, (p, q, r), in body
+  axes. This is the angular velocity *vector*, not the time derivative of the rotation angles. Only
+  used if `use_motion_velocity` is true.
+
+The linear velocity is the velocity of the ship that the sails move with. Its horizontal part, in
+world axes, i.e., the velocity rotated with the rotation input and projected onto the plane normal
+to the `up_direction` of the wind environment, is the velocity of the reference frame of the
+lifting line simulation, which the wake is given relative to. The full linear velocity, including
+any vertical part, e.g., from heave, or from sway with roll, is the linear velocity of the sails,
+so it is part of the velocity felt by the sails. The vertical part does not move the sails, as
+there is no translation, and is left out of the reference frame velocity, so that it never moves a
+symmetry plane of the wake, such as the deck of the ship.
+
+If `use_motion_velocity` is false, the angular velocity is computed from the change in the rotation
+with finite differences. It is computed from the change in the rotation matrix, so it is the
+angular velocity vector, which is correct also when several angles are different from zero, e.g., a
+roll motion with a heading. In the first time step, there is no previous rotation, so the angular
+velocity is zero. The motion is tracked in every time step, also while waiting for
+`number_of_iterations_before_building_model`. The angular velocity from finite differences is always
+given as output, also when `use_motion_velocity` is true.
 
 The finite differences use the time since the previous call to `do_step`, i.e., the time between
 the current and the previous input, rather than the communication step size of the current call.
@@ -203,20 +216,14 @@ of the flow and for moving a dynamic wake. Variable communication step sizes are
 supported, also for the added mass forces. In the first time step, and if the time does not
 increase from one call to the next, the communication step size is used instead.
 
-If `input_moving_average_window_size` is larger than zero, the translation, rotation and motion
-velocity inputs are filtered with a moving average over this number of time steps before they are
-used. The filters keep their own history, so the inputs themselves are not changed, and an input
-that is not set again by the importer is filtered as the value it holds. The rotation angles are
-made continuous before they are averaged, so that, e.g., headings of 179 and -179 degrees give an
-average close to 180 degrees, rather than zero. This assumes that each angle changes less than 180
-degrees between two time steps. Each angle is averaged independently, which is a good approximation
-for the short windows that the filter is intended for.
-
-If `use_motion_velocity` is true, the velocity inputs are used instead of the computed velocities.
-The `motion_velocity_angular_*` inputs are the angular velocity *vector*, not the time derivative of
-the rotation angles. With `motion_velocity_in_body_fixed_frame`, both the linear and the angular
-velocity inputs are given in the body fixed coordinate system, e.g., (u, v, w) and (p, q, r) from a
-ship simulator. Otherwise, they are given in the global coordinate system.
+If `input_moving_average_window_size` is larger than zero, the rotation and motion velocity inputs
+are filtered with a moving average over this number of time steps before they are used. The filters
+keep their own history, so the inputs themselves are not changed, and an input that is not set
+again by the importer is filtered as the value it holds. The rotation angles are made continuous
+before they are averaged, so that, e.g., headings of 179 and -179 degrees give an average close to
+180 degrees, rather than zero. This assumes that each angle changes less than 180 degrees between
+two time steps. Each angle is averaged independently, which is a good approximation for the short
+windows that the filter is intended for.
 
 The sails are simulated as long as the velocity they feel, i.e., the wind minus the motion of the
 sails, is not zero. A moving ship in calm wind therefore gives forces.

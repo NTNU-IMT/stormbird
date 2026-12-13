@@ -26,21 +26,6 @@
 
     <Connections>
         <VariableConnection>
-            <Variable simulator="motion" name="x_position"/>
-            <Variable simulator="wing_sails" name="translation_x"/>
-        </VariableConnection>
-
-        <VariableConnection>
-            <Variable simulator="motion" name="y_position"/>
-            <Variable simulator="wing_sails" name="translation_y"/>
-        </VariableConnection>
-
-        <VariableConnection>
-            <Variable simulator="motion" name="z_position"/>
-            <Variable simulator="wing_sails" name="translation_z"/>
-        </VariableConnection>
-
-        <VariableConnection>
             <Variable simulator="motion" name="x_rotation"/>
             <Variable simulator="wing_sails" name="rotation_x"/>
         </VariableConnection>

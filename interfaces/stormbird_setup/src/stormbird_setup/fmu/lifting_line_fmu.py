@@ -39,21 +39,13 @@ class LiftingLineDynamicFmuParameters(StormbirdSetupBaseModel):
     '''Whether the angles in the inputs and outputs of the FMU are given in degrees.'''
     use_motion_velocity: bool = False
     '''
-    Whether the motion velocity inputs should replace the velocities computed from the translation
-    and rotation inputs with finite differences.
-    '''
-    motion_velocity_in_body_fixed_frame: bool = False
-    '''
-    Whether the motion velocity inputs, both linear and angular, are given in the body fixed
-    coordinate system, e.g., (u, v, w) and (p, q, r) from a ship simulator.
-    '''
-    use_motion_velocity_linear_as_freestream: bool = False
-    '''
-    Whether the linear motion velocity should be part of the apparent wind, rather than motion of
-    the sails. Should only be used if the translation input is always zero.
+    Whether the angular velocity input, (p, q, r) in body axes, should replace the angular velocity
+    computed from the rotation inputs with finite differences. The linear velocity input, (u, v, w)
+    in body axes, is always used: its horizontal part is the velocity of the reference frame, and
+    the full velocity is the linear velocity of the sails.
     '''
     input_moving_average_window_size: int = 0
-    '''If larger than zero, the motion inputs are filtered with a moving average.'''
+    '''If larger than zero, the rotation and velocity inputs are filtered with a moving average.'''
     number_of_iterations_before_building_model: int = 0
     '''If larger than zero, the sails are not simulated before this number of time steps.'''
 

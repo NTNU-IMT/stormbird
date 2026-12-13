@@ -31,8 +31,20 @@ below.
   harness compares with the `Body` reference directly, and converts to the world frame with the
   pose of the active sail model for the `Global` reference (`F_W = R F_B`,
   `M_W = R M_B + t × F_W`). The calculated angular velocity is in body axes since then, and is
-  converted to world axes (`ω_W = R ω_B`), as in the reference.
-- `manifest.json`: reference files regenerated in bug-fix commits, as in the stormbird harness.
+  converted to world axes (`ω_W = R ω_B`), as in the reference. The calculated linear velocity was
+  removed from the FMU in step 1g, with the translation input, and is not compared (it is still in
+  the reference files that were not regenerated).
+- `manifest.json`: reference files regenerated in bug-fix commits, as in the stormbird harness, or
+  in a deliberate change of the FMU in another plan, with the plan, the step and the reason.
+
+The cases still have the motion inputs of the old FMU (the translation, and velocities in world or
+body axes, as given by `motion_velocity_in_body_fixed_frame` and
+`use_motion_velocity_linear_as_freestream`). Since step 1g of `plans/simulation_mode.md`, the FMU
+only has body-fixed motion inputs without translation, and the harness maps the old inputs to them
+(`LegacyMotion` in the harness): the old linear velocity of the sails in world axes (finite
+differences of the translation, the given velocity, or the reference frame velocity plus the
+finite differences) is given as the body-fixed linear velocity, `v_B = R_nᵀ v_W`, and a given
+angular velocity in the same way.
 
 The harness is `src/motion_rework_reference.rs`, which drives the FMU struct directly, as the other
 tests of the FMU.
@@ -59,11 +71,11 @@ were checked to be well-conditioned with the ignored test `fmu_motion_rework_cas
 The FMU changes in several steps of the rework (the motion input in step 4, body-frame outputs from
 step 5/6, new parameters in step 11). The comparison must pass in every step where the FMU is not
 changed deliberately. Where an FMU change is deliberate, the adapter part of the harness
-(`prepare_parameters`, `set_input` and `record`) is updated so that the same physical case is run
+(`prepare_parameters`, `set_input`, `LegacyMotion` and `record`) is updated so that the same physical case is run
 and the outputs are converted to the same meaning, e.g., the body-frame outputs are converted to
 world axes with the input pose for the `Global` reference, and the new parameter that replaces
 `use_motion_velocity_linear_as_freestream` is set from the old one. The full comparison is done in
-step 11.
+step 11, which for the FMU was moved to step 1g of `plans/simulation_mode.md`.
 
 ## Cases that are expected to change
 
@@ -71,8 +83,23 @@ step 11.
 |---|---|---|
 | `fmu_added_mass_variable_time_steps` | 2 | 4 |
 | `fmu_given_body_velocity_as_freestream_degrees` | 3 | 5 |
+| `fmu_added_mass_variable_time_steps` | – | simulation_mode 1g |
+| `fmu_finite_difference_ship_translation_controller` | – | simulation_mode 1g |
+| `fmu_given_world_velocity` | – | simulation_mode 1g |
+| `fmu_model_switch` | – | simulation_mode 1g |
+| `fmu_moving_average_heading_across_pi` | – | simulation_mode 1g |
 
 `fmu_given_body_velocity_as_freestream_degrees` changed with bug fix 3 (step 5): the ship velocity
 is in the freestream and varies in time, and the wake points are now moved with the freestream of
 the current time step instead of the previous one. The largest change is a few `1e-6` of the scale
 of the forces.
+
+The cases marked with simulation_mode 1g changed with the body-fixed motion inputs without
+translation. In the first four, only the heave (`translation_z`, up to 0.2 m) can not be mapped,
+as the vertical motion no longer moves the sails, which changes their height in the wind profile;
+with `translation_z` set to zero, the old and the new FMU agree to below `1e-10` (checked with the
+old FMU in a separate worktree). The largest change is a few `1e-3` of the scale of the forces in
+the `Body` outputs, and larger in the `Global` moments, which no longer have a `t × F` term. In
+`fmu_moving_average_heading_across_pi`, the input filter averages the body-fixed velocity instead
+of the translation, which differs by up to `1.2e-1` of the scale of the forces while the heading
+turns quickly; without the filter, the old and the new FMU agree to below `1e-12`.

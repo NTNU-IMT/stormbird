@@ -23,17 +23,9 @@ pub struct FmuParameters {
     /// Switch to specify if angles is given in degrees or radians.
     pub angles_in_degrees: bool,
     #[serde(default)]
-    /// Switch to specify whether or not to use the motion velocity input
+    /// Whether to use the angular velocity input. If false, the angular velocity is found from
+    /// finite differences of the rotation input. The linear velocity input is always used.
     pub use_motion_velocity: bool,
-    #[serde(default)]
-    /// Switch to specify which coordinate system the input motion velocity is given in.
-    pub motion_velocity_in_body_fixed_frame: bool,
-    #[serde(default)]
-    /// Switch to specify whether to apply the motion velocity directly or to use the linear
-    /// velocity as freestream. WARNING: this switch must be used with care. It does not make sense
-    /// to set this to true if the translation is also actively used. This should only be used if
-    /// the translation is always zero. It can be used with rotation.
-    pub use_motion_velocity_linear_as_freestream: bool,
     #[serde(default)]
     /// If larger than zero, this variable is used to construct moving average filters on the input
     pub input_moving_average_window_size: usize,

@@ -242,6 +242,10 @@ fn angular_velocity(fmu: &StormbirdLiftingLineDynamic) -> SpatialVector {
     applied_motion(fmu).angular_velocity_world().raw()
 }
 
+fn reference_frame_velocity(fmu: &StormbirdLiftingLineDynamic) -> SpatialVector {
+    applied_motion(fmu).reference_frame_velocity.raw()
+}
+
 #[test]
 /// In calm wind, the sails should still feel the apparent wind from the motion of the ship
 fn calm_wind_with_moving_ship_gives_forces() {
@@ -250,50 +254,34 @@ fn calm_wind_with_moving_ship_gives_forces() {
     let mut fmu = initialized_fmu(&path);
 
     fmu.wind_velocity = 0.0;
+    fmu.motion_velocity_linear_x = -6.0;
 
-    for i in 0..5 {
-        let time = i as f64 * TIME_STEP;
-
-        fmu.translation_x = -6.0 * time;
-        fmu.do_step(time, TIME_STEP);
-    }
+    run_steps(&mut fmu, 5);
 
     assert_eq!(fmu.error_code, error_codes::OK);
-    assert!((fmu.calculated_motion_velocity_linear_x + 6.0).abs() < 1e-9);
+    assert!(
+        (reference_frame_velocity(&fmu) - SpatialVector::new(-6.0, 0.0, 0.0)).length() < 1e-12,
+        "reference frame velocity: {:?}", reference_frame_velocity(&fmu)
+    );
     assert!(force_magnitude(&fmu) > 0.0);
 }
 
 #[test]
-/// A non-zero position in the first time step should not give a velocity, as there is no previous
-/// position
-fn non_zero_initial_position_gives_no_velocity_spike() {
-    let path = write_file("initial_position", &parameters(2).to_string());
+/// A non-zero rotation in the first time step should not give an angular velocity, as there is no
+/// previous rotation
+fn non_zero_initial_rotation_gives_no_velocity_spike() {
+    let path = write_file("initial_rotation", &parameters(2).to_string());
 
-    let mut far_away = initialized_fmu(&path);
-    let mut at_origin = initialized_fmu(&path);
+    let mut fmu = initialized_fmu(&path);
 
-    for fmu in [&mut far_away, &mut at_origin] {
-        fmu.rotation_z = 90.0;
-    }
+    fmu.rotation_z = 90.0;
 
-    far_away.translation_x = 1000.0;
-    far_away.translation_y = -500.0;
+    fmu.do_step(0.0, TIME_STEP);
 
-    far_away.do_step(0.0, TIME_STEP);
-    at_origin.do_step(0.0, TIME_STEP);
-
-    assert_eq!(far_away.calculated_motion_velocity_linear_x, 0.0);
-    assert_eq!(far_away.calculated_motion_velocity_angular_z, 0.0);
-
-    // The wind only varies with height, so the forces should be the same
-    let difference = SpatialVector::new(
-        far_away.force_x - at_origin.force_x,
-        far_away.force_y - at_origin.force_y,
-        far_away.force_z - at_origin.force_z,
-    );
-
-    assert!(force_magnitude(&at_origin) > 0.0);
-    assert!(difference.length() < 1e-6 * force_magnitude(&at_origin));
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert_eq!(fmu.calculated_motion_velocity_angular_z, 0.0);
+    assert_eq!(applied_motion(&fmu).body_velocity.angular.raw().length(), 0.0);
+    assert!(force_magnitude(&fmu) > 0.0);
 }
 
 #[test]
@@ -310,13 +298,14 @@ fn motion_is_tracked_while_waiting() {
     for i in 0..4 {
         let time = i as f64 * TIME_STEP;
 
-        fmu.translation_x = 100.0 - 6.0 * time;
+        fmu.rotation_z = 30.0 + 6.0 * time;
         fmu.do_step(time, TIME_STEP);
     }
 
     assert_eq!(fmu.error_code, error_codes::OK);
     assert_eq!(fmu.model_steps_completed, 1);
-    assert!((fmu.calculated_motion_velocity_linear_x + 6.0).abs() < 1e-9);
+    assert!((fmu.calculated_motion_velocity_angular_z - 6_f64.to_radians()).abs() < 1e-9);
+    assert!((applied_motion(&fmu).body_velocity.angular.raw()[2] - 6_f64.to_radians()).abs() < 1e-9);
 }
 
 #[test]
@@ -373,13 +362,13 @@ fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
 }
 
 #[test]
-/// An angular velocity input in the body fixed frame should be converted to the global frame
-fn body_fixed_angular_velocity_input_is_converted_to_global() {
-    let mut body_fixed = parameters(2);
-    body_fixed["use_motion_velocity"] = json!(true);
-    body_fixed["motion_velocity_in_body_fixed_frame"] = json!(true);
+/// The angular velocity input is in body axes, so a roll rate with a heading of 90 degrees is
+/// around the global y-axis
+fn angular_velocity_input_is_in_body_axes() {
+    let mut given = parameters(2);
+    given["use_motion_velocity"] = json!(true);
 
-    let path = write_file("body_fixed_angular_velocity", &body_fixed.to_string());
+    let path = write_file("body_fixed_angular_velocity", &given.to_string());
 
     let mut fmu = initialized_fmu(&path);
 
@@ -396,6 +385,79 @@ fn body_fixed_angular_velocity_input_is_converted_to_global() {
         (angular_velocity(&fmu) - expected).length() < 1e-9,
         "angular velocity: {:?}", angular_velocity(&fmu)
     );
+}
+
+#[test]
+/// The linear velocity input is in body axes. Its horizontal part, in world axes, is the reference
+/// frame velocity, and the full velocity is the linear velocity of the sails, both with given and
+/// with finite-difference angular velocities.
+fn linear_velocity_input_gives_the_reference_frame_velocity() {
+    for use_motion_velocity in [false, true] {
+        let mut given = parameters(2);
+        given["use_motion_velocity"] = json!(use_motion_velocity);
+
+        let path = write_file("linear_velocity_input", &given.to_string());
+
+        let mut fmu = initialized_fmu(&path);
+
+        fmu.rotation_x = 20.0;
+        fmu.rotation_z = 90.0;
+        fmu.motion_velocity_linear_x = -6.0;
+        fmu.motion_velocity_linear_y = 0.5;
+        fmu.motion_velocity_linear_z = 0.3;
+
+        run_steps(&mut fmu, 2);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        let motion = applied_motion(&fmu);
+
+        let body_velocity = SpatialVector::new(-6.0, 0.5, 0.3);
+
+        assert!((motion.body_velocity.linear.raw() - body_velocity).length() < 1e-12);
+
+        let world_velocity = motion.linear_velocity_world().raw();
+        let expected = SpatialVector::new(world_velocity[0], world_velocity[1], 0.0);
+
+        assert!(world_velocity[2].abs() > 0.1, "the test should have a vertical velocity");
+        assert_eq!(reference_frame_velocity(&fmu)[2], 0.0);
+        assert!(
+            (reference_frame_velocity(&fmu) - expected).length() < 1e-12,
+            "reference frame velocity: {:?}, expected: {:?}", reference_frame_velocity(&fmu), expected
+        );
+
+        // There is no translation
+        assert_eq!(motion.pose.translation().raw().length(), 0.0);
+    }
+}
+
+#[test]
+/// A vertical velocity, e.g., from heave or from sway with roll, is allowed with a symmetry plane at
+/// the deck, as only the horizontal part is the reference frame velocity
+fn vertical_velocity_with_a_symmetry_plane() {
+    let mut simulation = serde_json::to_value(simulation_builder(2)).unwrap();
+
+    simulation["simulation_settings"] = json!({"Dynamic": {"wake": {"symmetry_condition": "Z"}}});
+
+    let parameters = json!({
+        "sail_model": { "lifting_line_simulation": simulation },
+        "angles_in_degrees": true,
+    });
+
+    let path = write_file("vertical_velocity_symmetry", &parameters.to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    fmu.rotation_x = 10.0;
+    fmu.motion_velocity_linear_x = -6.0;
+    fmu.motion_velocity_linear_y = 1.0;
+    fmu.motion_velocity_linear_z = 0.5;
+
+    run_steps(&mut fmu, 3);
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert!(force_magnitude(&fmu) > 0.0);
+    assert_eq!(reference_frame_velocity(&fmu)[2], 0.0);
 }
 
 #[test]
@@ -628,8 +690,6 @@ fn motion_is_continuous_across_a_switch() {
 
     let mut fmu = initialized_fmu_with_index(&path, 0);
 
-    fmu.rotation_z = 90.0;
-
     for i in 0..6 {
         let time = i as f64 * TIME_STEP;
 
@@ -637,13 +697,13 @@ fn motion_is_continuous_across_a_switch() {
             fmu.sail_model_index = 1;
         }
 
-        fmu.translation_x = 1000.0 - 6.0 * time;
+        fmu.rotation_z = 90.0 + 6.0 * time;
         fmu.do_step(time, TIME_STEP);
 
         if i > 0 {
             assert!(
-                (fmu.calculated_motion_velocity_linear_x + 6.0).abs() < 1e-9,
-                "time step {}: velocity {}", i, fmu.calculated_motion_velocity_linear_x
+                (fmu.calculated_motion_velocity_angular_z - 6_f64.to_radians()).abs() < 1e-9,
+                "time step {}: angular velocity {}", i, fmu.calculated_motion_velocity_angular_z
             );
         }
     }
@@ -762,11 +822,6 @@ fn sail_models_serialize_in_the_same_format() {
 // Motion input filters and time between samples
 // ------------------------------------------------------------------------------------------------
 
-/// The translation of the sails, from the pose of the sail model
-fn translation(fmu: &StormbirdLiftingLineDynamic) -> SpatialVector {
-    fmu.sail_model.as_ref().unwrap().lifting_line_simulation.line_force_model.pose.translation().raw()
-}
-
 #[test]
 /// The filters should not change the inputs of the FMU, as the inputs keep their value until the
 /// importer sets them again. An input that is not set again should therefore be filtered as the
@@ -781,20 +836,20 @@ fn filters_do_not_change_the_raw_input() {
 
     fmu.do_step(0.0, TIME_STEP);
 
-    fmu.translation_x = 2.0;
+    fmu.motion_velocity_linear_x = -2.0;
     fmu.do_step(TIME_STEP, TIME_STEP);
 
-    assert_eq!(fmu.translation_x, 2.0);
-    assert!((translation(&fmu)[0] - 1.0).abs() < 1e-12);
+    assert_eq!(fmu.motion_velocity_linear_x, -2.0);
+    assert!((reference_frame_velocity(&fmu)[0] + 1.0).abs() < 1e-12);
 
     // The input is not set again by the importer
     fmu.do_step(2.0 * TIME_STEP, TIME_STEP);
 
     assert_eq!(fmu.error_code, error_codes::OK);
-    assert_eq!(fmu.translation_x, 2.0);
+    assert_eq!(fmu.motion_velocity_linear_x, -2.0);
     assert!(
-        (translation(&fmu)[0] - 2.0).abs() < 1e-12,
-        "filtered translation: {}", translation(&fmu)[0]
+        (reference_frame_velocity(&fmu)[0] + 2.0).abs() < 1e-12,
+        "filtered velocity: {}", reference_frame_velocity(&fmu)[0]
     );
 }
 
@@ -846,13 +901,13 @@ fn finite_differences_use_the_time_since_the_previous_step() {
 
     fmu.do_step(0.0, 0.1);
 
-    fmu.translation_x = 0.1;
+    fmu.rotation_z = 1.0;
     fmu.do_step(0.1, 0.2);
 
     assert_eq!(fmu.error_code, error_codes::OK);
     assert!(
-        (fmu.calculated_motion_velocity_linear_x - 1.0).abs() < 1e-9,
-        "velocity: {}", fmu.calculated_motion_velocity_linear_x
+        (fmu.calculated_motion_velocity_angular_z - 10_f64.to_radians()).abs() < 1e-9,
+        "angular velocity: {}", fmu.calculated_motion_velocity_angular_z
     );
 }
 
@@ -874,13 +929,13 @@ fn finite_differences_use_the_scaled_time_since_the_previous_step() {
     fmu.do_step(0.0, 0.1);
 
     // The time since the previous step is 0.1 s in model scale, which is 1 s in full scale
-    fmu.translation_x = 1.0;
+    fmu.rotation_z = 1.0;
     fmu.do_step(0.1, 0.2);
 
     assert_eq!(fmu.error_code, error_codes::OK);
     assert!(
-        (fmu.calculated_motion_velocity_linear_x - 1.0).abs() < 1e-9,
-        "velocity: {}", fmu.calculated_motion_velocity_linear_x
+        (fmu.calculated_motion_velocity_angular_z - 1_f64.to_radians()).abs() < 1e-9,
+        "angular velocity: {}", fmu.calculated_motion_velocity_angular_z
     );
 }
 
@@ -894,11 +949,11 @@ fn repeated_time_uses_the_communication_step_size() {
 
     fmu.do_step(0.0, TIME_STEP);
 
-    fmu.translation_x = 0.1;
+    fmu.rotation_z = 1.0;
     fmu.do_step(0.0, TIME_STEP);
 
     assert_eq!(fmu.error_code, error_codes::OK);
-    assert!((fmu.calculated_motion_velocity_linear_x - 1.0).abs() < 1e-9);
+    assert!((fmu.calculated_motion_velocity_angular_z - 10_f64.to_radians()).abs() < 1e-9);
 }
 
 #[test]
@@ -917,7 +972,7 @@ fn dynamic_simulation_uses_the_time_since_the_previous_step() {
     let mut fmu_a = initialized_fmu(&path);
     let mut fmu_b = initialized_fmu(&path);
 
-    let times = [0.0, 0.1, 0.3, 0.4, 0.6, 0.7, 0.9];
+    let times: [f64; 7] = [0.0, 0.1, 0.3, 0.4, 0.6, 0.7, 0.9];
 
     for (i, time) in times.iter().enumerate() {
         // FMU a gets the actual step sizes, while FMU b gets a constant step size after the first
@@ -926,7 +981,7 @@ fn dynamic_simulation_uses_the_time_since_the_previous_step() {
         let step_size_b = if i == 0 { step_size_a } else { 0.05 };
 
         for (fmu, step_size) in [(&mut fmu_a, step_size_a), (&mut fmu_b, step_size_b)] {
-            fmu.translation_x = -6.0 * time;
+            fmu.motion_velocity_linear_x = -6.0;
             fmu.rotation_x = 2.0 * (3.0 * time).sin();
 
             fmu.do_step(*time, step_size);
@@ -936,7 +991,6 @@ fn dynamic_simulation_uses_the_time_since_the_previous_step() {
     assert_eq!(fmu_a.error_code, error_codes::OK);
     assert_eq!(fmu_b.error_code, error_codes::OK);
     assert!(force_magnitude(&fmu_a) > 0.0);
-    assert!((fmu_a.calculated_motion_velocity_linear_x + 6.0).abs() < 1e-9);
 
     assert_same_outputs(&fmu_a, &fmu_b);
 }

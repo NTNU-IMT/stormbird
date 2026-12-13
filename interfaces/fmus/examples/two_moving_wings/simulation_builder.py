@@ -99,7 +99,6 @@ class LiftingLineSimulation:
         '''
         return LiftingLineDynamicFmuParameters(
             sail_model = self.sail_model_builder(),
-            use_motion_velocity_linear_as_freestream = True,
             angles_in_degrees = True
         )
 

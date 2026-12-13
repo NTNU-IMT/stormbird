@@ -1265,6 +1265,28 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
     621). New test `the_outputs_are_in_the_body_frame` (a heading with the wind turned with it
     gives the same outputs). README, change log (a breaking-change entry, and the entry on
     `output_coordinate_system` corrected) and the harness README updated.
+  - [x] Part 2, body-fixed motion inputs without translation (item 23): the translation inputs,
+    `calculated_motion_velocity_linear_*`, `motion_velocity_in_body_fixed_frame` and
+    `use_motion_velocity_linear_as_freestream` are removed. The motion is always given as
+    `BodyVelocityInput::Given(VelocityInput::Body)` with the linear velocity input and, with
+    `use_motion_velocity`, the angular velocity input, or otherwise the finite-difference angular
+    velocity (zero in the first step); `U_ref` is the horizontal part of `R (u, v, w)`
+    (`project_on_plane` with the up direction, which gives an exact zero for the default up
+    direction, as the symmetry check needs). The input filters drop the translation. Tests:
+    the translation tests are rewritten with rotation or velocity inputs, and new tests
+    `linear_velocity_input_gives_the_reference_frame_velocity` (both values of
+    `use_motion_velocity`) and `vertical_velocity_with_a_symmetry_plane`. The harness maps the old
+    inputs (`LegacyMotion`: the old world linear velocity of the sails, `v_B = R_nᵀ v_W`, and a given
+    angular velocity in the same way) and skips the removed output. 5 of 6 reference files are
+    regenerated, with the reason in the manifest: in 4, only the heave can not be mapped (with
+    `translation_z` set to zero, the old FMU, run in a separate worktree, and the new agree to below
+    `1e-10`; largest change a few `1e-3` of the forces in the `Body` outputs), and in
+    `fmu_moving_average_heading_across_pi`, the filter averages the body-fixed velocity instead of
+    the translation (up to `1.2e-1`; without the filter, below `1e-12`).
+    `fmu_given_body_velocity_as_freestream_degrees` is unchanged. stormbird_setup (the two fields
+    removed, mypy clean), the `two_moving_wings` example (translation connections and the flag
+    removed; checked end to end with a parameters file written by stormbird_setup, with a temporary
+    test, removed), README and change logs updated. 157 variables in the packaged FMU.
 
 ### Step 2 decisions
 
