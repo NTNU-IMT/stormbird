@@ -144,8 +144,11 @@ fn no_self_induced_velocity() {
 /// that the setting is part of the solver rather than the dynamic wake.
 fn no_self_induced_velocity_quasi_steady() {
     let settings = QuasiSteadySettings {
+        // Enough iterations to converge in the single time step
         solver: Some(SolverBuilder::Iterative(IterativeBuilder {
             induced_velocities: neglect_self_induced_velocities(),
+            max_iterations_per_time_step: Some(1000),
+            damping_factor: Some(0.04),
             ..Default::default()
         })),
         ..Default::default()

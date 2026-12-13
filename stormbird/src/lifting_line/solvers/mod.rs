@@ -15,8 +15,9 @@ pub mod velocity_corrections;
 use iterative::{
     Iterative,
     IterativeBuilder,
-    IterativeSolverDefaults,
 };
+
+use crate::common_utils::simulation_mode::SimulationMode;
 use linearized::Linearized;
 
 #[derive(Debug, Clone)]
@@ -40,12 +41,12 @@ pub enum SolverBuilder {
 }
 
 impl SolverBuilder {
-    /// Builds the solver, with the given defaults for the fields of the iterative solver that are
-    /// not set
-    pub fn build_with_defaults(&self, iterative_defaults: &IterativeSolverDefaults) -> Solver {
+    /// Builds the solver in the given [simulation mode](crate::common_utils::simulation_mode),
+    /// with the defaults of the mode for the fields of the iterative solver that are not set
+    pub fn build<M: SimulationMode>(&self) -> Solver {
         match self {
             Self::Linearized(settings) => Solver::Linearized(settings.clone()),
-            Self::Iterative(builder) => Solver::Iterative(builder.build_with_defaults(iterative_defaults)),
+            Self::Iterative(builder) => Solver::Iterative(builder.build::<M>()),
         }
     }
 }

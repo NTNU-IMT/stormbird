@@ -14,6 +14,7 @@ use crate::lifting_line::simulation_builder::{
 use super::test_setup::RectangularWing;
 
 use stormath::type_aliases::Float;
+use stormath::frame::FrameVector;
 
 #[test]
 /// Test that checks that the body-frame result of a moved wing is the same as for a wing that is not
@@ -62,39 +63,24 @@ fn compare_coordinate_systems(angle_of_attack: Float, check_viscous_lift: bool) 
 
     let velocity = SpatialVector::from([1.2, 0.0, 0.0]);
 
-    let time_step = 0.1;
-
     let steady_settings = QuasiSteadySettings::default();
 
     let mut sim_fixed = SimulationBuilder::new(
         model_builder_fixed.clone(),
         SimulationSettings::QuasiSteady(steady_settings.clone())
-    ).build().unwrap();
+    ).build::<Steady>().unwrap();
 
     let mut sim_moved = SimulationBuilder::new(
         model_builder_moved.clone(),
         SimulationSettings::QuasiSteady(steady_settings.clone())
-    ).build().unwrap();
+    ).build::<Steady>().unwrap();
 
     let velocity_points = sim_moved.get_freestream_velocity_points();
 
     let input_velocity = vec![velocity; velocity_points.len()];
 
-    let mut result_fixed = SimulationResult::default();
-    let mut result_body = SimulationResult::default();
-    for _ in 0..10 {
-        result_fixed = sim_fixed.do_step(
-            0.0,
-            time_step,
-            &input_velocity
-        );
-
-        result_body = sim_moved.do_step(
-            0.0,
-            time_step,
-            &input_velocity
-        );
-    }
+    let result_fixed = sim_fixed.solve(&input_velocity, FrameVector::zero());
+    let result_body = sim_moved.solve(&input_velocity, FrameVector::zero());
 
     let result_world = result_body.to_world();
 

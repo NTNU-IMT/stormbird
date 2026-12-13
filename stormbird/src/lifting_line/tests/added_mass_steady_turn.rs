@@ -46,6 +46,7 @@ use crate::section_models::SectionModel;
 use crate::section_models::rotating_cylinder::RotatingCylinder;
 use crate::common_utils::motion::{MotionInput, PoseInput, VelocityInput};
 use crate::test_utils::tolerance;
+use crate::lifting_line::solvers::{SolverBuilder, linearized::Linearized};
 
 /// The yaw rate gives `Ω h = 1e-3` with double precision. With single precision, the round-off in
 /// the felt velocity is amplified by `1 / (Ω h)` in the acceleration, so a larger rate is used.
@@ -102,7 +103,11 @@ fn run_steady_turn(revolutions_per_second: Float) -> Vec<StepResult> {
 
     let mut simulation = SimulationBuilder::new(
         line_force_model,
-        SimulationSettings::QuasiSteady(QuasiSteadySettings::default())
+        // The linearized solver, which converges in each time step
+        SimulationSettings::QuasiSteady(QuasiSteadySettings {
+            solver: Some(SolverBuilder::Linearized(Linearized::default())),
+            ..Default::default()
+        })
     ).build().unwrap();
 
     let mut results = Vec::with_capacity(NR_STEPS);

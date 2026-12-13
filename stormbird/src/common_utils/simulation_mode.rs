@@ -108,6 +108,11 @@
 use std::fmt::Debug;
 
 use crate::lifting_line::wake::{WakeData, WakeModel, quasi_steady_wake::QuasiSteadyWake};
+use crate::lifting_line::solvers::{
+    SolverBuilder,
+    iterative::{IterativeBuilder, IterativeSolverDefaults},
+    linearized::Linearized,
+};
 
 mod private {
     /// Seals [`super::SimulationMode`], so that it can only be implemented in this module.
@@ -134,6 +139,21 @@ pub trait SimulationMode: private::Sealed + Copy + Clone + Debug + Default + Par
     /// mode, as the dynamic wake is found by time stepping, and [`WakeData`] (quasi-steady or
     /// dynamic) in the dynamic mode.
     type LiftingLineWake: WakeModel + Clone + Debug;
+
+    /// The defaults of the iterative lifting line solver, for the fields of an
+    /// [`IterativeBuilder`] that are not set: many iterations and a start from the linearized
+    /// solution in the steady mode, as a steady solve must reach the final solution in one call,
+    /// and few iterations in the dynamic mode, as the solution continues over many time steps.
+    ///
+    /// The damping factor is low in both modes, as the iterations only converge for a damping
+    /// factor below a limit that decreases with the width of the strips relative to the chord.
+    /// A damping factor of 0.25 diverges already with about 16 strips on a wing with an aspect
+    /// ratio of 2.
+    const ITERATIVE_SOLVER_DEFAULTS: IterativeSolverDefaults;
+
+    /// The lifting line solver when the settings do not give one: the linearized solver in the
+    /// steady mode, and the iterative solver (with the defaults of the mode) in the dynamic mode.
+    fn default_solver() -> SolverBuilder;
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -163,6 +183,16 @@ impl SimulationMode for Steady {
     }
 
     type LiftingLineWake = QuasiSteadyWake;
+
+    const ITERATIVE_SOLVER_DEFAULTS: IterativeSolverDefaults = IterativeSolverDefaults {
+        max_iterations_per_time_step: 1000,
+        damping_factor: 0.04,
+        start_with_linearized_solution: true,
+    };
+
+    fn default_solver() -> SolverBuilder {
+        SolverBuilder::Linearized(Linearized::default())
+    }
 }
 
 impl SimulationMode for Dynamic {
@@ -173,6 +203,16 @@ impl SimulationMode for Dynamic {
     }
 
     type LiftingLineWake = WakeData;
+
+    const ITERATIVE_SOLVER_DEFAULTS: IterativeSolverDefaults = IterativeSolverDefaults {
+        max_iterations_per_time_step: 20,
+        damping_factor: 0.05,
+        start_with_linearized_solution: false,
+    };
+
+    fn default_solver() -> SolverBuilder {
+        SolverBuilder::Iterative(IterativeBuilder::default())
+    }
 }
 
 #[cfg(test)]

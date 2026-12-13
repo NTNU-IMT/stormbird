@@ -18,23 +18,34 @@ class VariableToUpdate(Enum):
     AngleOfAttack = "AngleOfAttack"
 
 class Linearized(StormbirdSetupBaseModel):
-    induced_velocities: InducedVelocitySettings = InducedVelocitySettings()
-    disable_viscous_corrections: bool = False
-    induced_velocity_correction_method: InducedVelocityCorrectionMethod = InducedVelocityCorrectionMethod.NoCorrection
     """
-    How the induced velocities are updated after the viscous correction. The default, NoCorrection,
-    uses the induced velocities from the linear solution, so that the correction of the circulation
-    and the forces use the same angles of attack. FullCorrection was the default in earlier
-    versions, and can give a jump in the lift right before stall.
+    Settings for the linearized lifting line solver. Fields that are `None` are not written to the
+    setup, and get the defaults of Stormbird.
+    """
+    induced_velocities: InducedVelocitySettings = InducedVelocitySettings()
+    disable_viscous_corrections: bool | None = None
+    induced_velocity_correction_method: InducedVelocityCorrectionMethod | None = None
+    """
+    How the induced velocities are updated after the viscous correction. The default in Stormbird,
+    NoCorrection, uses the induced velocities from the linear solution, so that the correction of
+    the circulation and the forces use the same angles of attack. FullCorrection was the default
+    in earlier versions, and can give a jump in the lift right before stall.
     """
 
 
 class Iterative(StormbirdSetupBaseModel):
-    max_iterations_per_time_step: int = 20
-    damping_factor: float = 0.1
-    residual_tolerance_absolute: float = 1e-4
-    strength_difference_tolerance: float = 1e-6
+    """
+    Settings for the iterative lifting line solver. Fields that are `None` are not written to the
+    setup, and get the defaults of Stormbird. The defaults of `max_iterations_per_time_step`,
+    `damping_factor` and `start_with_linearized_solution` depend on the simulation mode (steady or
+    dynamic), which is chosen when the model is built, see the Stormbird documentation.
+    """
+    max_iterations_per_time_step: int | None = None
+    damping_factor: float | None = None
+    residual_tolerance_absolute: float | None = None
+    strength_difference_tolerance: float | None = None
     induced_velocities: InducedVelocitySettings = InducedVelocitySettings()
-    start_with_linearized_solution: bool = False
-    correction_factor_initial_solution: float = 1.0
-    variable_to_update: VariableToUpdate = VariableToUpdate.CirculationStrength
+    use_raw_circulation_during_iterations: bool | None = None
+    start_with_linearized_solution: bool | None = None
+    correction_factor_initial_solution: float | None = None
+    variable_to_update: VariableToUpdate | None = None

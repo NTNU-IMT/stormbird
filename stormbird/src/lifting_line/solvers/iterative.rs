@@ -32,7 +32,8 @@ pub enum VariableToUpdate {
 
 /// The defaults of the iterative solver that depend on the
 /// [simulation mode](crate::common_utils::simulation_mode), i.e., the values that an
-/// [`IterativeBuilder`] uses for the fields that are not set.
+/// [`IterativeBuilder`] uses for the fields that are not set. The values of each mode are given
+/// by [`ITERATIVE_SOLVER_DEFAULTS`](crate::common_utils::simulation_mode::SimulationMode::ITERATIVE_SOLVER_DEFAULTS).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct IterativeSolverDefaults {
     /// Maximum number of iterations in each solution
@@ -51,11 +52,13 @@ pub struct IterativeSolverDefaults {
 /// see [`IterativeSolverDefaults`]. A value that is set is used in both modes. `None` is kept
 /// when the builder is serialized, so that a setup file does not fix the defaults of one mode.
 pub struct IterativeBuilder {
-    /// Maximum number of iterations in each solution. Default depends on the mode.
+    /// Maximum number of iterations in each solution. Default: 1000 in the steady mode, 20 in the
+    /// dynamic mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_iterations_per_time_step: Option<usize>,
-    /// Damping factor for the update of the variable in each iteration. Default depends on the
-    /// mode.
+    /// Damping factor for the update of the variable in each iteration. Default: 0.04 in the
+    /// steady mode, 0.05 in the dynamic mode. The iterations only converge for a damping factor
+    /// below a limit that decreases with the width of the strips relative to the chord.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damping_factor: Option<Float>,
     /// The solver stops when the average absolute residual is below this value (default 1e-4)
@@ -72,8 +75,8 @@ pub struct IterativeBuilder {
     /// iterations (default false)
     #[serde(default)]
     pub use_raw_circulation_during_iterations: bool,
-    /// If true, the iterations start from the solution of the linearized solver. Default depends
-    /// on the mode.
+    /// If true, the iterations start from the solution of the linearized solver. Default: true in
+    /// the steady mode, false in the dynamic mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_with_linearized_solution: Option<bool>,
     /// Factor multiplied with the initial solution before the iterations start (default 1.0)
@@ -92,8 +95,12 @@ impl IterativeBuilder {
     /// Returns 1.0. Used as the default value for factors.
     pub fn default_one() -> Float {1.0}
 
-    /// Builds the iterative solver, with the given defaults for the fields that are not set
-    pub fn build_with_defaults(&self, defaults: &IterativeSolverDefaults) -> Iterative {
+    /// Builds the iterative solver in the given
+    /// [simulation mode](crate::common_utils::simulation_mode), with the defaults of the mode for
+    /// the fields that are not set
+    pub fn build<M: SimulationMode>(&self) -> Iterative {
+        let defaults = M::ITERATIVE_SOLVER_DEFAULTS;
+
         Iterative {
             max_iterations_per_time_step: self.max_iterations_per_time_step
                 .unwrap_or(defaults.max_iterations_per_time_step),

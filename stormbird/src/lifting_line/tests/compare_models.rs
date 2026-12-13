@@ -7,6 +7,7 @@
 use std::time::Instant;
 
 use stormath::type_aliases::Float;
+use stormath::frame::FrameVector;
 use stormath::consts::TAU;
 
 use crate::lifting_line::prelude::*;
@@ -69,17 +70,17 @@ fn steady_lift() {
     let mut steady_sim = SimulationBuilder::new(
         wing_builder.clone(),
         SimulationSettings::QuasiSteady(steady_settings.clone())
-    ).build().unwrap();
+    ).build::<Steady>().unwrap();
 
     let mut prescribed_sim = SimulationBuilder::new(
         prescribed_wing_builder.clone(),
         SimulationSettings::QuasiSteady(steady_settings)
-    ).build().unwrap();
+    ).build::<Steady>().unwrap();
 
     let mut dynamic_sim = SimulationBuilder::new(
         wing_builder.clone(),
         SimulationSettings::Dynamic(dynamic_settings)
-    ).build().unwrap();
+    ).build::<Dynamic>().unwrap();
 
     let force_factor = steady_sim.line_force_model.total_force_factor(velocity.length());
 
@@ -90,10 +91,9 @@ fn steady_lift() {
     let static_velocity_freestream: Vec<SpatialVector> = vec![velocity; static_velocity_points.len()];
 
     let start = Instant::now();
-    let result_steady  = steady_sim.do_step(
-        0.0,
-        time_step,
-        &static_velocity_freestream
+    let result_steady  = steady_sim.solve(
+        &static_velocity_freestream,
+        FrameVector::zero()
     );
 
     println!("Time to run steady simulation: {} secs", start.elapsed().as_secs_f64());
@@ -104,10 +104,9 @@ fn steady_lift() {
     let cl_steady = result_steady.integrated_forces_sum()[1] / force_factor;
 
     let start = Instant::now();
-    let result_prescribed = prescribed_sim.do_step(
-        0.0,
-        time_step,
-        &static_velocity_freestream
+    let result_prescribed = prescribed_sim.solve(
+        &static_velocity_freestream,
+        FrameVector::zero()
     );
 
     println!("Time to run prescribed simulation: {} secs", start.elapsed().as_secs_f64());

@@ -37,12 +37,11 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
   `interfaces/pystormbird/src/lifting_line/simulation.rs`; the complete sail model wrappers
   compile).
 
-**Next:** 2c (the wake per mode and the dynamic state, items 17–28) is committed (`c6be8db`), and
-the clean-up after it (items 29 and 31) is implemented, not committed yet (2026-12-13). The Rust side is finished before the interfaces (decided with the user,
+**Next:** 2c (`c6be8db`), 2d (`b202566`) and part 1 of 2e (`818bed9`) are committed; part 2 of
+2e (the mode defaults) is committed together with this update of the plan (2026-12-13). The Rust side is finished before the interfaces (decided with the user,
 2026-12-13, as the API still changes while the work goes on), so the remaining candidates are, in
 an order chosen by the user:
 
-- the builders with mode-dependent defaults;
 - in step 1: other signature changes;
 - then the interfaces: the Python and C `Simulation` per mode, and the FMU split (1e, 1f).
 
@@ -823,9 +822,8 @@ regression, unless it is explained and added to this plan before it is accepted.
      result is zero (item 5), the dynamic stall reset in the steady controller iterations is
      removed, and the mode types are in the `common_utils` prelude. (`first_time_step_completed`
      was already done in 2c, item 27.)
-   - [ ] Solver builders with mode-dependent defaults (see
-     [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults), to be planned
-     again first), with the change in results in its own commit.
+   - [x] 2e. Solver builders with mode-dependent defaults (items 32–38), in two commits: the
+     builders with the old defaults, then the mode defaults with the change in results.
    - [ ] Interfaces of 2a–2c, after the Rust side is finished (decided with the user,
      2026-12-13), as in 1b and 1c: two Python classes and two C opaque types for
      the `Simulation` (names to be settled with the user, e.g., `SimulationSteady` /
@@ -1250,7 +1248,8 @@ Settled with the user (2026-12-13), after an overview of the open questions of s
 30. **Solver defaults** (for the planning of the defaults):
     - the iterative solver: `start_with_linearized_solution` on in the steady mode, off in the
       dynamic mode; `use_raw_circulation_during_iterations` off in both; the iterations and the
-      damping factor as decided 2026-12-08 (1000 and 0.04 steady, 20 and 0.25 dynamic);
+      damping factor as decided 2026-12-08 (1000 and 0.04 steady, 20 and 0.25 dynamic; the
+      dynamic damping factor was changed to 0.05 in item 38);
     - the default solver variant: `Linearized` in the steady mode, `Iterative` in the dynamic mode
       for both wake types (a change in results for a quasi-steady wake in the dynamic mode that
       relies on the default, in the same commit as the other new defaults);
@@ -1270,7 +1269,7 @@ from a design that was reviewed first:
     `Option<SolverBuilder>`: `None` gives the default variant of the mode (`Linearized` steady,
     `Iterative` dynamic). The JSON keys are unchanged, so existing setup files still load.
 33. **`Option` only where the default depends on the mode**: `max_iterations_per_time_step`
-    (1000 / 20), `damping_factor` (0.04 / 0.25) and `start_with_linearized_solution` (true /
+    (1000 / 20), `damping_factor` (0.04 / 0.05, see item 38) and `start_with_linearized_solution` (true /
     false), serialized with `skip_serializing_if = "Option::is_none"`. The other fields keep plain
     serde defaults; `use_raw_circulation_during_iterations` (false) is now also available with the
     quasi-steady wake.
@@ -1292,6 +1291,29 @@ from a design that was reviewed first:
 37. **`SimulationSettings` keeps its variants** (decision 30); the doc comments state that the
     variant chooses the wake (and that only `QuasiSteady` can be used in the steady mode), not the
     mode.
+
+Settled with the user (2026-12-13), during the implementation of 2e:
+
+38. **The dynamic damping factor is 0.05, not 0.25** (option A). With the mode defaults, the
+    dynamic part of `compare_models::steady_lift` (64 strips, aspect ratio 5, dynamic wake) did
+    not converge (lift coefficient 0.63 against 1.01 from theory, residual 0.95). A scan in the
+    time domain (20 iterations per time step, 200 time steps, both wakes) showed that the
+    iterations only converge for a damping factor below a limit that decreases with the width of
+    the strips relative to the chord:
+
+    | Aspect ratio, strips (strip width / chord) | 0.05 | 0.1 | 0.15 | 0.25 |
+    |---|---|---|---|---|
+    | 5, 8 or 16 (≥ 0.31) | ok | ok | ok | ok |
+    | 5, 32 (0.16) | ok | ok | ok | diverges |
+    | 5, 64 (0.08) | ok | diverges | diverges | diverges |
+    | 2, 16 (0.125) | ok | ok | ok | diverges |
+    | 2, 32 (0.06) | ok | diverges | diverges | diverges |
+    | 2, 64 (0.03) | diverges | diverges | diverges | diverges |
+
+    The dynamic defaults are therefore 20 iterations and a damping factor of 0.05 (the old
+    damping factor of the dynamic settings, with fewer iterations). A damping factor that depends
+    on the discretisation is a possible later feature, revisited by the user later (see
+    [Open decisions](#open-decisions)).
 
 ### Step 2 progress
 
@@ -1344,6 +1366,36 @@ from a design that was reviewed first:
     state), the `KinematicsTracker` entry and the `simulation_mode` entry.
   - Not built: pystormbird, cstormbird and the lifting line FMU (the FMU tests use
     `simulation.kinematics`, to be updated with the FMU split).
+- [x] 2026-12-13, 2e part 1 (commit `818bed9`): `SolverBuilder` and `IterativeBuilder` (items
+  32–34, 37), with the old defaults reproduced by a temporary rule on the wake type. All tests
+  pass unchanged.
+- [x] 2026-12-13, 2e part 2: the mode defaults (items 34, 35 and 38).
+  - `SimulationMode::ITERATIVE_SOLVER_DEFAULTS` (1000 / 0.04 / linearized start steady, 20 / 0.05
+    / no linearized start dynamic) and `SimulationMode::default_solver` (`Linearized` steady,
+    `Iterative` dynamic); `SolverBuilder::build::<M>()` and `IterativeBuilder::build::<M>()`.
+    The temporary rule of part 1 is removed.
+  - Tests that relied on the old defaults: `compare_models::steady_lift` and
+    `coordinate_systems` were steady cases run as time steps at time zero, and are now true
+    steady solves (`build::<Steady>()` and `solve`); `added_mass_steady_turn`,
+    `inflow_corrections` and `steady_state_result_matches_the_final_sail_settings` set the
+    linearized solver they used before explicitly (they test added mass, the corrections and the
+    steady result against a time step, not the solver); `no_self_induced_velocity_quasi_steady`
+    sets the iterations and damping it used before (1000 and 0.04). The dynamic part of
+    `steady_lift` converges with the dynamic defaults (item 38).
+  - `cargo test --release` in stormbird, also with `--features parallel`,
+    `--features single_precision` and `--features padded_spatial_vectors`: all pass, including
+    `motion_rework_reference_matches` (all reference cases set their solver explicitly, so no
+    reference case changed). No new compiler or `cargo doc` warnings.
+  - stormbird_setup (item 35): all scalar fields of `Iterative` and `Linearized` are `None` by
+    default (also the tolerances and the other fields with a Rust default, following the rule
+    that the Rust side is the source of truth), `use_raw_circulation_during_iterations` added,
+    and the `solver` of both settings classes is `None` by default, with shared
+    (de)serialization helpers. Checked: the JSON of each settings class (no solver, and no unset
+    fields), and round trips. Two problems that were there before this change, and are not fixed
+    here: a `DynamicWakeBuilder` does not round trip (`viscous_core_length_evolution` is written
+    as a string, and read as a structure), and mypy reports 4 errors in
+    `lifting_line/velocity_corrections.py`.
+  - Change logs: stormbird (the new defaults) and stormbird_setup.
 - [x] 2026-12-13, 2d (not committed yet): the clean-up after 2c (items 29 and 31).
   - `CompleteSailModel<Steady>::simulate_with_reference_frame_velocity` no longer writes the
     iteration number into the time of the result (zero, from `Simulation<Steady>::solve`), and no
@@ -1403,7 +1455,11 @@ removal of the reference harness). Decided with the user (2026-12-08):
   removed (step 2, or step 4 when the dynamic stall state moves). If it is removed, the steady
   solve must skip the dynamic stall update explicitly (see
   [Step 2 decisions](#step-2-decisions), item 23).
-- Mode-dependent defaults (see [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)):
+- A default damping factor of the iterative solver that depends on the discretisation (the width
+  of the strips relative to the chord), as a fixed default only converges below a limit (see
+  [Step 2 decisions](#step-2-decisions), item 38). To be revisited by the user later.
+- Mode-dependent defaults (settled 2026-12-13 for the solver, see
+  [Step 2 decisions](#step-2-decisions), items 32–38; see [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)):
   - the default solver variant per mode (today `Linearized` with a quasi-steady wake and
     `Iterative` with a dynamic wake, i.e., tied to the wake type, not the mode);
   - whether `SimulationSettings` is reshaped into a wake builder and one `SolverBuilder` (breaking

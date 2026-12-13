@@ -13,10 +13,44 @@ from ..line_force_model import LineForceModelBuilder
 from .solver import Linearized, Iterative
 from .wake import QuasiSteadyWakeSettings, DynamicWakeBuilder
 
+def _deserialize_solver(data: Any) -> Any:
+    """Converts the solver of a settings dictionary from the JSON format of Stormbird"""
+    if isinstance(data, dict) and isinstance(data.get('solver'), dict):
+        solver_data = data['solver']
+
+        if 'Linearized' in solver_data:
+            data['solver'] = Linearized(**solver_data['Linearized'])
+        elif 'Iterative' in solver_data:
+            data['solver'] = Iterative(**solver_data['Iterative'])
+
+    return data
+
+
+def _serialize_settings(solver: Linearized | Iterative | None, wake_dict: dict[str, Any]) -> dict[str, Any]:
+    """The settings in the JSON format of Stormbird. Without a solver, Stormbird uses the default
+    solver of the simulation mode."""
+    settings: dict[str, Any] = {}
+
+    if isinstance(solver, Linearized):
+        settings["solver"] = {"Linearized": solver.model_dump(exclude_none=True)}
+    elif isinstance(solver, Iterative):
+        settings["solver"] = {"Iterative": solver.model_dump(exclude_none=True)}
+
+    settings["wake"] = wake_dict
+
+    return settings
+
+
 class QuasiSteadySettings(StormbirdSetupBaseModel):
-    solver: Linearized | Iterative = Linearized()
+    """
+    Settings for a simulation with a quasi-steady wake, which can be used in both the steady and
+    the dynamic simulation mode. Without a solver (`None`), Stormbird uses the default solver of
+    the mode: the linearized solver in the steady mode, and the iterative solver in the dynamic
+    mode.
+    """
+    solver: Linearized | Iterative | None = None
     wake: QuasiSteadyWakeSettings  = QuasiSteadyWakeSettings()
-    
+
     @classmethod
     def new_steady_iterative(cls) -> "QuasiSteadySettings":
         return cls(
@@ -26,74 +60,33 @@ class QuasiSteadySettings(StormbirdSetupBaseModel):
             ),
             wake  = QuasiSteadyWakeSettings()
         )
-    
+
     @model_validator(mode='before')
     @classmethod
     def deserialize_solver(cls, data: Any) -> Any:
-        if isinstance(data, dict) and 'solver' in data:
-            solver_data = data['solver']
-            if isinstance(solver_data, dict):
-                if 'Linearized' in solver_data:
-                    data['solver'] = Linearized(**solver_data['Linearized'])
-                elif 'Iterative' in solver_data:
-                    data['solver'] = Iterative(**solver_data['Iterative'])
-        return data
+        return _deserialize_solver(data)
 
     @model_serializer
     def ser_model(self) -> dict[str, Any]:
-        solver_dict = self.solver.model_dump(exclude_none=True)
-        wake_dict = self.wake.model_dump(exclude_none=True)
-
-        if isinstance(self.solver, Linearized):
-            return {
-                "solver": {
-                    "Linearized": solver_dict
-                },
-                "wake": wake_dict
-            }
-        elif isinstance(self.solver, Iterative):
-            return {
-                "solver": {
-                    "Iterative": solver_dict
-                },
-                "wake": wake_dict
-            }
+        return _serialize_settings(self.solver, self.wake.model_dump(exclude_none=True))
 
 class DynamicSettings(StormbirdSetupBaseModel):
-    solver: Iterative | Linearized = Iterative()
+    """
+    Settings for a simulation with a dynamic wake, which can only be used in the dynamic
+    simulation mode. Without a solver (`None`), Stormbird uses the iterative solver with the
+    defaults of the dynamic mode.
+    """
+    solver: Iterative | Linearized | None = None
     wake: DynamicWakeBuilder = DynamicWakeBuilder()
-    
+
     @model_validator(mode='before')
     @classmethod
     def deserialize_solver(cls, data: Any) -> Any:
-        if isinstance(data, dict) and 'solver' in data:
-            solver_data = data['solver']
-            if isinstance(solver_data, dict):
-                if 'Linearized' in solver_data:
-                    data['solver'] = Linearized(**solver_data['Linearized'])
-                elif 'Iterative' in solver_data:
-                    data['solver'] = Iterative(**solver_data['Iterative'])
-        return data
+        return _deserialize_solver(data)
 
     @model_serializer
     def ser_model(self) -> dict[str, Any]:
-        solver_dict = self.solver.model_dump(exclude_none=True)
-        wake_dict = self.wake.model_dump(exclude_none=True)
-
-        if isinstance(self.solver, Linearized):
-            return {
-                "solver": {
-                    "Linearized": solver_dict
-                },
-                "wake": wake_dict
-            }
-        elif isinstance(self.solver, Iterative):
-            return {
-                "solver": {
-                    "Iterative": solver_dict
-                },
-                "wake": wake_dict
-            }
+        return _serialize_settings(self.solver, self.wake.model_dump(exclude_none=True))
 
 class SimulationBuilder(StormbirdSetupBaseModel):
     line_force_model: LineForceModelBuilder = LineForceModelBuilder()

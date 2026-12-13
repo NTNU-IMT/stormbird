@@ -17,7 +17,8 @@ use crate::controller::measurements::SpanwiseMeasurementBuilder;
 use crate::controller::set_points::{ControllerSetPoints, InternalStateSetPointType};
 use crate::lifting_line::complete_sail_model::CompleteSailModel;
 use crate::lifting_line::complete_sail_model::builder::CompleteSailModelBuilder;
-use crate::lifting_line::simulation_builder::{SimulationBuilder, SimulationSettings};
+use crate::lifting_line::simulation_builder::{SimulationBuilder, SimulationSettings, QuasiSteadySettings};
+use crate::lifting_line::solvers::{SolverBuilder, linearized::Linearized};
 use crate::line_force_model::builder::LineForceModelBuilder;
 use crate::line_force_model::builder::single_wing::WingBuilder;
 use crate::line_force_model::added_mass::AddedMass;
@@ -30,6 +31,15 @@ use crate::wind::wind_condition::WindCondition;
 use crate::test_utils::tolerance;
 
 const SHIP_VELOCITY: Float = 6.0;
+
+/// Quasi-steady settings with the linearized solver, which converges in each time step, so that
+/// the results do not depend on the history of the solver
+fn linearized_settings() -> SimulationSettings {
+    SimulationSettings::QuasiSteady(QuasiSteadySettings {
+        solver: Some(SolverBuilder::Linearized(Linearized::default())),
+        ..Default::default()
+    })
+}
 
 fn simulation_builder() -> SimulationBuilder {
     let mut line_force_model = LineForceModelBuilder::new(10);
@@ -327,7 +337,8 @@ fn steady_state_result_matches_the_final_sail_settings() {
     };
 
     let builder = CompleteSailModelBuilder {
-        lifting_line_simulation: SimulationBuilder::new(line_force_model, SimulationSettings::default()),
+        // The linearized solver in both modes, so that the time step uses the same solver
+        lifting_line_simulation: SimulationBuilder::new(line_force_model, linearized_settings()),
         wind_environment: WindEnvironment::default(),
         controller: Some(ControllerBuilder {
             set_points: vec![set_points; 2],
