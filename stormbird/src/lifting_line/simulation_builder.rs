@@ -133,21 +133,14 @@ impl SimulationBuilder {
     }
 
     /// Checks that the settings are consistent. At the moment, this checks the settings of the line
-    /// force model, see [`LineForceModelBuilder::check_settings`], that dynamic stall models are
-    /// only used together with a dynamic simulation, and the settings of the dynamic wake, if
-    /// used, see [`DynamicWakeBuilder::settings_is_valid`].
+    /// force model, see [`LineForceModelBuilder::check_settings`], the settings of the dynamic
+    /// wake, if used, see [`DynamicWakeBuilder::settings_is_valid`], and the reference frame
+    /// velocity against the symmetry plane.
+    ///
+    /// Dynamic stall models can be used with both wake types. They are only used in the dynamic
+    /// mode, and are allowed, but not used, in the steady mode.
     pub fn check_settings(&self) -> Result<(), Error> {
         self.line_force_model.check_settings()?;
-
-        let has_dynamic_stall = self.line_force_model.wing_builders.iter()
-            .any(|wing_builder| wing_builder.dynamic_stall.is_some());
-
-        if has_dynamic_stall && matches!(self.simulation_settings, SimulationSettings::QuasiSteady(_)) {
-            return Err(Error::InvalidInput(
-                "The dynamic stall model can only be used together with dynamic simulation \
-                settings, as it depends on the time history of the flow".to_string()
-            ));
-        }
 
         if let SimulationSettings::Dynamic(settings) = &self.simulation_settings {
             settings.wake.settings_is_valid()?;

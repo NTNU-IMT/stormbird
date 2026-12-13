@@ -58,7 +58,9 @@ impl LineForceModel {
         
         let internal_states = self.data.section_models_internal_state(&rust_velocity);
 
-        self.data.circulation_strength(&angles_of_attack, &internal_states, &rust_velocity)
+        // A line force model on its own has no state of the dynamic stall models, so the static
+        // values are used
+        self.data.circulation_strength(&angles_of_attack, &internal_states, &rust_velocity, None)
     }
 
     /// The angle of attack at each control point, from the velocity at the control points, in

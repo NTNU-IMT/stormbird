@@ -13,14 +13,16 @@ use crate::common_utils::frames::{Body, World};
 use crate::common_utils::simulation_mode::Dynamic;
 
 use crate::error::Error;
+use crate::section_models::dynamic_stall::DynamicStallState;
 
 use super::Simulation;
 use super::super::kinematics::KinematicsTracker;
 
 #[derive(Debug, Clone)]
 /// The state of a lifting line simulation that only exists in the dynamic mode, i.e., in
-/// `Simulation<Dynamic>`: the time history, the motion input of the next time step, and the
-/// solution of the previous time step. A steady simulation needs none of it.
+/// `Simulation<Dynamic>`: the time history, the motion input of the next time step, the solution
+/// of the previous time step, and the state of the dynamic stall models. A steady simulation needs
+/// none of it.
 pub struct DynamicState {
     /// The time history of the simulation: previous pose, wing angles and flow velocities
     pub kinematics: KinematicsTracker,
@@ -32,6 +34,10 @@ pub struct DynamicState {
     /// The circulation strength from the previous time step, used as the initial solution of the
     /// iterative solver in the next time step
     pub previous_circulation_strength: Vec<Float>,
+    /// The state of the dynamic stall models, i.e., the memory effects for each line segment, if
+    /// any of the wings have a dynamic stall model. The parameters of the models are in the line
+    /// force model.
+    pub dynamic_stall: Option<DynamicStallState>,
     /// Whether the first time step is completed, i.e., whether the simulation is initialized. See
     /// [`restart`](Simulation::restart).
     first_time_step_completed: bool,
@@ -40,7 +46,8 @@ pub struct DynamicState {
 impl DynamicState {
     /// Creates the dynamic state before the first time step: the time history starts at the pose
     /// and the local wing angles of the line force model, with the given reference frame
-    /// velocity, and the previous circulation strength is zero.
+    /// velocity, the previous circulation strength is zero, and the state of the dynamic stall
+    /// models, if any, is not initialized.
     pub(super) fn new(
         line_force_model: &LineForceModel,
         reference_frame_velocity: FrameVector<World>,
@@ -53,6 +60,7 @@ impl DynamicState {
             pending_motion: None,
             reference_frame_velocity,
             previous_circulation_strength: vec![0.0; line_force_model.nr_span_lines()],
+            dynamic_stall: line_force_model.new_dynamic_stall_state(),
             first_time_step_completed: false,
         }
     }
@@ -242,7 +250,9 @@ impl Simulation<Dynamic> {
             self.dynamic_state.kinematics.reset_flow_history();
         }
 
-        self.line_force_model.set_dynamic_stall_time_step(time_step);
+        if let Some(dynamic_stall) = &mut self.dynamic_state.dynamic_stall {
+            dynamic_stall.set_time_step(time_step);
+        }
 
         let ctrl_points_air_velocity = self.ctrl_points_air_velocity(freestream_velocity);
 
@@ -265,7 +275,14 @@ impl Simulation<Dynamic> {
 
         let initial_solution = std::mem::take(&mut self.dynamic_state.previous_circulation_strength);
 
-        let solver_result = self.solve_with_frozen_wake(&felt_ctrl_points_freestream, &initial_solution);
+        // Taken out during the solve, which borrows the whole simulation
+        let mut dynamic_stall = self.dynamic_state.dynamic_stall.take();
+
+        let solver_result = self.solve_with_frozen_wake(
+            &felt_ctrl_points_freestream,
+            &initial_solution,
+            dynamic_stall.as_ref(),
+        );
 
         match &mut self.wake_data {
             WakeData::Dynamic(wake) => wake.update_after_solving(&solver_result.circulation_strength),
@@ -284,11 +301,16 @@ impl Simulation<Dynamic> {
             &ctrl_point_acceleration,
             time,
             &motion,
+            dynamic_stall.as_ref(),
         );
 
-        // The forces must be calculated before the update, so that they are based on the same
-        // state of the dynamic stall models as the solver
-        self.line_force_model.update_dynamic_stall_state(&simulation_result.force_input);
+        // The new state is the state that was evaluated for the forces, which is stored in the
+        // force input
+        if let Some(dynamic_stall) = &mut dynamic_stall {
+            self.line_force_model.update_dynamic_stall_state(dynamic_stall, &simulation_result.force_input);
+        }
+
+        self.dynamic_state.dynamic_stall = dynamic_stall;
 
         simulation_result
     }
@@ -329,7 +351,9 @@ impl Simulation<Dynamic> {
 
         self.dynamic_state.first_time_step_completed = true;
 
-        self.line_force_model.reset_dynamic_stall();
+        if let Some(dynamic_stall) = &mut self.dynamic_state.dynamic_stall {
+            dynamic_stall.reset();
+        }
 
         self.dynamic_state.previous_circulation_strength = vec![0.0; self.line_force_model.nr_span_lines()];
     }

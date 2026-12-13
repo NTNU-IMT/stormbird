@@ -16,7 +16,7 @@ use crate::common_utils::frames::Body;
 use crate::line_force_model::geometry::WingRotationAxis;
 
 use crate::section_models::SectionModel;
-use crate::section_models::dynamic_stall::{DynamicStallModel, DynamicStallModelBuilder};
+use crate::section_models::dynamic_stall::{DynamicStallParameters, DynamicStallModelBuilder};
 use crate::error::Error;
 use crate::line_force_model::span_line::SpanLine;
 use crate::line_force_model::input_power::InputPowerModel;
@@ -53,8 +53,8 @@ pub struct SingleWing {
     pub added_mass: AddedMass,
     /// Model for the gyroscopic moment from the wing
     pub gyroscopic_moment: GyroscopicMoment,
-    /// Optional dynamic stall model for the wing
-    pub dynamic_stall: Option<DynamicStallModel>,
+    /// Optional parameters of the dynamic stall model for the wing
+    pub dynamic_stall_parameters: Option<DynamicStallParameters>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -101,9 +101,10 @@ pub struct WingBuilder {
     /// rotating cylinder section model. Not used by default.
     pub gyroscopic_moment: GyroscopicMoment,
     #[serde(default)]
-    /// Optional dynamic stall model for the wing. Only used in dynamic lifting line simulations.
-    /// The parameters for the stall are only allowed together with section models that build on
-    /// the foil model. Not used by default.
+    /// Optional dynamic stall model for the wing. Only used in time-domain simulations, i.e., in
+    /// dynamic lifting line simulations and in actuator line simulations; allowed, but not used, in
+    /// steady lifting line simulations. The parameters for the stall are only allowed together with
+    /// section models that build on the foil model. Not used by default.
     pub dynamic_stall: Option<DynamicStallModelBuilder>,
     #[serde(default)]
     /// Optional axis that the wing is rotated around by the local wing angle, given in the same
@@ -358,8 +359,8 @@ impl WingBuilder {
 
         let section_model = self.section_model.clone();
 
-        let dynamic_stall = match self.dynamic_stall()? {
-            Some(builder) => Some(builder.build(span_lines.len())?),
+        let dynamic_stall_parameters = match self.dynamic_stall()? {
+            Some(builder) => Some(builder.build()?),
             None => None,
         };
 
@@ -381,7 +382,7 @@ impl WingBuilder {
             force_correction: self.force_correction.clone(),
             added_mass: self.added_mass.clone(),
             gyroscopic_moment: self.gyroscopic_moment()?,
-            dynamic_stall,
+            dynamic_stall_parameters,
         })
     }
 }

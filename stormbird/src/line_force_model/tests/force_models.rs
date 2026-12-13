@@ -65,6 +65,7 @@ fn force_input(
         angles_of_attack: vec![Float::to_radians(30.0); nr_span_lines],
         section_models_internal_state: vec![0.0; nr_span_lines],
         amount_of_stall: vec![0.0; nr_span_lines],
+        dynamic_stall_states: Vec::new(),
         acceleration: vec![acceleration; nr_span_lines],
         // The sectional forces are computed in the body frame. The pose is the identity here.
         rotation_velocity,
@@ -251,10 +252,23 @@ fn dynamic_stall_from_json() {
 
     let line_force_model = build(wing_builder);
 
-    let dynamic_stall = line_force_model.dynamic_stall[0].as_ref().unwrap();
+    let parameters = line_force_model.dynamic_stall_parameters[0].as_ref().unwrap();
 
-    assert_eq!(dynamic_stall.separation_time_constant, 4.0);
-    assert_eq!(dynamic_stall.segment_states.len(), line_force_model.nr_span_lines());
+    assert_eq!(parameters.separation_time_constant, 4.0);
+
+    // The state is not part of the line force model, but is created for all its line segments
+    let state = line_force_model.new_dynamic_stall_state().unwrap();
+
+    assert_eq!(state.segment_states.len(), line_force_model.nr_span_lines());
+    assert!(!state.is_initialized);
+}
+
+#[test]
+fn no_dynamic_stall_state_without_dynamic_stall() {
+    let line_force_model = build(wing_builder(SectionModel::SingleElementFoil(Foil::default())));
+
+    assert!(!line_force_model.has_dynamic_stall());
+    assert!(line_force_model.new_dynamic_stall_state().is_none());
 }
 
 #[test]
@@ -267,9 +281,9 @@ fn dynamic_stall_with_internal_state_lag_for_rotating_cylinder() {
         ..wing_builder(SectionModel::RotatingCylinder(RotatingCylinder::default()))
     });
 
-    let dynamic_stall = line_force_model.dynamic_stall[0].as_ref().unwrap();
+    let parameters = line_force_model.dynamic_stall_parameters[0].as_ref().unwrap();
 
-    assert_eq!(dynamic_stall.internal_state_time_constant, 2.0);
+    assert_eq!(parameters.internal_state_time_constant, 2.0);
 }
 
 #[test]

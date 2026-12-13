@@ -2,21 +2,25 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
-//! Builder for the [dynamic stall model](DynamicStallModel).
+//! Builder for the [parameters of the dynamic stall model](DynamicStallParameters).
 
 use serde::{Serialize, Deserialize};
 
 use stormath::type_aliases::Float;
 
-use super::{DynamicStallModel, DynamicStallSegmentState};
+use super::DynamicStallParameters;
 use crate::section_models::SectionModel;
 use crate::error::Error;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Builder for a [dynamic stall model](DynamicStallModel) on a single wing. Only contains the
-/// parameters of the model. The internal state of the model, i.e., the memory effects for each line
-/// segment, is created when the model is built, as the number of line segments is then known.
+/// Builder for a dynamic stall model on a single wing. Only contains the parameters of the model,
+/// and builds the [`DynamicStallParameters`]. The state of the model, i.e., the memory effects for
+/// each line segment, is a separate [`DynamicStallState`](super::DynamicStallState), which is
+/// created by the structures that step in time.
+///
+/// The model is only used in time-domain simulations. In a steady simulation, the parameters are
+/// allowed, but not used.
 ///
 /// The parameters for the stall in the foil model are optional, so that it is possible to check
 /// that they are not set for section models that are not built on the foil model. Values that are
@@ -76,7 +80,7 @@ impl DynamicStallModelBuilder {
     pub fn check(&self, section_model: &SectionModel) -> Result<(), Error> {
         self.check_time_constants()?;
 
-        if self.has_foil_parameters() && !DynamicStallModel::uses_foil_stall_model(section_model) {
+        if self.has_foil_parameters() && !DynamicStallParameters::uses_foil_stall_model(section_model) {
             return Err(Error::InvalidInput(
                 "The parameters for the stall in the dynamic stall model, i.e., \
                 pressure_time_constant, separation_time_constant, vortex_time_constant and \
@@ -115,11 +119,12 @@ impl DynamicStallModelBuilder {
         Ok(())
     }
 
-    /// Builds the dynamic stall model for a wing with the given number of line segments.
+    /// Builds the parameters of the dynamic stall model, with the default values for the
+    /// parameters that are not set.
     ///
     /// # Errors
     /// If any of the time constants are negative.
-    pub fn build(&self, nr_segments: usize) -> Result<DynamicStallModel, Error> {
+    pub fn build(&self) -> Result<DynamicStallParameters, Error> {
         self.check_time_constants()?;
 
         let pressure_time_constant = self.pressure_time_constant
@@ -131,15 +136,12 @@ impl DynamicStallModelBuilder {
         let vortex_passage_time = self.vortex_passage_time
             .unwrap_or_else(Self::default_vortex_passage_time);
 
-        Ok(DynamicStallModel {
+        Ok(DynamicStallParameters {
             pressure_time_constant,
             separation_time_constant,
             vortex_time_constant,
             vortex_passage_time,
             internal_state_time_constant: self.internal_state_time_constant,
-            time_step: 0.0,
-            segment_states: vec![DynamicStallSegmentState::default(); nr_segments],
-            is_initialized: false,
         })
     }
 }

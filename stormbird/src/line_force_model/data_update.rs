@@ -160,52 +160,48 @@ impl LineForceModel {
 
     /// Returns true if any of the wings have a dynamic stall model
     pub fn has_dynamic_stall(&self) -> bool {
-        self.dynamic_stall.iter().any(|model| model.is_some())
+        self.dynamic_stall_parameters.iter().any(|parameters| parameters.is_some())
     }
 
-    /// Sets the time step to use in the dynamic stall models for the next evaluations. Should be
-    /// called before solving for the circulation strength in a new time step.
-    pub fn set_dynamic_stall_time_step(&mut self, time_step: Float) {
-        for model in self.dynamic_stall.iter_mut().flatten() {
-            model.set_time_step(time_step);
-        }
-    }
-
-    /// Resets the state of the dynamic stall models, so that they give static values until the
-    /// next completed time step.
-    pub fn reset_dynamic_stall(&mut self) {
-        for model in self.dynamic_stall.iter_mut().flatten() {
-            model.reset();
+    /// Creates the state of the dynamic stall models, before the first time step, if any of the
+    /// wings have a dynamic stall model. The state is owned by the structures that step in time,
+    /// and given to the force calculations.
+    pub fn new_dynamic_stall_state(&self) -> Option<DynamicStallState> {
+        if self.has_dynamic_stall() {
+            Some(DynamicStallState::new(self.nr_span_lines()))
+        } else {
+            None
         }
     }
 
     /// Updates the state of the dynamic stall models after a completed time step. Should be called
-    /// once per time step, with the force input from the final solution of the time step, and
-    /// before the time step of the dynamic stall models is changed.
+    /// once per time step, with the force input from the final solution of the time step.
     ///
-    /// The angles of attack and the internal states are taken directly from the force input, so
-    /// that the state is based on the same values as the forces, even if the geometry or the
-    /// internal states of the model have been changed afterwards, e.g., by a controller. Only the
-    /// magnitude of the velocity is used, so the coordinate system of the force input does not
-    /// matter.
-    pub fn update_dynamic_stall_state(&mut self, force_input: &SectionalForcesInput) {
-        if !self.has_dynamic_stall() {
-            return;
+    /// The new state is the [evaluated state](SectionalForcesInput::dynamic_stall_states) in the
+    /// force input, so that it is exactly the state that the forces were computed with, even if
+    /// the geometry or the internal states of the model have been changed afterwards, e.g., by a
+    /// controller. Line elements on wings without a dynamic stall model get the default state,
+    /// which is never used.
+    ///
+    /// # Panics
+    /// If the force input was computed without a dynamic stall state, i.e., if
+    /// `force_input.dynamic_stall_states` is empty.
+    pub fn update_dynamic_stall_state(
+        &self,
+        dynamic_stall: &mut DynamicStallState,
+        force_input: &SectionalForcesInput,
+    ) {
+        if force_input.dynamic_stall_states.is_empty() {
+            panic!(
+                "The force input has no dynamic stall states. It must be computed with the dynamic \
+                stall state to update it."
+            );
         }
 
-        for wing_index in 0..self.nr_wings() {
-            let Some(segment_states) = self.wing_dynamic_stall_states(
-                wing_index,
-                &force_input.angles_of_attack,
-                &force_input.section_models_internal_state,
-                &force_input.velocity
-            ) else {
-                continue;
-            };
+        let segment_states = force_input.dynamic_stall_states.iter()
+            .map(|state| state.unwrap_or_default())
+            .collect();
 
-            if let Some(model) = &mut self.dynamic_stall[wing_index] {
-                model.commit(segment_states);
-            }
-        }
+        dynamic_stall.commit(segment_states);
     }
 }

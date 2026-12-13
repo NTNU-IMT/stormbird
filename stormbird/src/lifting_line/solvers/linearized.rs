@@ -10,6 +10,7 @@ use crate::lifting_line::prelude::SolverResult;
 use crate::line_force_model::LineForceModel;
 use crate::lifting_line::wake::frozen_wake::FrozenWake;
 use crate::common_utils::frames::Body;
+use crate::section_models::dynamic_stall::DynamicStallState;
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::frame::FrameVector;
@@ -60,11 +61,15 @@ impl Linearized {
     /// The solver works in the body frame: the felt freestream velocity must be in body axes, and
     /// the frozen wake must be rotated to body axes, see [`FrozenWake::rotate_to_body_axes`]. The
     /// velocities in the result are in body axes.
+    ///
+    /// The state of the dynamic stall models, `dynamic_stall`, is used in the force coefficients,
+    /// in time-domain simulations. `None` gives the static values, e.g., in a steady simulation.
     pub fn solve(
         &self,
         line_force_model: &LineForceModel,
         felt_ctrl_points_freestream: &[FrameVector<Body>],
-        frozen_wake: &mut FrozenWake
+        frozen_wake: &mut FrozenWake,
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> SolverResult {
         let felt_ctrl_points_freestream = FrameVector::slice_as_raw(felt_ctrl_points_freestream);
 
@@ -107,7 +112,8 @@ impl Linearized {
         let dynamic_internal_states = line_force_model.dynamic_internal_states(
             &angles_of_attack,
             &internal_states,
-            &ctrl_points_velocity
+            &ctrl_points_velocity,
+            dynamic_stall,
         );
 
         let cl_linear = line_force_model.lift_coefficients_linear(
@@ -185,7 +191,8 @@ impl Linearized {
             let dynamic_internal_states = line_force_model.dynamic_internal_states(
                 &angles_of_attack,
                 &internal_states,
-                &ctrl_points_velocity
+                &ctrl_points_velocity,
+                dynamic_stall,
             );
 
             let cl_linear = line_force_model.lift_coefficients_linear(
@@ -198,7 +205,8 @@ impl Linearized {
             let cl_full = line_force_model.lift_coefficients_for_circulation(
                 &angles_of_attack,
                 &internal_states,
-                &ctrl_points_velocity
+                &ctrl_points_velocity,
+                dynamic_stall,
             );
 
             for i in 0..circulation_strength.len() {
@@ -229,7 +237,8 @@ impl Linearized {
             &circulation_strength,
             &angles_of_attack,
             &internal_states,
-            &ctrl_points_velocity
+            &ctrl_points_velocity,
+            dynamic_stall,
         );
 
         SolverResult {

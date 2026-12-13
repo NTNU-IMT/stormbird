@@ -160,8 +160,11 @@ impl ActuatorLineBuilder {
             None
         };
 
+        let dynamic_stall = line_force_model.new_dynamic_stall_state();
+
         Ok(ActuatorLine{
             line_force_model,
+            dynamic_stall,
             projection_settings: self.projection_settings.clone(),
             solver_settings: self.solver_settings.clone(),
             sampling_settings: self.sampling_settings.clone(),

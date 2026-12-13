@@ -26,7 +26,7 @@ impl Simulation<Steady> {
     ///
     /// A steady simulation has no time history: the quasi-steady wake is rebuilt for the current
     /// state, the solver starts without the solution of an earlier call, and dynamic stall is not
-    /// used. The same input therefore gives the same result. The time of the result is zero.
+    /// used (the dynamic stall models of the line force model, if any, give the static values). The same input therefore gives the same result. The time of the result is zero.
     ///
     /// # Arguments
     /// - `freestream_velocity`: the air velocity relative to the ground (the true wind), in world
@@ -65,7 +65,13 @@ impl Simulation<Steady> {
 
         let initial_solution = vec![0.0; self.line_force_model.nr_span_lines()];
 
-        let solver_result = self.solve_with_frozen_wake(&felt_ctrl_points_freestream, &initial_solution);
+        // A steady simulation has no state of the dynamic stall models, so the static values are
+        // used
+        let solver_result = self.solve_with_frozen_wake(
+            &felt_ctrl_points_freestream,
+            &initial_solution,
+            None,
+        );
 
         self.wake_data.update_strengths(&solver_result.circulation_strength);
 
@@ -76,6 +82,7 @@ impl Simulation<Steady> {
             &ctrl_point_acceleration,
             0.0,
             &motion,
+            None,
         )
     }
 }

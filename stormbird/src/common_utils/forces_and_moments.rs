@@ -9,6 +9,7 @@
 //! are converted to the world frame.
 
 use crate::line_force_model::LineForceModel;
+use crate::section_models::dynamic_stall::DynamicStallSegmentState;
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::frame::FramePoint;
@@ -55,6 +56,14 @@ pub struct SectionalForcesInput {
     /// not built on the foil model.
     #[serde(default)]
     pub amount_of_stall: Vec<Float>,
+    /// The state of the dynamic stall model on each line element at this time step, evaluated from
+    /// the state of the last completed time step. Used for the force coefficients, and committed
+    /// as the new state when the time step is completed, see
+    /// [`update_dynamic_stall_state`](LineForceModel::update_dynamic_stall_state). `None` for
+    /// wings without a dynamic stall model. The vector is empty when the forces are computed
+    /// without a dynamic stall state, e.g., in a steady simulation, which gives the static values.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dynamic_stall_states: Vec<Option<DynamicStallSegmentState>>,
     /// The *felt* acceleration at each control point, meaning the acceleration of the fluid from 
     /// the perspective of the wings, **not** the acceleration of the wings themselves.
     pub acceleration: Vec<SpatialVector>,

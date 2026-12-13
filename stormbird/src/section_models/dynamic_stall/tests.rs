@@ -13,37 +13,68 @@ fn foil() -> Foil {
     Foil::default()
 }
 
-fn model(pressure_time_constant: Float, separation_time_constant: Float) -> DynamicStallModel {
-    let mut model = DynamicStallModelBuilder {
+/// The parameters and the state of the dynamic stall model for a single line segment, as used
+/// together in a time-domain simulation
+struct Model {
+    parameters: DynamicStallParameters,
+    state: DynamicStallState,
+}
+
+impl Model {
+    /// Builds the parameters, and a state for one line segment with the time step of the tests
+    fn new(builder: DynamicStallModelBuilder) -> Self {
+        let mut state = DynamicStallState::new(1);
+
+        state.set_time_step(TIME_STEP);
+
+        Self {
+            parameters: builder.build().unwrap(),
+            state,
+        }
+    }
+
+    fn evaluate(&self, section_model: &SectionModel, angle_of_attack: Float, internal_state: Float) -> DynamicStallSegmentState {
+        self.parameters.evaluate(
+            &self.state, 0, section_model, angle_of_attack, internal_state, VELOCITY, CHORD_LENGTH
+        )
+    }
+
+    fn commit(&mut self, segment_state: DynamicStallSegmentState) {
+        self.state.commit(vec![segment_state]);
+    }
+
+    fn reset(&mut self) {
+        self.state.reset();
+    }
+}
+
+fn model(pressure_time_constant: Float, separation_time_constant: Float) -> Model {
+    Model::new(DynamicStallModelBuilder {
         pressure_time_constant: Some(pressure_time_constant),
         separation_time_constant: Some(separation_time_constant),
         ..Default::default()
-    }.build(1).unwrap();
-
-    model.set_time_step(TIME_STEP);
-
-    model
+    })
 }
 
 /// Evaluates the model at the given angle of attack and commits the result, as done at the end of
 /// each time step in a simulation.
-fn step(model: &mut DynamicStallModel, foil: &Foil, angle_of_attack: Float) -> DynamicStallSegmentState {
+fn step(model: &mut Model, foil: &Foil, angle_of_attack: Float) -> DynamicStallSegmentState {
     let state = evaluate(model, foil, angle_of_attack);
 
-    model.commit(vec![state]);
+    model.commit(state);
 
     state
 }
 
 /// Evaluates the model for a single element foil, with zero internal state
-fn evaluate(model: &DynamicStallModel, foil: &Foil, angle_of_attack: Float) -> DynamicStallSegmentState {
+fn evaluate(model: &Model, foil: &Foil, angle_of_attack: Float) -> DynamicStallSegmentState {
     let section_model = SectionModel::SingleElementFoil(foil.clone());
 
-    model.evaluate(0, &section_model, angle_of_attack, 0.0, VELOCITY, CHORD_LENGTH)
+    model.evaluate(&section_model, angle_of_attack, 0.0)
 }
 
-fn delta_s(model: &DynamicStallModel) -> Float {
-    model.non_dimensional_time_step(VELOCITY, CHORD_LENGTH)
+fn delta_s(model: &Model) -> Float {
+    model.state.non_dimensional_time_step(VELOCITY, CHORD_LENGTH)
 }
 
 #[test]
@@ -224,9 +255,9 @@ fn reset_gives_static_values() {
 
 #[test]
 fn only_foil_section_models_use_the_stall_model() {
-    assert!(DynamicStallModel::uses_foil_stall_model(&SectionModel::SingleElementFoil(Foil::default())));
-    assert!(!DynamicStallModel::uses_foil_stall_model(&SectionModel::RotatingCylinder(Default::default())));
-    assert!(!DynamicStallModel::uses_foil_stall_model(&SectionModel::EffectiveWindSensor));
+    assert!(DynamicStallParameters::uses_foil_stall_model(&SectionModel::SingleElementFoil(Foil::default())));
+    assert!(!DynamicStallParameters::uses_foil_stall_model(&SectionModel::RotatingCylinder(Default::default())));
+    assert!(!DynamicStallParameters::uses_foil_stall_model(&SectionModel::EffectiveWindSensor));
 }
 
 #[test]
@@ -236,7 +267,7 @@ fn builder_from_json() {
     assert!(!default_builder.has_foil_parameters());
     assert_eq!(default_builder.internal_state_time_constant, 0.0);
 
-    let default_model = default_builder.build(1).unwrap();
+    let default_model = default_builder.build().unwrap();
 
     assert_eq!(default_model.pressure_time_constant, DynamicStallModelBuilder::default_pressure_time_constant());
     assert_eq!(default_model.separation_time_constant, DynamicStallModelBuilder::default_separation_time_constant());
@@ -254,16 +285,22 @@ fn builder_from_json() {
         }"#
     ).unwrap();
 
-    let model = builder.build(5).unwrap();
+    let model = builder.build().unwrap();
 
     assert_eq!(model.pressure_time_constant, 2.0);
     assert_eq!(model.separation_time_constant, 4.0);
     assert_eq!(model.vortex_time_constant, 5.0);
     assert_eq!(model.vortex_passage_time, 9.0);
     assert_eq!(model.internal_state_time_constant, 1.0);
+}
 
-    assert_eq!(model.segment_states.len(), 5);
-    assert!(!model.is_initialized);
+#[test]
+fn new_state_is_not_initialized() {
+    let state = DynamicStallState::new(5);
+
+    assert_eq!(state.segment_states.len(), 5);
+    assert!(!state.is_initialized);
+    assert!(state.previous(0).is_none());
 }
 
 #[test]
@@ -271,7 +308,7 @@ fn negative_time_constants_are_not_allowed() {
     assert!(DynamicStallModelBuilder {
         pressure_time_constant: Some(-1.0),
         ..Default::default()
-    }.build(1).is_err());
+    }.build().is_err());
 }
 
 #[test]
@@ -279,19 +316,15 @@ fn negative_vortex_time_constants_are_not_allowed() {
     assert!(DynamicStallModelBuilder {
         vortex_passage_time: Some(-1.0),
         ..Default::default()
-    }.build(1).is_err());
+    }.build().is_err());
 }
 
-fn model_with_vortex(vortex_time_constant: Float, vortex_passage_time: Float) -> DynamicStallModel {
-    let mut model = DynamicStallModelBuilder {
+fn model_with_vortex(vortex_time_constant: Float, vortex_passage_time: Float) -> Model {
+    Model::new(DynamicStallModelBuilder {
         vortex_time_constant: Some(vortex_time_constant),
         vortex_passage_time: Some(vortex_passage_time),
         ..Default::default()
-    }.build(1).unwrap();
-
-    model.set_time_step(TIME_STEP);
-
-    model
+    })
 }
 
 /// The total lift coefficient, computed in the same way as in the line force model: the lift from
@@ -307,7 +340,7 @@ fn total_lift_coefficient(foil: &Foil, angle_of_attack: Float, state: &DynamicSt
 
 /// Ramps the angle of attack from 10 to 40 degrees in the given number of steps, and holds it at
 /// 40 degrees afterwards. Returns the states for all steps.
-fn ramp_through_stall(model: &mut DynamicStallModel, foil: &Foil, nr_ramp_steps: usize, nr_steps: usize) -> Vec<DynamicStallSegmentState> {
+fn ramp_through_stall(model: &mut Model, foil: &Foil, nr_ramp_steps: usize, nr_steps: usize) -> Vec<DynamicStallSegmentState> {
     let angle_start = Float::to_radians(10.0);
     let angle_end = Float::to_radians(40.0);
 
@@ -446,10 +479,10 @@ fn deficiency_function_gives_the_discrete_step_response() {
     let time_constant = 2.0;
 
     // A unit step in the input at the first time step, and a constant input afterwards
-    let mut deficiency = DynamicStallModel::deficiency_function(0.0, 1.0, delta_s, time_constant);
+    let mut deficiency = DynamicStallParameters::deficiency_function(0.0, 1.0, delta_s, time_constant);
 
     for i in 1..50 {
-        deficiency = DynamicStallModel::deficiency_function(deficiency, 0.0, delta_s, time_constant);
+        deficiency = DynamicStallParameters::deficiency_function(deficiency, 0.0, delta_s, time_constant);
 
         let expected = (-delta_s / (2.0 * time_constant)).exp() *
             (-(i as Float) * delta_s / time_constant).exp();
@@ -464,7 +497,7 @@ fn deficiency_function_gives_the_discrete_step_response() {
 #[test]
 fn deficiency_function_is_zero_without_time_constant() {
     for time_constant in [0.0, -1.0] {
-        assert_eq!(DynamicStallModel::deficiency_function(0.5, 1.0, 0.1, time_constant), 0.0);
+        assert_eq!(DynamicStallParameters::deficiency_function(0.5, 1.0, 0.1, time_constant), 0.0);
     }
 }
 
@@ -474,27 +507,23 @@ fn rotating_cylinder() -> SectionModel {
     )
 }
 
-fn model_with_internal_state_lag(internal_state_time_constant: Float) -> DynamicStallModel {
-    let mut model = DynamicStallModelBuilder {
+fn model_with_internal_state_lag(internal_state_time_constant: Float) -> Model {
+    Model::new(DynamicStallModelBuilder {
         internal_state_time_constant,
         ..Default::default()
-    }.build(1).unwrap();
-
-    model.set_time_step(TIME_STEP);
-
-    model
+    })
 }
 
 /// Evaluates the model for the given section model and internal state, at zero angle of attack,
 /// and commits the result
 fn step_internal_state(
-    model: &mut DynamicStallModel,
+    model: &mut Model,
     section_model: &SectionModel,
     internal_state: Float
 ) -> DynamicStallSegmentState {
-    let state = model.evaluate(0, section_model, 0.0, internal_state, VELOCITY, CHORD_LENGTH);
+    let state = model.evaluate(section_model, 0.0, internal_state);
 
-    model.commit(vec![state]);
+    model.commit(state);
 
     state
 }
@@ -502,9 +531,7 @@ fn step_internal_state(
 #[test]
 fn internal_state_lag_is_off_by_default() {
     let section_model = rotating_cylinder();
-    let mut model = DynamicStallModelBuilder::default().build(1).unwrap();
-
-    model.set_time_step(TIME_STEP);
+    let mut model = Model::new(DynamicStallModelBuilder::default());
 
     step_internal_state(&mut model, &section_model, 1.0);
 
@@ -620,7 +647,7 @@ fn negative_internal_state_time_constants_are_not_allowed() {
     assert!(DynamicStallModelBuilder {
         internal_state_time_constant: -1.0,
         ..Default::default()
-    }.build(1).is_err());
+    }.build().is_err());
 }
 
 #[test]

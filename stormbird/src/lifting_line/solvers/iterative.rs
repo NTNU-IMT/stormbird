@@ -14,6 +14,7 @@ use crate::line_force_model::prelude::*;
 use crate::common_utils::prelude::*;
 use crate::common_utils::frames::Body;
 use crate::lifting_line::wake::prelude::*;
+use crate::section_models::dynamic_stall::DynamicStallState;
 use super::velocity_corrections::InducedVelocitySettings;
 
 use super::linearized::{Linearized, InducedVelocityCorrectionMethod};
@@ -164,12 +165,16 @@ impl Iterative {
     /// The solver works in the body frame: the felt freestream velocity must be in body axes, and
     /// the frozen wake must be rotated to body axes, see [`FrozenWake::rotate_to_body_axes`]. The
     /// velocities in the result are in body axes.
+    ///
+    /// The state of the dynamic stall models, `dynamic_stall`, is used in the force coefficients,
+    /// in time-domain simulations. `None` gives the static values, e.g., in a steady simulation.
     pub fn solve(
         &self,
         line_force_model: &LineForceModel,
         felt_ctrl_points_freestream: &[FrameVector<Body>],
         frozen_wake: &mut FrozenWake,
         initial_solution: &[Float],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> SolverResult {
         let felt_ctrl_points_freestream = FrameVector::slice_as_raw(felt_ctrl_points_freestream);
 
@@ -177,7 +182,8 @@ impl Iterative {
             line_force_model,
             felt_ctrl_points_freestream,
             frozen_wake,
-            initial_solution
+            initial_solution,
+            dynamic_stall,
         );
 
         let mut ctrl_points_velocity = self.calculate_ctrl_point_velocity(
@@ -209,6 +215,7 @@ impl Iterative {
                         &ctrl_points_velocity, 
                         &mut circulation_strength,
                         &mut angles_of_attack,
+                        dynamic_stall,
                     );
                 },
                 VariableToUpdate::AngleOfAttack => {
@@ -217,6 +224,7 @@ impl Iterative {
                         &ctrl_points_velocity, 
                         &mut circulation_strength,
                         &mut angles_of_attack,
+                        dynamic_stall,
                     );
                 }
             }
@@ -237,7 +245,8 @@ impl Iterative {
         line_force_model: &LineForceModel,
         ctrl_points_velocity: &[SpatialVector],
         circulation_strength: &mut [Float],
-        angles_of_attack: &mut [Float]
+        angles_of_attack: &mut [Float],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> (bool, Float) {
         let nr_ctrl_points = line_force_model.nr_span_lines();
 
@@ -253,13 +262,15 @@ impl Iterative {
             line_force_model.circulation_strength_raw(
                 angles_of_attack,
                 &internal_states,
-                ctrl_points_velocity
+                ctrl_points_velocity,
+                dynamic_stall,
             )
         } else {
             line_force_model.circulation_strength(
                 angles_of_attack,
                 &internal_states,
-                ctrl_points_velocity
+                ctrl_points_velocity,
+                dynamic_stall,
             )
         };
 
@@ -281,7 +292,8 @@ impl Iterative {
             circulation_strength,
             angles_of_attack,
             &internal_states,
-            ctrl_points_velocity
+            ctrl_points_velocity,
+            dynamic_stall,
         );
 
         let mut converged = false;
@@ -303,6 +315,7 @@ impl Iterative {
         ctrl_points_velocity: &[SpatialVector],
         circulation_strength: &mut [Float],
         angles_of_attack: &mut [Float],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> (bool, Float) {
         let nr_ctrl_points = line_force_model.nr_span_lines();
 
@@ -319,13 +332,15 @@ impl Iterative {
             line_force_model.circulation_strength_raw(
                 angles_of_attack,
                 &internal_states,
-                ctrl_points_velocity
+                ctrl_points_velocity,
+                dynamic_stall,
             )
         } else {
             line_force_model.circulation_strength(
                 angles_of_attack,
                 &internal_states,
-                ctrl_points_velocity
+                ctrl_points_velocity,
+                dynamic_stall,
             )
         };
 
@@ -347,7 +362,8 @@ impl Iterative {
             circulation_strength,
             angles_of_attack,
             &internal_states,
-            ctrl_points_velocity
+            ctrl_points_velocity,
+            dynamic_stall,
         );
 
         let mut converged = false;
@@ -370,6 +386,7 @@ impl Iterative {
         felt_ctrl_points_freestream: &[SpatialVector],
         frozen_wake: &mut FrozenWake,
         initial_solution: &[Float],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
         let mut circulation_strength: Vec<Float> = initial_solution.to_vec();
         
@@ -397,7 +414,8 @@ impl Iterative {
             let linearized_result = linearized_solver.solve(
                 line_force_model,
                 FrameVector::slice_from_raw(felt_ctrl_points_freestream),
-                frozen_wake
+                frozen_wake,
+                dynamic_stall,
             );
 
             circulation_strength = linearized_result.circulation_strength;

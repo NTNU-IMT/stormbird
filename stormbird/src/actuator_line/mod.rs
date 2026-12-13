@@ -30,6 +30,7 @@ use stormath::smoothing::gaussian::gaussian_kernel;
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
 use crate::line_force_model::LineForceModel;
+use crate::section_models::dynamic_stall::DynamicStallState;
 
 use crate::common_utils::prelude::*;
 use crate::controller::prelude::*;
@@ -83,6 +84,10 @@ pub struct ActuatorLine {
     pub sampling_settings: SamplingSettings,
     /// Optional controller that sets the local wing angles and internal states during the simulation
     pub controller: Option<Controller<Dynamic>>,
+    /// The state of the dynamic stall models, i.e., the memory effects for each line segment, if
+    /// any of the wings have a dynamic stall model. The parameters of the models are in the line
+    /// force model.
+    pub dynamic_stall: Option<DynamicStallState>,
     /// The time to start solving
     pub start_time: Float,
     /// The current iteration of the simulation
@@ -201,6 +206,7 @@ impl ActuatorLine {
                 &ctrl_point_acceleration,
                 time,
                 &motion,
+                self.dynamic_stall.as_ref(),
             );
             
             //self.line_force_model.update_flow_derivatives(&result);
@@ -217,22 +223,25 @@ impl ActuatorLine {
     /// [`do_step`](ActuatorLine::do_step).
     ///
     /// If the time is larger than the time of the last simulation result, a new time step has
-    /// started, and the state is updated with the force input from the last result. This must be
-    /// done before the time step is changed, so that the state is updated with the time step it was
-    /// computed with. Calls with the same time as the last result, e.g., from outer iterations in
-    /// the CFD solver, are evaluated from the same state.
+    /// started, and the state is updated with the evaluated states in the force input from the
+    /// last result. The time step is then set for the new time step. Calls with the same time as
+    /// the last result, e.g., from outer iterations in the CFD solver, are evaluated from the same
+    /// state.
     fn update_dynamic_stall_state(&mut self, time: Float, time_step: Float) {
-        if !self.line_force_model.has_dynamic_stall() {
+        let Some(dynamic_stall) = &mut self.dynamic_stall else {
             return;
-        }
+        };
 
         if let Some(simulation_result) = &self.simulation_result {
             if time > simulation_result.time {
-                self.line_force_model.update_dynamic_stall_state(&simulation_result.force_input);
+                self.line_force_model.update_dynamic_stall_state(
+                    dynamic_stall,
+                    &simulation_result.force_input
+                );
             }
         }
 
-        self.line_force_model.set_dynamic_stall_time_step(time_step);
+        dynamic_stall.set_time_step(time_step);
     }
 
     /// Function to update the controller in the model, if the controller is present.
@@ -487,7 +496,8 @@ impl ActuatorLine {
         let mut new_estimated_circulation_strength = self.line_force_model.circulation_strength(
             &angles_of_attack,
             &internal_states,
-            &corrected_ctrl_points_velocity
+            &corrected_ctrl_points_velocity,
+            self.dynamic_stall.as_ref(),
         );
 
         if let Some(tip_loss_correction) = &self.tip_loss_correction {
@@ -528,7 +538,8 @@ impl ActuatorLine {
             &circulation_strength,
             &angles_of_attack,
             &internal_states,
-            &corrected_ctrl_points_velocity
+            &corrected_ctrl_points_velocity,
+            self.dynamic_stall.as_ref(),
         );
 
         SolverResult {

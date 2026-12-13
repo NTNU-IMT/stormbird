@@ -36,6 +36,7 @@ use super::simulation_builder::SimulationBuilder;
 pub use dynamic::DynamicState;
 
 use crate::error::Error;
+use crate::section_models::dynamic_stall::DynamicStallState;
 
 #[derive(Debug, Clone)]
 /// Struct that contains the data needed to run a lifting line simulation.
@@ -159,10 +160,13 @@ impl<M: SimulationMode> Simulation<M> {
     /// - `felt_ctrl_points_freestream`: the felt freestream velocity at the control points, in the
     ///   body frame
     /// - `initial_solution`: the initial solution of the iterative solver
+    /// - `dynamic_stall`: the state of the dynamic stall models, in the dynamic mode. `None` gives
+    ///   the static values, as in the steady mode.
     fn solve_with_frozen_wake(
         &mut self,
         felt_ctrl_points_freestream: &[FrameVector<Body>],
         initial_solution: &[Float],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> SolverResult {
         let pose = self.line_force_model.pose;
 
@@ -174,11 +178,13 @@ impl<M: SimulationMode> Simulation<M> {
                 felt_ctrl_points_freestream,
                 &mut self.frozen_wake,
                 initial_solution,
+                dynamic_stall,
             ),
             Solver::Linearized(solver) => solver.solve(
                 &self.line_force_model,
                 felt_ctrl_points_freestream,
                 &mut self.frozen_wake,
+                dynamic_stall,
             ),
         }
     }

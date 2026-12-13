@@ -6,6 +6,15 @@
 //! that calculates the forces on line elements and on the wings. 
 //! 
 //! These are generally used as the last step in a simulation method using the line force model.
+//!
+//! The force coefficients depend on the state of the dynamic stall models, if any, which is not
+//! part of the line force model. The functions that are used while solving for the circulation
+//! take it as an explicit argument, `dynamic_stall: Option<&DynamicStallState>`, given by the
+//! structures that step in time. `None` gives the static values, e.g., in a steady simulation.
+//! The state is evaluated once when the [input to the sectional forces](SectionalForcesInput) is
+//! computed, and the evaluated states are stored in the input. The force coefficients are
+//! therefore computed from the effects of the dynamic stall models on each line element, as a
+//! slice of [`DynamicStallInput`], and the sectional forces only depend on their input.
 //! 
 //! # Available methods
 //! The methods available in this implementation block are:
@@ -16,6 +25,8 @@
 //! - [`section_models_internal_state`](LineForceModel::section_models_internal_state)
 //! - [`wing_segment_flow_conditions`](LineForceModel::wing_segment_flow_conditions)
 //! - [`wing_dynamic_stall_states`](LineForceModel::wing_dynamic_stall_states)
+//! - [`dynamic_stall_segment_states`](LineForceModel::dynamic_stall_segment_states)
+//! - [`dynamic_stall_inputs_from_segment_states`](LineForceModel::dynamic_stall_inputs_from_segment_states)
 //! - [`dynamic_stall_inputs`](LineForceModel::dynamic_stall_inputs)
 //! - [`dynamic_internal_states`](LineForceModel::dynamic_internal_states)
 //! - [`amounts_of_stall`](LineForceModel::amounts_of_stall)
@@ -42,7 +53,7 @@
 //! - [`calculate_simulation_result`](LineForceModel::calculate_simulation_result)
 
 use crate::section_models::SegmentFlowConditions;
-use crate::section_models::dynamic_stall::{DynamicStallSegmentState, DynamicStallInput};
+use crate::section_models::dynamic_stall::{DynamicStallSegmentState, DynamicStallInput, DynamicStallState};
 
 use super::*;
 
@@ -318,7 +329,7 @@ impl LineForceModel {
     /// Evaluates the dynamic stall model on all line elements of a wing, if the wing has a dynamic
     /// stall model. Returns the state of the dynamic stall model at the current time step, for each
     /// line element on the wing. The evaluation is based on the state from the last completed time
-    /// step, and does not change the model.
+    /// step, and does not change the state.
     ///
     /// Returns `None` if the wing does not have a dynamic stall model.
     ///
@@ -328,23 +339,25 @@ impl LineForceModel {
     /// * `internal_states` - the internal state of the section model at all control points in the
     ///   model
     /// * `velocity` - the velocity vector at all control points in the model
+    /// * `dynamic_stall` - the state of the dynamic stall models, from the last completed time step
     pub fn wing_dynamic_stall_states(
         &self,
         wing_index: usize,
         angles_of_attack: &[Float],
         internal_states: &[Float],
         velocity: &[SpatialVector],
+        dynamic_stall: &DynamicStallState,
     ) -> Option<Vec<DynamicStallSegmentState>> {
-        let dynamic_stall = self.dynamic_stall[wing_index].as_ref()?;
+        let parameters = self.dynamic_stall_parameters[wing_index].as_ref()?;
 
         let section_model = &self.section_models[wing_index];
 
         let wing_indices = self.wing_indices[wing_index].clone();
-        let first_index = wing_indices.start;
 
         Some(wing_indices.map(|index| {
-            dynamic_stall.evaluate(
-                index - first_index,
+            parameters.evaluate(
+                dynamic_stall,
+                index,
                 section_model,
                 angles_of_attack[index],
                 internal_states[index],
@@ -354,35 +367,87 @@ impl LineForceModel {
         }).collect())
     }
 
-    /// Returns the effects of the dynamic stall models that enter the force coefficients on each
-    /// line element: the lagged internal state, the dynamic amount of stall and the vortex lift.
-    /// Wings without a dynamic stall model use the [steady input](DynamicStallInput::steady),
-    /// i.e., the instantaneous internal state, the static amount of stall from the section model
-    /// and no vortex lift.
+    /// Evaluates the dynamic stall models on all line elements, based on the state from the last
+    /// completed time step. The state is not changed. The result is stored in the
+    /// [input to the sectional forces](SectionalForcesInput::dynamic_stall_states).
+    ///
+    /// Returns `None` for line elements on wings without a dynamic stall model, and an empty
+    /// vector when there is no state.
     ///
     /// # Arguments
     /// * `angles_of_attack` - the angle of attack at each control point
     /// * `internal_states` - the internal state of the section model at each control point
     /// * `velocity` - the velocity vector at each control point
-    pub fn dynamic_stall_inputs(
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
+    pub fn dynamic_stall_segment_states(
         &self,
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
-    ) -> Vec<DynamicStallInput> {
-        let mut inputs = vec![DynamicStallInput::steady(); self.nr_span_lines()];
+        velocity: &[SpatialVector],
+        dynamic_stall: Option<&DynamicStallState>,
+    ) -> Vec<Option<DynamicStallSegmentState>> {
+        let Some(dynamic_stall) = dynamic_stall else {
+            return Vec::new();
+        };
+
+        let mut segment_states = vec![None; self.nr_span_lines()];
 
         for (wing_index, wing_indices) in self.wing_indices.iter().enumerate() {
             if let Some(states) = self.wing_dynamic_stall_states(
-                wing_index, angles_of_attack, internal_states, velocity
+                wing_index, angles_of_attack, internal_states, velocity, dynamic_stall
             ) {
                 for (index, state) in wing_indices.clone().zip(states) {
-                    inputs[index] = state.input();
+                    segment_states[index] = Some(state);
                 }
             }
         }
 
-        inputs
+        segment_states
+    }
+
+    /// Returns the effects of the dynamic stall models that enter the force coefficients on each
+    /// line element, from states that are already evaluated, see
+    /// [`dynamic_stall_segment_states`](LineForceModel::dynamic_stall_segment_states). Line
+    /// elements without a state, and all line elements when `segment_states` is empty, use the
+    /// [steady input](DynamicStallInput::steady).
+    pub fn dynamic_stall_inputs_from_segment_states(
+        &self,
+        segment_states: &[Option<DynamicStallSegmentState>],
+    ) -> Vec<DynamicStallInput> {
+        if segment_states.is_empty() {
+            return vec![DynamicStallInput::steady(); self.nr_span_lines()];
+        }
+
+        segment_states.iter().map(
+            |state| state.as_ref().map_or_else(DynamicStallInput::steady, |state| state.input())
+        ).collect()
+    }
+
+    /// Returns the effects of the dynamic stall models that enter the force coefficients on each
+    /// line element: the lagged internal state, the dynamic amount of stall and the vortex lift.
+    /// Wings without a dynamic stall model, and all wings when there is no state, use the
+    /// [steady input](DynamicStallInput::steady), i.e., the instantaneous internal state, the
+    /// static amount of stall from the section model and no vortex lift.
+    ///
+    /// # Arguments
+    /// * `angles_of_attack` - the angle of attack at each control point
+    /// * `internal_states` - the internal state of the section model at each control point
+    /// * `velocity` - the velocity vector at each control point
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
+    pub fn dynamic_stall_inputs(
+        &self,
+        angles_of_attack: &[Float],
+        internal_states: &[Float],
+        velocity: &[SpatialVector],
+        dynamic_stall: Option<&DynamicStallState>,
+    ) -> Vec<DynamicStallInput> {
+        let segment_states = self.dynamic_stall_segment_states(
+            angles_of_attack, internal_states, velocity, dynamic_stall
+        );
+
+        self.dynamic_stall_inputs_from_segment_states(&segment_states)
     }
 
     /// Returns the internal state to use for the force coefficients on each line element. This is
@@ -394,17 +459,20 @@ impl LineForceModel {
     /// * `angles_of_attack` - the angle of attack at each control point
     /// * `internal_states` - the internal state of the section model at each control point
     /// * `velocity` - the velocity vector at each control point
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
     pub fn dynamic_internal_states(
         &self,
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
+        velocity: &[SpatialVector],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
         if !self.has_dynamic_stall() {
             return internal_states.to_vec();
         }
 
-        self.dynamic_stall_inputs(angles_of_attack, internal_states, velocity).iter()
+        self.dynamic_stall_inputs(angles_of_attack, internal_states, velocity, dynamic_stall).iter()
             .zip(internal_states)
             .map(|(input, internal_state)| input.internal_state.unwrap_or(*internal_state))
             .collect()
@@ -418,21 +486,19 @@ impl LineForceModel {
     /// # Arguments
     /// * `angles_of_attack` - the angle of attack at each control point
     /// * `internal_states` - the internal state of the section model at each control point
-    /// * `velocity` - the velocity vector at each control point. Only used by the dynamic stall
-    ///   model.
+    /// * `dynamic_stall_inputs` - the effects of the dynamic stall models on each line element, see
+    ///   [`dynamic_stall_inputs`](LineForceModel::dynamic_stall_inputs)
     pub fn amounts_of_stall(
         &self,
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
+        dynamic_stall_inputs: &[DynamicStallInput],
     ) -> Vec<Float> {
-        let inputs = self.dynamic_stall_inputs(angles_of_attack, internal_states, velocity);
-
         (0..self.nr_span_lines()).map(
             |index| {
                 let wing_index = self.wing_index_from_global(index);
 
-                let input = &inputs[index];
+                let input = &dynamic_stall_inputs[index];
 
                 let internal_state = input.internal_state.unwrap_or(internal_states[index]);
 
@@ -451,19 +517,14 @@ impl LineForceModel {
     /// dynamic stall model, the lagged internal state and the dynamic amount of stall are used, and
     /// the lift from the leading edge vortex is included in the post-stall lift.
     ///
-    /// The calculation is done in two passes. The first pass evaluates the dynamic stall models,
-    /// see [`dynamic_stall_inputs`](LineForceModel::dynamic_stall_inputs). The second pass
-    /// computes the lift from the section model, with the given internal state and amount of stall,
-    /// and adds the vortex lift to the post-stall part.
-    ///
-    /// Both parts are computed together, so that the dynamic stall model is only evaluated once
-    /// for each line element.
+    /// The lift is computed from the section model, with the internal state and the amount of
+    /// stall from the dynamic stall models, and the vortex lift is added to the post-stall part.
     ///
     /// # Arguments
     /// * `angles_of_attack` - the angle of attack at each control point
     /// * `internal_states` - the internal state of the section model at each control point
-    /// * `velocity` - the velocity vector at each control point. Only used by the dynamic stall
-    ///   model.
+    /// * `dynamic_stall_inputs` - the effects of the dynamic stall models on each line element, see
+    ///   [`dynamic_stall_inputs`](LineForceModel::dynamic_stall_inputs)
     ///
     /// # Returns
     /// A tuple with the pre-stall and the post-stall lift coefficients, in that order.
@@ -471,20 +532,18 @@ impl LineForceModel {
         &self,
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
+        dynamic_stall_inputs: &[DynamicStallInput],
     ) -> (Vec<Float>, Vec<Float>) {
         let nr_span_lines = self.nr_span_lines();
 
         let mut cl_pre_stall = vec![0.0; nr_span_lines];
         let mut cl_post_stall = vec![0.0; nr_span_lines];
 
-        let inputs = self.dynamic_stall_inputs(angles_of_attack, internal_states, velocity);
-
         for (wing_index, wing_indices) in self.wing_indices.iter().enumerate() {
             let section_model = &self.section_models[wing_index];
 
             for index in wing_indices.clone() {
-                let input = &inputs[index];
+                let input = &dynamic_stall_inputs[index];
 
                 let (cl_pre, cl_post) = section_model.lift_coefficients_pre_and_post_stall(
                     angles_of_attack[index],
@@ -509,16 +568,26 @@ impl LineForceModel {
     /// * `internal_states` - the internal state of the section model at each control point
     /// * `velocity` - the velocity vector at each control point. Only used by the dynamic stall
     ///   model.
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
     pub fn lift_coefficients_for_circulation(
         &self,
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
+        velocity: &[SpatialVector],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
+        let dynamic_stall_inputs = self.dynamic_stall_inputs(
+            angles_of_attack,
+            internal_states,
+            velocity,
+            dynamic_stall,
+        );
+
         let (mut cl, cl_viscous) = self.lift_coefficients_pre_and_post_stall(
             angles_of_attack,
             internal_states,
-            velocity
+            &dynamic_stall_inputs,
         );
 
         if self.force_calculation_settings.include_viscous_lift_in_the_circulation {
@@ -571,17 +640,21 @@ impl LineForceModel {
     /// * `angles_of_attack` - the angle of attack at each control point
     /// * `internal_states` - the internal state of the section model at each control point
     /// * `velocity` - the velocity vector at each control point
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
     pub fn circulation_strength(
         &self, 
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
+        velocity: &[SpatialVector],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
         match &self.circulation_correction {
             CirculationCorrection::None => self.circulation_strength_raw(
                 angles_of_attack, 
                 internal_states,
-                velocity
+                velocity,
+                dynamic_stall,
             ),
             CirculationCorrection::Prescribed(prescribed_circulation) =>
                 self.circulation_strength_prescribed(
@@ -589,13 +662,15 @@ impl LineForceModel {
                     internal_states,
                     velocity,
                     prescribed_circulation,
+                    dynamic_stall,
                 ),
             CirculationCorrection::Smoothing(circulation_smoothing) => {
                 self.circulation_strength_smoothed(
                     angles_of_attack,
                     internal_states,
                     velocity,
-                    circulation_smoothing
+                    circulation_smoothing,
+                    dynamic_stall,
                 )
             }
         }
@@ -607,6 +682,8 @@ impl LineForceModel {
     /// * `angles_of_attack` - the angle of attack at each control point
     /// * `internal_states` - the internal state of the section model at each control point
     /// * `velocity` - the velocity vector at each control point
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
     /// 
     /// # Definitions
     /// The circulation strength is defined to be negative with a positive cl
@@ -614,12 +691,14 @@ impl LineForceModel {
         &self, 
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector], 
+        velocity: &[SpatialVector],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
         let cl = self.lift_coefficients_for_circulation(
             angles_of_attack,
             internal_states,
-            velocity
+            velocity,
+            dynamic_stall,
         );
 
         (0..velocity.len()).map(|index| {
@@ -629,26 +708,24 @@ impl LineForceModel {
 
     /// Returns the viscous drag coefficient on each line element, based on the section model. For
     /// wings with a dynamic stall model, the lagged internal state and the dynamic amount of stall
-    /// are used, see [`dynamic_stall_inputs`](LineForceModel::dynamic_stall_inputs).
+    /// are used.
     ///
     /// # Arguments
     /// * `angles_of_attack` - the angle of attack at each control point
     /// * `internal_states` - the internal state of the section model at each control point
-    /// * `velocity` - the velocity vector at each control point. Only used by the dynamic stall
-    ///   model.
+    /// * `dynamic_stall_inputs` - the effects of the dynamic stall models on each line element, see
+    ///   [`dynamic_stall_inputs`](LineForceModel::dynamic_stall_inputs)
     pub fn viscous_drag_coefficients(
         &self,
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
+        dynamic_stall_inputs: &[DynamicStallInput],
     ) -> Vec<Float> {
-        let inputs = self.dynamic_stall_inputs(angles_of_attack, internal_states, velocity);
-
         (0..self.nr_span_lines()).map(
             |index| {
                 let wing_index  = self.wing_index_from_global(index);
 
-                let input = &inputs[index];
+                let input = &dynamic_stall_inputs[index];
 
                 self.section_models[wing_index].drag_coefficient(
                     angles_of_attack[index],
@@ -668,11 +745,15 @@ impl LineForceModel {
     ///   axes
     /// * `motion` - the motion of the body in the time step, which gives the angular velocity of
     ///   the body for the gyroscopic moments
+    /// * `dynamic_stall` - the state of the dynamic stall models from the last completed time step,
+    ///   in time-domain simulations. It is evaluated here, and the result is stored in the input.
+    ///   `None` gives the static values, e.g., in a steady simulation.
     pub fn sectional_force_input(
         &self, 
         solver_result: &SolverResult,
         ctrl_point_acceleration: &[FrameVector<Body>],
         motion: &AppliedMotion,
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> SectionalForcesInput {
         let velocity = solver_result.output_ctrl_points_velocity.clone();
 
@@ -680,10 +761,17 @@ impl LineForceModel {
 
         let section_models_internal_state = self.section_models_internal_state(&velocity);
 
+        let dynamic_stall_states = self.dynamic_stall_segment_states(
+            &angles_of_attack,
+            &section_models_internal_state,
+            &velocity,
+            dynamic_stall,
+        );
+
         let amount_of_stall = self.amounts_of_stall(
             &angles_of_attack,
             &section_models_internal_state,
-            &velocity
+            &self.dynamic_stall_inputs_from_segment_states(&dynamic_stall_states),
         );
 
         SectionalForcesInput {
@@ -692,6 +780,7 @@ impl LineForceModel {
             angles_of_attack,
             section_models_internal_state,
             amount_of_stall,
+            dynamic_stall_states,
             acceleration: FrameVector::slice_as_raw(ctrl_point_acceleration).to_vec(),
             rotation_velocity: motion.body_velocity.angular.raw(),
         }
@@ -699,8 +788,14 @@ impl LineForceModel {
 
     /// Calculates the forces on each line element, together with the gyroscopic moments, in the
     /// body frame. The input must be in the body frame, see
-    /// [`sectional_force_input`](LineForceModel::sectional_force_input).
+    /// [`sectional_force_input`](LineForceModel::sectional_force_input). The effects of the
+    /// dynamic stall models are taken from the
+    /// [states in the input](SectionalForcesInput::dynamic_stall_states).
     pub fn sectional_forces(&self, input: &SectionalForcesInput) -> SectionalForces {
+        let dynamic_stall_inputs = self.dynamic_stall_inputs_from_segment_states(
+            &input.dynamic_stall_states
+        );
+
         let circulatory = self.sectional_circulatory_forces(
             &input.circulation_strength, 
             &input.velocity
@@ -709,13 +804,15 @@ impl LineForceModel {
         let viscous_lift = self.viscous_lift_forces(
             &input.angles_of_attack, 
             &input.section_models_internal_state, 
-            &input.velocity
+            &input.velocity,
+            &dynamic_stall_inputs,
         );
 
         let mut sectional_drag = self.sectional_drag_forces(
             &input.angles_of_attack, 
             &input.section_models_internal_state, 
-            &input.velocity
+            &input.velocity,
+            &dynamic_stall_inputs,
         );
 
         self.apply_force_corrections(
@@ -772,11 +869,15 @@ impl LineForceModel {
     /// Computes the viscous lift forces on each line element, i.e., the post-stall lift. Zero if the
     /// viscous lift is included in the circulation. The velocity must be in body axes, and the
     /// forces are in body axes.
+    ///
+    /// The effects of the dynamic stall models, `dynamic_stall_inputs`, are used in the force
+    /// coefficients, see [`dynamic_stall_inputs`](LineForceModel::dynamic_stall_inputs).
     pub fn viscous_lift_forces(
         &self, 
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
+        velocity: &[SpatialVector],
+        dynamic_stall_inputs: &[DynamicStallInput],
     ) -> Vec<SpatialVector> {
         if self.force_calculation_settings.include_viscous_lift_in_the_circulation {
             vec![SpatialVector::default(); self.nr_span_lines()]
@@ -784,7 +885,7 @@ impl LineForceModel {
             let (_, cl_viscous) = self.lift_coefficients_pre_and_post_stall(
                 angles_of_attack,
                 internal_states,
-                velocity
+                dynamic_stall_inputs,
             );
     
             let span_line_vectors = self.body_span_line_vectors();
@@ -807,13 +908,17 @@ impl LineForceModel {
     /// often the viscous drag, but it can also include other physical effects if that is included
     /// in the sectional drag model. The drag from the [force corrections](ForceCorrection) is not
     /// included, but is added in [`apply_force_corrections`](LineForceModel::apply_force_corrections).
+    ///
+    /// The effects of the dynamic stall models, `dynamic_stall_inputs`, are used in the force
+    /// coefficients, see [`dynamic_stall_inputs`](LineForceModel::dynamic_stall_inputs).
     pub fn sectional_drag_forces(
         &self, 
         angles_of_attack: &[Float], 
         internal_states: &[Float], 
-        velocity: &[SpatialVector]
+        velocity: &[SpatialVector],
+        dynamic_stall_inputs: &[DynamicStallInput],
     ) -> Vec<SpatialVector> {
-        let cd = self.viscous_drag_coefficients(angles_of_attack, internal_states, velocity);
+        let cd = self.viscous_drag_coefficients(angles_of_attack, internal_states, dynamic_stall_inputs);
 
         (0..self.nr_span_lines()).map(
             |index| {
@@ -954,19 +1059,24 @@ impl LineForceModel {
     /// coefficient from the section models, on each line element. The lift coefficient from the
     /// section models is the same as the one used to compute the circulation strength, see
     /// [`lift_coefficients_for_circulation`](LineForceModel::lift_coefficients_for_circulation).
+    ///
+    /// The state of the dynamic stall models, `dynamic_stall`, is used in the force coefficients,
+    /// in time-domain simulations. `None` gives the static values, e.g., in a steady simulation.
     pub fn residual(
         &self, 
         strength: &[Float], 
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
+        velocity: &[SpatialVector],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
         let cl_gamma = self.lift_coefficient_from_circulation(strength, velocity);
         
         let cl_direct = self.lift_coefficients_for_circulation(
             angles_of_attack, 
             internal_states,
-            velocity
+            velocity,
+            dynamic_stall,
         );
 
         (0..self.nr_span_lines()).map(|i_span| {
@@ -975,26 +1085,34 @@ impl LineForceModel {
     }
 
     /// Returns the absolute value of the residual on each line element
+    ///
+    /// The state of the dynamic stall models, `dynamic_stall`, is used in the force coefficients,
+    /// in time-domain simulations. `None` gives the static values, e.g., in a steady simulation.
     pub fn residual_absolute(
         &self, 
         strength: &[Float], 
         angles_of_attack: &[Float],
         internal_states: &[Float],
         velocity: &[SpatialVector],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
-        self.residual(strength, angles_of_attack, internal_states, velocity)
+        self.residual(strength, angles_of_attack, internal_states, velocity, dynamic_stall)
             .iter().map(|r| r.abs()).collect()
     }
 
     /// Returns the mean of the absolute value of the residual over all line elements
+    ///
+    /// The state of the dynamic stall models, `dynamic_stall`, is used in the force coefficients,
+    /// in time-domain simulations. `None` gives the static values, e.g., in a steady simulation.
     pub fn average_residual_absolute(
         &self, 
         strength: &[Float], 
         angles_of_attack: &[Float],
         internal_states: &[Float],
-        velocity: &[SpatialVector]
+        velocity: &[SpatialVector],
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Float {
-        let residuals = self.residual_absolute(strength, angles_of_attack, internal_states, velocity);
+        let residuals = self.residual_absolute(strength, angles_of_attack, internal_states, velocity, dynamic_stall);
 
         residuals.iter().sum::<Float>() / residuals.len() as Float
     }
@@ -1057,14 +1175,20 @@ impl LineForceModel {
     ///   axes
     /// * `time` - the time of the result
     /// * `motion` - the motion of the body in the time step
+    /// * `dynamic_stall` - the state of the dynamic stall models from the last completed time step,
+    ///   in time-domain simulations. `None` gives the static values, e.g., in a steady simulation.
+    ///   See [`sectional_force_input`](LineForceModel::sectional_force_input).
     pub fn calculate_simulation_result(
         &self, 
         solver_result: &SolverResult,
         ctrl_point_acceleration: &[FrameVector<Body>],
         time: Float,
         motion: &AppliedMotion,
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> SimulationResult {
-        let force_input = self.sectional_force_input(solver_result, ctrl_point_acceleration, motion);
+        let force_input = self.sectional_force_input(
+            solver_result, ctrl_point_acceleration, motion, dynamic_stall
+        );
 
         let ctrl_points = FramePoint::slice_as_raw(&self.body_geometry.ctrl_points).to_vec();
         let sectional_forces   = self.sectional_forces(&force_input);

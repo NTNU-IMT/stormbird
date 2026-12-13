@@ -43,7 +43,7 @@ mod tests;
 
 use crate::common_utils::prelude::*;
 use crate::section_models::SectionModel;
-use crate::section_models::dynamic_stall::DynamicStallModel;
+use crate::section_models::dynamic_stall::{DynamicStallParameters, DynamicStallState};
 use wing_internal_state::{WingInternalState, SpanVariation, InternalCompartments};
 use crate::controller::output::ControllerOutput;
 
@@ -142,9 +142,11 @@ pub struct LineForceModel {
     pub added_mass: Vec<AddedMass>,
     /// Models for the gyroscopic moment from each wing. Only used for rotor sails.
     pub gyroscopic_moments: Vec<GyroscopicMoment>,
-    /// Optional dynamic stall models for each wing, including the memory effects for each line
-    /// segment. Only used in dynamic lifting line simulations.
-    pub dynamic_stall: Vec<Option<DynamicStallModel>>,
+    /// Optional parameters of the dynamic stall model for each wing. The memory effects for each
+    /// line segment are not part of the line force model, but a separate [`DynamicStallState`],
+    /// which is owned by the structures that step in time, and given explicitly to the force
+    /// calculations. Only used in time-domain simulations.
+    pub dynamic_stall_parameters: Vec<Option<DynamicStallParameters>>,
     /// Settings for the force calculation
     pub force_calculation_settings: ForceCalculationSettings,
     /// Optional empirical corrections of the inflow to the wings, due to disturbances from the
@@ -195,7 +197,7 @@ impl LineForceModel {
             force_corrections: Vec::new(),
             added_mass: Vec::new(),
             gyroscopic_moments: Vec::new(),
-            dynamic_stall: Vec::new(),
+            dynamic_stall_parameters: Vec::new(),
             force_calculation_settings: ForceCalculationSettings::default(),
             inflow_corrections: None,
         }
@@ -241,7 +243,7 @@ impl LineForceModel {
         self.force_corrections.push(wing.force_correction.clone());
         self.added_mass.push(wing.added_mass.clone());
         self.gyroscopic_moments.push(wing.gyroscopic_moment.clone());
-        self.dynamic_stall.push(wing.dynamic_stall.clone());
+        self.dynamic_stall_parameters.push(wing.dynamic_stall_parameters.clone());
 
         self.update_body_geometry();
     }

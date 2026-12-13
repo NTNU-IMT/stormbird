@@ -38,12 +38,21 @@
 //!
 //! The model is fundamentally a two dimensional model, but it is kept as a separate structure from
 //! the section models, as it has an internal state, i.e., the memory effects for each line segment
-//! on a wing. The model is designed to be used in a time stepping simulation, where the solver can
-//! evaluate the forces many times per time step. The evaluation is therefore always based on the
-//! state from the last completed time step, and does not change the state. The state is updated
-//! explicitly with
-//! [`DynamicStallModel::commit`](crate::section_models::dynamic_stall::DynamicStallModel::commit)
-//! when a time step is completed.
+//! on a wing. The model is split in two parts:
+//!
+//! - [`DynamicStallParameters`](crate::section_models::dynamic_stall::DynamicStallParameters): the time constants of the model for a wing, which are part of the
+//!   line force model, and are the same in all
+//!   [simulation modes](crate::common_utils::simulation_mode).
+//! - [`DynamicStallState`](crate::section_models::dynamic_stall::DynamicStallState): the memory effects for each line segment in a line force model, which
+//!   only exist in time-domain simulations. The state is owned by the structures that step in
+//!   time, i.e., the dynamic lifting line simulation and the actuator line, and is given
+//!   explicitly to the force calculations. Without a state, e.g., in a steady simulation, the
+//!   force calculations use the static values.
+//!
+//! The model is designed to be used in a time stepping simulation, where the solver can evaluate
+//! the forces many times per time step. The evaluation is therefore always based on the state from
+//! the last completed time step, and does not change the state. The state is updated explicitly
+//! with [`DynamicStallState::commit`](crate::section_models::dynamic_stall::DynamicStallState::commit) when a time step is completed.
 
 /// Builder for the dynamic stall model
 pub mod builder;
@@ -56,12 +65,14 @@ use stormath::{
     consts::{PI, TAU},
 };
 
+use serde::{Serialize, Deserialize};
+
 use super::SectionModel;
 use super::foil::Foil;
 
 pub use builder::DynamicStallModelBuilder;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 /// The state of the dynamic stall model for a single line segment at a single time step.
 ///
 /// For section models that are not built on the foil model, only the internal state, the internal
@@ -178,10 +189,14 @@ impl DynamicStallInput {
     }
 }
 
-#[derive(Debug, Clone)]
-/// Dynamic stall model for a single wing. Contains both the parameters of the model, and the state
-/// from the last completed time step for each line segment on the wing.
-pub struct DynamicStallModel {
+#[derive(Debug, Clone, PartialEq)]
+/// The parameters of the dynamic stall model for a single wing.
+///
+/// The parameters are part of the [line force model](crate::line_force_model::LineForceModel),
+/// which is the same in all [simulation modes](crate::common_utils::simulation_mode). The memory
+/// effects for each line segment are in a separate [`DynamicStallState`], which is owned by the
+/// structures that step in time, i.e., the dynamic lifting line simulation and the actuator line.
+pub struct DynamicStallParameters {
     /// Non-dimensional time constant for the lag in the pressure distribution, T_p
     pub pressure_time_constant: Float,
     /// Non-dimensional time constant for the lag in the boundary layer separation, T_f
@@ -193,17 +208,9 @@ pub struct DynamicStallModel {
     /// **Experimental**. Non-dimensional time constant for the lag in the internal state of the
     /// section model, T_i
     pub internal_state_time_constant: Float,
-    /// The dimensional time step of the current time step. Must be set before the model is
-    /// evaluated, with [`DynamicStallModel::set_time_step`].
-    pub time_step: Float,
-    /// The state from the last completed time step, for each line segment on the wing
-    pub segment_states: Vec<DynamicStallSegmentState>,
-    /// Whether the state has been set from a completed time step. If not, the model gives the
-    /// static values, and the first completed time step is used to initialize the state.
-    pub is_initialized: bool,
 }
 
-impl DynamicStallModel {
+impl DynamicStallParameters {
     /// Returns true if the stall part of the dynamic stall model, i.e., everything except the lag
     /// in the internal state, is used together with the section model. This is the case for all
     /// section models that are built on the foil model.
@@ -214,30 +221,6 @@ impl DynamicStallModel {
             SectionModel::MultiElementFoil(_) |
             SectionModel::ActiveAirFlowFoil(_)
         )
-    }
-
-    /// Sets the dimensional time step to use for the next evaluations of the model
-    pub fn set_time_step(&mut self, time_step: Float) {
-        self.time_step = time_step;
-    }
-
-    /// Resets the state, so that the model gives static values until the next completed time step
-    pub fn reset(&mut self) {
-        self.is_initialized = false;
-
-        for state in self.segment_states.iter_mut() {
-            *state = DynamicStallSegmentState::default();
-        }
-    }
-
-    /// Returns the non-dimensional time step, Δs = 2 V Δt / c, i.e., the number of semi-chords
-    /// travelled during the time step.
-    pub fn non_dimensional_time_step(&self, velocity: Float, chord_length: Float) -> Float {
-        if chord_length > 0.0 {
-            2.0 * velocity * self.time_step / chord_length
-        } else {
-            0.0
-        }
     }
 
     /// The discrete deficiency function, which is used for all the first order lags in the model:
@@ -268,12 +251,16 @@ impl DynamicStallModel {
     }
 
     /// Evaluates the state of the model for a single line segment at the current time step, based
-    /// on the state from the last completed time step. The model itself is not changed.
+    /// on the state from the last completed time step. Neither the parameters nor the state are
+    /// changed.
     ///
-    /// If the model is not initialized, the steady state is returned.
+    /// If the state is not initialized, the steady state is returned.
     ///
     /// # Arguments
-    /// * `local_index` - the index of the line segment on the wing
+    /// * `state` - the state of the dynamic stall models, with the time step and the state from
+    ///   the last completed time step
+    /// * `index` - the index of the line segment in the state, i.e., the global index of the line
+    ///   segment in the line force model
     /// * `section_model` - the section model of the wing
     /// * `angle_of_attack` - the instantaneous angle of attack
     /// * `internal_state` - the instantaneous internal state of the section model
@@ -281,20 +268,19 @@ impl DynamicStallModel {
     /// * `chord_length` - the chord length of the line segment
     pub fn evaluate(
         &self,
-        local_index: usize,
+        state: &DynamicStallState,
+        index: usize,
         section_model: &SectionModel,
         angle_of_attack: Float,
         internal_state: Float,
         velocity: Float,
         chord_length: Float,
     ) -> DynamicStallSegmentState {
-        if !self.is_initialized {
+        let Some(previous) = state.previous(index) else {
             return DynamicStallSegmentState::steady(section_model, angle_of_attack, internal_state);
-        }
+        };
 
-        let previous = &self.segment_states[local_index];
-
-        let delta_s = self.non_dimensional_time_step(velocity, chord_length);
+        let delta_s = state.non_dimensional_time_step(velocity, chord_length);
 
         // Step 0: internal state lag. The rest of the model uses the lagged internal state.
         let internal_state_deficiency = Self::deficiency_function(
@@ -378,17 +364,86 @@ impl DynamicStallModel {
             vortex_lift,
         }
     }
+}
 
-    /// Stores the state for all line segments on the wing from a completed time step. The states
-    /// should come from [`DynamicStallModel::evaluate`], using the final solution of the time step.
+#[derive(Debug, Clone, PartialEq)]
+/// The state of the dynamic stall models of all wings in a line force model, i.e., the memory
+/// effects for each line segment, from the last completed time step, and the time step of the
+/// current time step.
+///
+/// The state only exists in time-domain simulations: it is owned by the dynamic lifting line
+/// simulation and by the actuator line, and given to the force calculations of the line force
+/// model, where it is combined with the [parameters](DynamicStallParameters) of each wing. A
+/// steady simulation has no state, and the force calculations then use the static values.
+///
+/// There is one segment state for each line segment in the line force model, with the global
+/// index of the line segment. The segment states of wings without a dynamic stall model are not
+/// used.
+pub struct DynamicStallState {
+    /// The dimensional time step of the current time step. Must be set before the models are
+    /// evaluated, with [`DynamicStallState::set_time_step`].
+    pub time_step: Float,
+    /// The state from the last completed time step, for each line segment
+    pub segment_states: Vec<DynamicStallSegmentState>,
+    /// Whether the state has been set from a completed time step. If not, the models give the
+    /// static values, and the first completed time step is used to initialize the state.
+    pub is_initialized: bool,
+}
+
+impl DynamicStallState {
+    /// Creates a state that is not initialized, for the given number of line segments
+    pub fn new(nr_segments: usize) -> Self {
+        Self {
+            time_step: 0.0,
+            segment_states: vec![DynamicStallSegmentState::default(); nr_segments],
+            is_initialized: false,
+        }
+    }
+
+    /// Sets the dimensional time step to use for the next evaluations of the models
+    pub fn set_time_step(&mut self, time_step: Float) {
+        self.time_step = time_step;
+    }
+
+    /// Resets the state, so that the models give static values until the next completed time step
+    pub fn reset(&mut self) {
+        self.is_initialized = false;
+
+        for state in self.segment_states.iter_mut() {
+            *state = DynamicStallSegmentState::default();
+        }
+    }
+
+    /// The state of a line segment from the last completed time step, or `None` if the state is
+    /// not initialized
+    pub fn previous(&self, index: usize) -> Option<&DynamicStallSegmentState> {
+        if self.is_initialized {
+            Some(&self.segment_states[index])
+        } else {
+            None
+        }
+    }
+
+    /// Returns the non-dimensional time step, Δs = 2 V Δt / c, i.e., the number of semi-chords
+    /// travelled during the time step.
+    pub fn non_dimensional_time_step(&self, velocity: Float, chord_length: Float) -> Float {
+        if chord_length > 0.0 {
+            2.0 * velocity * self.time_step / chord_length
+        } else {
+            0.0
+        }
+    }
+
+    /// Stores the state for all line segments from a completed time step. The states should come
+    /// from [`DynamicStallParameters::evaluate`], using the final solution of the time step.
     ///
     /// # Panics
-    /// If the number of states is different from the number of line segments on the wing.
+    /// If the number of states is different from the number of line segments.
     pub fn commit(&mut self, segment_states: Vec<DynamicStallSegmentState>) {
         if segment_states.len() != self.segment_states.len() {
             panic!(
-                "The number of states given to the dynamic stall model ({}) is different from the \
-                number of line segments on the wing ({})",
+                "The number of states given to the dynamic stall state ({}) is different from the \
+                number of line segments ({})",
                 segment_states.len(),
                 self.segment_states.len()
             );

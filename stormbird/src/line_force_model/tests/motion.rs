@@ -432,6 +432,7 @@ fn rigid_body_motion_in_six_degrees_of_freedom() {
                     &vec![FrameVector::zero(); nr_span_lines],
                     time,
                     &applied_motion,
+                    None,
                 );
 
                 let world_result = result.to_world();

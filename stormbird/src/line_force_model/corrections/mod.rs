@@ -48,17 +48,21 @@ impl LineForceModel {
     /// * `velocity` - the velocity vector at each control point
     /// * `circulation_smoothing` - The smoothing settings to be applied to the circulation
     ///   strength.
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
     pub fn circulation_strength_smoothed(
         &self, 
         angles_of_attack: &[Float],
         internal_states: &[Float],
         velocity: &[SpatialVector],
         circulation_smoothing: &CirculationSmoothing,
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
         let raw_strength = self.circulation_strength_raw(
             angles_of_attack,
             internal_states,
-            velocity
+            velocity,
+            dynamic_stall,
         );
 
         let values_to_subtract = if let Some(prescribed_circulation) = &circulation_smoothing.prescribed_to_subtract_before_smoothing {
@@ -66,7 +70,8 @@ impl LineForceModel {
                 angles_of_attack,
                 internal_states,
                 velocity,
-                prescribed_circulation
+                prescribed_circulation,
+                dynamic_stall,
             )
         } else {
             vec![0.0; raw_strength.len()]
@@ -176,12 +181,15 @@ impl LineForceModel {
     /// * `internal_states` - the internal state of the section model at each control point
     /// * `velocity` - The velocity at the control points, used to calculate the circulation
     /// * `prescribed_circulation` - The shape of the circulation distribution to be followed
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
     pub fn circulation_strength_prescribed(
         &self, 
         angles_of_attack: &[Float],
         internal_states: &[Float],
         velocity: &[SpatialVector], 
         prescribed_circulation: &PrescribedCirculation, 
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
 
         let nr_wings = self.nr_wings();
@@ -189,7 +197,8 @@ impl LineForceModel {
         let raw_circulation_strength = self.circulation_strength_raw(
             angles_of_attack,
             internal_states,
-            velocity
+            velocity,
+            dynamic_stall,
         );
 
         let velocity_magnitude: Vec<Float> = velocity.iter().map(
