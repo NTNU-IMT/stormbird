@@ -15,7 +15,7 @@ from stormbird_setup.lifting_line.velocity_corrections import InducedVelocitySet
 
 from stormbird_setup.circulation_corrections import CirculationCorrectionBuilder
 
-from pystormbird.lifting_line import Simulation
+from pystormbird.lifting_line import SimulationSteady, SimulationDynamic
 
 from tqdm import tqdm
 
@@ -165,7 +165,8 @@ def simulate_single_case(
             )
         )
 
-    simulation = Simulation(
+    # A dynamic wake needs time steps, while the quasi-steady case is a steady solution
+    simulation = (SimulationDynamic if dynamic else SimulationSteady)(
         simulation_builder.to_json_string()
     )
     
@@ -198,6 +199,8 @@ def simulate_single_case(
         t = 0.0
 
         for i_t in tqdm(range(nr_time_steps)):
+            assert isinstance(simulation, SimulationDynamic)
+
             result = simulation.do_step(
                 time = t, 
                 time_step = dt, 
@@ -206,11 +209,9 @@ def simulate_single_case(
 
             t += dt
     else:
-        result = simulation.do_step(
-            time = 0.0, 
-            time_step = 1.0, 
-            freestream_velocity = freestream_velocity_list
-        )
+        assert isinstance(simulation, SimulationSteady)
+
+        result = simulation.solve(freestream_velocity = freestream_velocity_list)
     
     out = []
     

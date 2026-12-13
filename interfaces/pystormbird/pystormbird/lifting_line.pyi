@@ -7,7 +7,74 @@ from .line_force_model import LineForceModel
 from .wind import WindCondition, WindEnvironment
 
 
-class Simulation:
+class SimulationSteady:
+    """
+    The lifting line simulation in the steady mode, for steady-state solutions: the sails are at a
+    fixed pose, and move with a constant velocity, without any time history. Only quasi-steady
+    simulation settings can be used; dynamic settings give an error when the simulation is built.
+    """
+
+    def __init__(self, setup_string: str) -> None: ...
+
+    @property
+    def line_force_model(self) -> LineForceModel: ...
+
+    def set_inflow_corrections(self, setup_string: str | None = None) -> None:
+        """
+        Sets the inflow corrections of the simulation, from a JSON string with the same format as
+        the inflow corrections in a wind environment. None removes the corrections. The
+        corrections are applied to the felt freestream velocity at the control points, in body
+        axes, in every following time step.
+        """
+        ...
+
+    def set_local_wing_angles(self, local_wing_angles: list[float]) -> None: ...
+    def internal_state(self) -> list[float]: ...
+    def set_internal_state(self, internal_state: list[float]) -> None: ...
+    def set_internal_state_linear(
+        self, wing_index: int, locations: list[float], values: list[float]
+    ) -> None: ...
+    def set_internal_state_piecewise_constant(
+        self, wing_index: int, boundaries: list[float], values: list[float]
+    ) -> None: ...
+    def get_freestream_velocity_points(self) -> list[list[float]]: ...
+    def induced_velocities(self, points: list[list[float]]) -> list[list[float]]: ...
+    def wake_as_vtk(self, binary: bool = True) -> bytes: ...
+    def dynamic_wake_as_vtk(self, binary: bool = True) -> bytes:
+        """Deprecated: use `wake_as_vtk`."""
+        ...
+
+    def set_pose(self, translation: list[float], rotation: list[float]) -> None:
+        """Sets the pose of the sails, which is used by the following solutions.
+
+        The pose is given by the translation and the rotation angles, in radians, with the rotation
+        type of the line force model, and is applied at once.
+        """
+        ...
+
+    def solve(
+        self,
+        *,
+        freestream_velocity: list[list[float]],
+        reference_frame_velocity: list[float] = ...,
+    ) -> SimulationResult:
+        """Solves for a steady-state condition.
+
+        The sails are at rest relative to the reference frame, at the current pose, and move with
+        `reference_frame_velocity`, e.g., the velocity of a ship (default zero).
+        `freestream_velocity` is the air velocity relative to the ground (the true wind), at the
+        points from `get_freestream_velocity_points`, i.e., the control points. A solution does not
+        depend on earlier calls, and the time of the result is zero.
+        """
+        ...
+
+
+class SimulationDynamic:
+    """
+    The lifting line simulation in the dynamic mode, for time-domain simulations, with a
+    quasi-steady or a dynamic wake.
+    """
+
     def __init__(self, setup_string: str) -> None: ...
 
     @property
@@ -64,7 +131,6 @@ class Simulation:
         """
         ...
 
-    def reset_previous_circulation_strength(self) -> None: ...
     def set_local_wing_angles(self, local_wing_angles: list[float]) -> None: ...
     def internal_state(self) -> list[float]: ...
     def set_internal_state(self, internal_state: list[float]) -> None: ...
@@ -75,6 +141,20 @@ class Simulation:
         self, wing_index: int, boundaries: list[float], values: list[float]
     ) -> None: ...
     def get_freestream_velocity_points(self) -> list[list[float]]: ...
+    def induced_velocities(self, points: list[list[float]]) -> list[list[float]]: ...
+    def wake_as_vtk(self, binary: bool = True) -> bytes: ...
+    def dynamic_wake_as_vtk(self, binary: bool = True) -> bytes:
+        """Deprecated: use `wake_as_vtk`."""
+        ...
+
+    def restart(self) -> None:
+        """Restarts the simulation at the next time step.
+
+        The wake is built again from the inflow of that step, the dynamic stall models and the
+        solution of the previous time step are reset, and the history of the flow velocity starts
+        again. The motion history is kept.
+        """
+        ...
 
     def do_step(
         self,
@@ -83,12 +163,6 @@ class Simulation:
         time_step: float,
         freestream_velocity: list[list[float]]
     ) -> SimulationResult: ...
-
-    def induced_velocities(self, points: list[list[float]]) -> list[list[float]]: ...
-    def wake_as_vtk(self, binary: bool = True) -> bytes: ...
-    def dynamic_wake_as_vtk(self, binary: bool = True) -> bytes:
-        """Deprecated: use `wake_as_vtk`."""
-        ...
 
 
 class CompleteSailModelSteady:

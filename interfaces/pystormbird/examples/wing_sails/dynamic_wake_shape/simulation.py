@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from pystormbird import SimulationResult
-from pystormbird.lifting_line import Simulation
+from pystormbird.lifting_line import SimulationDynamic
 from stormbird_setup import SpatialVector
 from stormbird_setup.line_force_model import LineForceModelBuilder, WingBuilder
 from stormbird_setup.section_models import SectionModel, Foil
@@ -142,7 +142,7 @@ class SimulationCase:
             dt = 1
             nr_time_steps = 1
 
-        simulation = Simulation(setup.to_json_string())
+        simulation = SimulationDynamic(setup.to_json_string())
 
         freestream_velocity_points = simulation.get_freestream_velocity_points()
 

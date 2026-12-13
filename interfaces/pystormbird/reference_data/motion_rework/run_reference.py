@@ -19,7 +19,7 @@ import math
 import sys
 from pathlib import Path
 
-from pystormbird.lifting_line import Simulation, CompleteSailModelSteady, CompleteSailModelDynamic
+from pystormbird.lifting_line import SimulationDynamic, CompleteSailModelSteady, CompleteSailModelDynamic
 from pystormbird.wind import WindCondition
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +33,7 @@ RELATIVE_TOLERANCE = 1e-9
 ZERO_TOLERANCE = 1e-12
 
 # ------------------------------------------------------------------------------------------------
-# Adapter (`Simulation.set_motion`, same mapping as adapter.rs in the stormbird harness)
+# Adapter (`SimulationDynamic.set_motion`, same mapping as adapter.rs in the stormbird harness)
 # ------------------------------------------------------------------------------------------------
 
 
@@ -133,7 +133,7 @@ def record_in_frame(result, world_result, time, model):
 
 
 def run_simulation_case(case):
-    simulation = Simulation(prepare_setup(case))
+    simulation = SimulationDynamic(prepare_setup(case))
     outputs = []
 
     for step in case["steps"]:

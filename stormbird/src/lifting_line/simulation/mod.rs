@@ -112,7 +112,7 @@ impl<M: SimulationMode> Simulation<M> {
     ///
     /// # Errors
     /// If the velocity has a component normal to the symmetry plane.
-    pub(crate) fn check_reference_frame_velocity(
+    pub fn check_reference_frame_velocity(
         &self,
         reference_frame_velocity: FrameVector<World>,
     ) -> Result<(), Error> {

@@ -10,7 +10,7 @@
 //!   time-domain simulations (see [`dynamic`]).
 //!
 //! The functions that are the same in both modes exist for both types, as thin wrappers around a
-//! generic implementation in [`shared`]. Each function is written out explicitly, so that cbindgen
+//! generic implementation in `shared`. Each function is written out explicitly, so that cbindgen
 //! includes it, with its documentation, in the header.
 
 pub(crate) mod shared;

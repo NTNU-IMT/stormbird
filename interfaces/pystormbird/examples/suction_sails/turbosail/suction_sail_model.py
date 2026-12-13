@@ -17,7 +17,7 @@ from stormbird_setup.line_force_model import LineForceModelBuilder
 from stormbird_setup.lifting_line.simulation_builder import SimulationBuilder, QuasiSteadySettings
 from stormbird_setup.lifting_line.wake import QuasiSteadyWakeSettings, SymmetryCondition
 
-from pystormbird.lifting_line import Simulation
+from pystormbird.lifting_line import SimulationSteady
 
 # Internal state conversion where the internal state is the suction coefficient, used directly by
 # the foil model. Used when the suction coefficient is given, rather than the power.
@@ -94,7 +94,7 @@ class SuctionSailModel:
 
         return line_force_model
 
-    def get_simulation(self) -> Simulation:
+    def get_simulation(self) -> SimulationSteady:
         simulation_settings = QuasiSteadySettings(
             solver = self.sail_definition.solver,
             wake = QuasiSteadyWakeSettings(
@@ -107,7 +107,7 @@ class SuctionSailModel:
             simulation_settings = simulation_settings
         )
 
-        return Simulation(simulation_builder.to_json_string())
+        return SimulationSteady(simulation_builder.to_json_string())
 
     def run_case(
         self,
@@ -125,11 +125,7 @@ class SuctionSailModel:
         simulation.set_local_wing_angles([-np.radians(angle_of_attack_deg)])
         simulation.set_internal_state([internal_state])
     
-        result = simulation.do_step(
-            time = 0.0,
-            time_step = 1.0,
-            freestream_velocity = freestream_velocity
-        )
+        result = simulation.solve(freestream_velocity = freestream_velocity)
     
         force_factor = 0.5 * self.density * self.area * velocity**2
     

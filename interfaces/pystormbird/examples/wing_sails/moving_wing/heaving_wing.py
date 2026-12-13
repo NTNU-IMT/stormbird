@@ -28,7 +28,7 @@ from stormbird_setup.line_force_model import LineForceModelBuilder, WingBuilder
 from stormbird_setup.lifting_line.simulation_builder import SimulationBuilder, DynamicSettings, QuasiSteadySettings
 from stormbird_setup.lifting_line.wake import DynamicWakeBuilder
 
-from pystormbird.lifting_line import Simulation
+from pystormbird.lifting_line import SimulationDynamic
 
 from wake_visualization import LiveWakeVisualization
 from theodorsen import heave_circulatory_lift_coefficient
@@ -148,7 +148,7 @@ def simulate_heaving_wing(
         case _:
             raise ValueError("Uknown simualtion mode", sim_mode.name)
     
-    simulation = Simulation(simulation_builder.to_json_string())
+    simulation = SimulationDynamic(simulation_builder.to_json_string())
     
     time = []
     lift = []

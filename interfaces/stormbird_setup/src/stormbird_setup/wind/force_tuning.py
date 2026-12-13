@@ -384,7 +384,7 @@ class _CaseEvaluator:
         self.tuner = tuner
         self.case = case
 
-        self.simulation = pystormbird.lifting_line.Simulation(
+        self.simulation = pystormbird.lifting_line.SimulationSteady(
             tuner.simulation_builder.to_json_string()
         )
 
@@ -410,13 +410,7 @@ class _CaseEvaluator:
             self.simulation.set_internal_state(case.internal_states)
 
         # The ship velocity is the velocity of the reference frame, and the ship is not rotated
-        reference_frame_velocity = tuner.linear_velocity(case) * -1.0
-
-        self.simulation.set_motion(
-            [0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0],
-            reference_frame_velocity = reference_frame_velocity.as_list()
-        )
+        self.reference_frame_velocity = (tuner.linear_velocity(case) * -1.0).as_list()
 
         wind_condition = pystormbird.wind.WindCondition.from_json_string(
             case.wind_condition.to_json_string()
@@ -462,14 +456,11 @@ class _CaseEvaluator:
 
         self.simulation.set_inflow_corrections(inflow_corrections.to_json_string())
 
-        # Makes the result independent of the previous evaluations, which is needed for the finite
-        # difference approximations in the optimization
-        self.simulation.reset_previous_circulation_strength()
-
-        result = self.simulation.do_step(
-            time = 0.0,
-            time_step = 1.0,
-            freestream_velocity = self.freestream_velocity
+        # A steady solution is independent of the previous evaluations, which is needed for the
+        # finite difference approximations in the optimization
+        result = self.simulation.solve(
+            freestream_velocity = self.freestream_velocity,
+            reference_frame_velocity = self.reference_frame_velocity
         )
 
         return [

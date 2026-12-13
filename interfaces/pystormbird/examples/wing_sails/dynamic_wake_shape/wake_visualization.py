@@ -10,9 +10,9 @@ Requires pyvista, which can be installed with `pip install pyvista`.
 
 import numpy as np
 
-from pystormbird.lifting_line import Simulation
+from pystormbird.lifting_line import SimulationDynamic
 
-def wake_mesh(simulation: Simulation):
+def wake_mesh(simulation: SimulationDynamic):
     '''
     Returns the current wake of the simulation as a pyvista mesh, with the strength and viscous core
     length of each vortex element as cell data.
@@ -42,7 +42,7 @@ class LiveWakeVisualization:
         self.mesh = None
         self.max_strength = 0.0
 
-    def update(self, simulation: Simulation):
+    def update(self, simulation: SimulationDynamic):
         new_mesh = wake_mesh(simulation)
 
         # A quasi-steady wake is empty before the first time step

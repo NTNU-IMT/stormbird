@@ -17,7 +17,7 @@ from stormbird_setup.lifting_line.wake import DynamicWakeBuilder, QuasiSteadyWak
 
 from stormbird_setup.circulation_corrections import CirculationCorrectionBuilder
 
-from pystormbird.lifting_line import Simulation
+from pystormbird.lifting_line import SimulationDynamic
 
 def read_csv(file_name: str) -> pl.DataFrame:
     '''
@@ -120,7 +120,7 @@ if __name__ == "__main__":
         ),
     )
     
-    simulation = Simulation(simulation_builder.to_json_string())
+    simulation = SimulationDynamic(simulation_builder.to_json_string())
     
     velocity_points = simulation.get_freestream_velocity_points()
     

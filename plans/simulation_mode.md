@@ -654,7 +654,7 @@ then needs a runtime enum over the modes (building block 6 is only kept as a fal
 
 - **pystormbird: two classes per structure with a mode**: `CompleteSailModelSteady` /
   `CompleteSailModelDynamic` (settled in [Step 1 decisions](#step-1-decisions), item 12), and the
-  same for `Simulation` (names to be settled in step 2). Reasons:
+  same for `Simulation`: `SimulationSteady` / `SimulationDynamic` (step 2, item 39). Reasons:
   - pystormbird ships `.pyi` stubs, so with two classes, static checkers (mypy, pyright) and IDE
     autocompletion only show the methods of each mode, and a call from the wrong mode is flagged
     before the code runs. One class with an enum inside would show all methods, and only fail at
@@ -824,7 +824,7 @@ regression, unless it is explained and added to this plan before it is accepted.
      was already done in 2c, item 27.)
    - [x] 2e. Solver builders with mode-dependent defaults (items 32–38), in two commits: the
      builders with the old defaults, then the mode defaults with the change in results.
-   - [ ] Interfaces of 2a–2c, after the Rust side is finished (decided with the user,
+   - [x] Interfaces of 2a–2e, after the Rust side is finished (decided with the user,
      2026-12-13), as in 1b and 1c: two Python classes and two C opaque types for
      the `Simulation` (names to be settled with the user, e.g., `SimulationSteady` /
      `SimulationDynamic` to match decision 12 of step 1), the `.pyi` stubs, the Python reference
@@ -838,7 +838,7 @@ regression, unless it is explained and added to this plan before it is accepted.
      types get `set_pose` and `solve`. `reset_previous_circulation_strength` follows the decision
      on `previous_circulation_strength` (items 13 and 22). The steady types only get the
      quasi-steady wake (e.g., the C function that reports the wake type is dynamic only), and the
-     steady constructors report the build error for a dynamic wake.
+     steady constructors report the build error for a dynamic wake. Done as items 39–45.
    - ~~Steady-state update of the wake~~: dropped (2026-12-13, item 17).
 
    The order of the open sub-steps is decided by the user, with 2c first and the interfaces last.
@@ -1315,6 +1315,43 @@ Settled with the user (2026-12-13), during the implementation of 2e:
     on the discretisation is a possible later feature, revisited by the user later (see
     [Open decisions](#open-decisions)).
 
+Made during the implementation of the interfaces of step 2, **to be reviewed by the user**:
+
+39. **Names**: `SimulationSteady` / `SimulationDynamic` in Python, and
+    `LiftingLineSimulationSteady` / `LiftingLineSimulationDynamic` with the prefixes
+    `lifting_line_simulation_steady_*` / `lifting_line_simulation_dynamic_*` in C, following
+    decision 12 of step 1 (mode last in the name) and the old names.
+40. **Shared functions in both modes**: construction, the counts, the freestream velocity points,
+    the wing angles, the internal states (all variants), `set_inflow_corrections` (Python),
+    `induced_velocities` and the wake output (Python). Steady only: `set_pose(translation,
+    rotation)` and `solve`. Dynamic only: `set_motion`, `reference_frame_velocity` (Python),
+    `do_step`, the new `restart`, and `has_dynamic_wake` (C; a steady simulation always has the
+    quasi-steady wake). `reset_previous_circulation_strength` is removed in both interfaces
+    (item 26).
+41. **The steady `solve` takes the reference frame velocity**, and checks it against the symmetry
+    plane first, through `Simulation::check_reference_frame_velocity`, which is now public (the
+    core `solve` does not check it, as for `CompleteSailModel<Steady>`, which checks before it
+    calls `solve`). In Python, it is a keyword argument with
+    zero as default; in C, a required pointer to 3 doubles (no null for zero, to keep the C
+    function explicit).
+42. **C layout as for the complete sail model**: `lifting_line/simulation/` with `mod.rs` (the
+    opaque types, an `OpaqueSimulation` trait with `type Mode`, the velocity constants and the
+    shared helpers), `shared.rs` (generic implementations) and `steady.rs` / `dynamic.rs` (the
+    explicit wrappers). The shared wrappers of the two files are the same apart from the names.
+    The local copy of `write_vectors` is replaced by the one in `ffi_utils`.
+43. **Examples**: `rotor_sails/deybach_wind_tunnel` and `wing_sails/single_element` use
+    `SimulationSteady.solve` in their quasi-steady branch (one `do_step` with `time_step = 1.0`
+    before) and `SimulationDynamic` in their dynamic branch; `suction_sails/turbosail` is steady.
+    `wing_sails/interaction` stays dynamic, although it is a steady case (a quasi-steady wake
+    stepped 100 times at a fixed pose), as a change to the steady mode changes the solver (the
+    steady default is `Linearized`) and therefore the results of a paper comparison; it can be
+    changed later. The other examples are time-domain simulations, and use `SimulationDynamic`.
+44. **The force tuning in stormbird_setup uses `SimulationSteady.solve`**, as it reset the
+    previous circulation before each evaluation to get a steady result. The tuner already
+    requires quasi-steady settings.
+45. **The book is left for step 5** (it still uses the old names of both the complete sail model
+    and the simulation).
+
 ### Step 2 progress
 
 - [x] 2026-12-12, 2a (commit `f3961e0`, together with 2b): `Simulation<M: SimulationMode>` in
@@ -1340,7 +1377,7 @@ Settled with the user (2026-12-13), during the implementation of 2e:
     the results are unchanged. No new compiler or `cargo doc` warnings. No reference cases
     changed.
   - Not built: pystormbird, cstormbird and the lifting line FMU, as in 2a.
-- [x] 2026-12-13, 2c (not committed yet): the wake per mode and the dynamic state (items 17–28).
+- [x] 2026-12-13, 2c (commit `c6be8db`): the wake per mode and the dynamic state (items 17–28).
   - `SimulationMode::LiftingLineWake` (`QuasiSteadyWake` / `WakeData`), and the `WakeModel` trait
     in `lifting_line::wake` (`from_settings`, `symmetry_condition`, `freestream_velocity_points`,
     `induced_velocities`, `wake_as_vtk`; exported in the wake prelude). The inherent methods of
@@ -1369,7 +1406,7 @@ Settled with the user (2026-12-13), during the implementation of 2e:
 - [x] 2026-12-13, 2e part 1 (commit `818bed9`): `SolverBuilder` and `IterativeBuilder` (items
   32–34, 37), with the old defaults reproduced by a temporary rule on the wake type. All tests
   pass unchanged.
-- [x] 2026-12-13, 2e part 2: the mode defaults (items 34, 35 and 38).
+- [x] 2026-12-13, 2e part 2 (commit `2a48ed4`): the mode defaults (items 34, 35 and 38).
   - `SimulationMode::ITERATIVE_SOLVER_DEFAULTS` (1000 / 0.04 / linearized start steady, 20 / 0.05
     / no linearized start dynamic) and `SimulationMode::default_solver` (`Linearized` steady,
     `Iterative` dynamic); `SolverBuilder::build::<M>()` and `IterativeBuilder::build::<M>()`.
@@ -1396,7 +1433,7 @@ Settled with the user (2026-12-13), during the implementation of 2e:
     as a string, and read as a structure), and mypy reports 4 errors in
     `lifting_line/velocity_corrections.py`.
   - Change logs: stormbird (the new defaults) and stormbird_setup.
-- [x] 2026-12-13, 2d (not committed yet): the clean-up after 2c (items 29 and 31).
+- [x] 2026-12-13, 2d (commit `b202566`): the clean-up after 2c (items 29 and 31).
   - `CompleteSailModel<Steady>::simulate_with_reference_frame_velocity` no longer writes the
     iteration number into the time of the result (zero, from `Simulation<Steady>::solve`), and no
     longer resets the dynamic stall models before each iteration (a steady simulation has no
@@ -1415,6 +1452,28 @@ Settled with the user (2026-12-13), during the implementation of 2e:
     `motion_rework_reference_matches`. No new compiler or `cargo doc` warnings.
   - Change log: the time of a steady result in the `CompleteSailModel<M>` entry, and the prelude
     in the `simulation_mode` entry.
+- [x] 2026-12-13, interfaces of 2a–2e: items 39–45.
+  - pystormbird: `SimulationSteady` / `SimulationDynamic`, generated with a `simulation_class!`
+    macro (one `#[pymethods]` block per class), and the `.pyi` stubs (shared methods repeated in
+    both classes). The Python reference adapter uses `SimulationDynamic`, and all 22 cases match
+    (`run_reference.py compare`). stubtest: only the remarks that every class gets (`@final`,
+    `@disjoint_base` and `__new__`). Smoke test: a repeated steady solve gives the same result, a
+    moving reference frame in still air gives the same result as the wind, a dynamic wake in the
+    steady class and a velocity through the symmetry plane give a `ValueError`, and `restart`
+    repeats the first time step.
+  - cstormbird: `lifting_line/simulation/` as in item 42. Tests: the old tests on the dynamic type,
+    a new `restart` test, and a new `lifting_line_simulation_steady.rs` (build, the error for a
+    dynamic wake, repeatable solve, reference frame velocity, pose, invalid input, symmetry plane,
+    induced velocities, internal states, null pointers). `cargo test --release`: all pass. The
+    header has all 32 functions and compiles with gcc (`-std=c11 -Wall -Wextra`; only the
+    `-pedantic` remark on the zero-size arrays of all opaque types). No `cargo doc` warnings (the
+    link to the private `shared` module, also in the complete sail model, is now plain text).
+  - stormbird_setup: the force tuning (item 44), checked with a tuning that recovers given
+    corrections exactly. mypy: only the 4 errors that were there before.
+  - Change logs: pystormbird, cstormbird (also the older 0.15.0 entries that named the old
+    functions), stormbird_setup, and stormbird (`check_reference_frame_velocity` public). READMEs:
+    cstormbird (pystormbird has no `Simulation` section).
+  - Not updated: the lifting line FMU (step 1e/1f) and the book (step 5).
 
 ## Relation to the motion rework
 

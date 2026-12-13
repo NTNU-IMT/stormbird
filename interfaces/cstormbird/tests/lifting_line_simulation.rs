@@ -1,5 +1,6 @@
-//! Tests of the C-interface to a lifting line simulation, exercising the functions the same way
-//! a C caller would.
+//! Tests of the C-interface to a lifting line simulation in the dynamic mode, exercising the
+//! functions the same way a C caller would. The steady mode is tested in
+//! `lifting_line_simulation_steady.rs`.
 
 use std::ffi::{CStr, CString};
 
@@ -43,10 +44,10 @@ fn last_error_message() -> Option<String> {
 }
 
 /// Builds the simulation used by the tests, and fails the test if the setup is rejected.
-fn new_simulation(setup: &str) -> *mut LiftingLineSimulation {
+fn new_simulation(setup: &str) -> *mut LiftingLineSimulationDynamic {
     let setup_string = CString::new(setup).unwrap();
 
-    let simulation = lifting_line_simulation_new(setup_string.as_ptr());
+    let simulation = lifting_line_simulation_dynamic_new(setup_string.as_ptr());
 
     assert!(
         !simulation.is_null(),
@@ -58,8 +59,8 @@ fn new_simulation(setup: &str) -> *mut LiftingLineSimulation {
 }
 
 /// A uniform freestream velocity at every point the simulation needs it.
-fn uniform_freestream(simulation: *mut LiftingLineSimulation, velocity: [f64; 3]) -> Vec<f64> {
-    let nr_points = lifting_line_simulation_get_number_of_freestream_velocity_points(simulation);
+fn uniform_freestream(simulation: *mut LiftingLineSimulationDynamic, velocity: [f64; 3]) -> Vec<f64> {
+    let nr_points = lifting_line_simulation_dynamic_get_number_of_freestream_velocity_points(simulation);
 
     assert!(nr_points > 0);
 
@@ -70,17 +71,17 @@ fn uniform_freestream(simulation: *mut LiftingLineSimulation, velocity: [f64; 3]
 fn a_simulation_can_be_built_and_queried() {
     let simulation = new_simulation(QUASI_STEADY_SETUP);
 
-    assert_eq!(lifting_line_simulation_get_number_of_sails(simulation), 1);
-    assert_eq!(lifting_line_simulation_get_number_of_span_lines(simulation), 8);
-    assert_eq!(lifting_line_simulation_has_dynamic_wake(simulation), 0);
+    assert_eq!(lifting_line_simulation_dynamic_get_number_of_sails(simulation), 1);
+    assert_eq!(lifting_line_simulation_dynamic_get_number_of_span_lines(simulation), 8);
+    assert_eq!(lifting_line_simulation_dynamic_has_dynamic_wake(simulation), 0);
 
     // A quasi-steady simulation only needs the freestream velocity at the control points
     assert_eq!(
-        lifting_line_simulation_get_number_of_freestream_velocity_points(simulation),
+        lifting_line_simulation_dynamic_get_number_of_freestream_velocity_points(simulation),
         8
     );
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -91,7 +92,7 @@ fn the_freestream_velocity_points_follow_the_position_of_the_sails() {
     let mut points = vec![0.0; 3 * nr_points];
 
     assert_eq!(
-        lifting_line_simulation_get_freestream_velocity_points(
+        lifting_line_simulation_dynamic_get_freestream_velocity_points(
             simulation,
             points.as_mut_ptr(),
             nr_points
@@ -115,7 +116,7 @@ fn the_freestream_velocity_points_follow_the_position_of_the_sails() {
 
     let mut moved_points = vec![0.0; 3 * nr_points];
 
-    lifting_line_simulation_get_freestream_velocity_points(
+    lifting_line_simulation_dynamic_get_freestream_velocity_points(
         simulation,
         moved_points.as_mut_ptr(),
         nr_points
@@ -125,7 +126,7 @@ fn the_freestream_velocity_points_follow_the_position_of_the_sails() {
         assert!((moved_points[3 * i] - points[3 * i] - 100.0).abs() < 1e-9);
     }
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -136,13 +137,13 @@ fn a_time_step_produces_forces_on_the_sail() {
     let angles = [10.0_f64.to_radians()];
 
     assert_eq!(
-        lifting_line_simulation_set_local_wing_angles(simulation, angles.as_ptr(), angles.len()),
+        lifting_line_simulation_dynamic_set_local_wing_angles(simulation, angles.as_ptr(), angles.len()),
         0
     );
 
     let freestream = uniform_freestream(simulation, [10.0, 0.0, 0.0]);
 
-    let result = lifting_line_simulation_do_step(
+    let result = lifting_line_simulation_dynamic_do_step(
         simulation,
         0.0,
         1.0,
@@ -177,7 +178,7 @@ fn a_time_step_produces_forces_on_the_sail() {
     }
 
     simulation_result_drop(result);
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -190,9 +191,9 @@ fn the_wing_angle_changes_the_forces() {
     let side_force_at_angle = |angle: f64| {
         let angles = [angle];
 
-        lifting_line_simulation_set_local_wing_angles(simulation, angles.as_ptr(), 1);
+        lifting_line_simulation_dynamic_set_local_wing_angles(simulation, angles.as_ptr(), 1);
 
-        let result = lifting_line_simulation_do_step(
+        let result = lifting_line_simulation_dynamic_do_step(
             simulation,
             0.0,
             1.0,
@@ -224,13 +225,13 @@ fn the_wing_angle_changes_the_forces() {
     let mut angles_out = [0.0; 1];
 
     assert_eq!(
-        lifting_line_simulation_local_wing_angles(simulation, angles_out.as_mut_ptr(), 1),
+        lifting_line_simulation_dynamic_local_wing_angles(simulation, angles_out.as_mut_ptr(), 1),
         1
     );
 
     assert!((angles_out[0] - 10.0_f64.to_radians()).abs() < 1e-12);
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -238,12 +239,12 @@ fn the_velocity_of_the_sails_is_felt_as_a_change_in_the_inflow() {
     let simulation = new_simulation(QUASI_STEADY_SETUP);
 
     let angles = [10.0_f64.to_radians()];
-    lifting_line_simulation_set_local_wing_angles(simulation, angles.as_ptr(), 1);
+    lifting_line_simulation_dynamic_set_local_wing_angles(simulation, angles.as_ptr(), 1);
 
     let freestream = uniform_freestream(simulation, [10.0, 0.0, 0.0]);
     let nr_points = freestream.len() / 3;
 
-    let result = lifting_line_simulation_do_step(
+    let result = lifting_line_simulation_dynamic_do_step(
         simulation,
         0.0,
         1.0,
@@ -260,7 +261,7 @@ fn the_velocity_of_the_sails_is_felt_as_a_change_in_the_inflow() {
     let zero = [0.0; 3];
 
     assert_eq!(
-        lifting_line_simulation_set_motion(
+        lifting_line_simulation_dynamic_set_motion(
             simulation,
             zero.as_ptr(),
             zero.as_ptr(),
@@ -274,7 +275,7 @@ fn the_velocity_of_the_sails_is_felt_as_a_change_in_the_inflow() {
         0
     );
 
-    let result = lifting_line_simulation_do_step(
+    let result = lifting_line_simulation_dynamic_do_step(
         simulation,
         1.0,
         1.0,
@@ -293,7 +294,7 @@ fn the_velocity_of_the_sails_is_felt_as_a_change_in_the_inflow() {
         force_with_motion[1]
     );
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 /// The total force on a new simulation, with a heading of 90 degrees, and the given motion
@@ -310,7 +311,7 @@ fn force_with_heading_and_motion_velocity(
 
     // A body fixed velocity is converted with the rotation given in the same call
     assert_eq!(
-        lifting_line_simulation_set_motion(
+        lifting_line_simulation_dynamic_set_motion(
             simulation,
             translation.as_ptr(),
             rotation.as_ptr(),
@@ -327,7 +328,7 @@ fn force_with_heading_and_motion_velocity(
     let freestream = uniform_freestream(simulation, [10.0, 0.0, 0.0]);
     let nr_points = freestream.len() / 3;
 
-    let result = lifting_line_simulation_do_step(
+    let result = lifting_line_simulation_dynamic_do_step(
         simulation, 0.0, 1.0, freestream.as_ptr(), nr_points
     );
 
@@ -337,7 +338,7 @@ fn force_with_heading_and_motion_velocity(
     simulation_result_integrated_forces_sum(result, force.as_mut_ptr());
 
     simulation_result_drop(result);
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 
     force
 }
@@ -380,14 +381,14 @@ fn body_fixed_motion_velocities_are_converted_to_the_global_coordinate_system() 
 fn null_pointers_return_the_null_pointer_error_code() {
     let null = std::ptr::null_mut();
 
-    let getters: [(&str, extern "C" fn(*mut LiftingLineSimulation) -> i32); 4] = [
-        ("lifting_line_simulation_get_number_of_sails", lifting_line_simulation_get_number_of_sails),
-        ("lifting_line_simulation_get_number_of_span_lines", lifting_line_simulation_get_number_of_span_lines),
+    let getters: [(&str, extern "C" fn(*mut LiftingLineSimulationDynamic) -> i32); 4] = [
+        ("lifting_line_simulation_dynamic_get_number_of_sails", lifting_line_simulation_dynamic_get_number_of_sails),
+        ("lifting_line_simulation_dynamic_get_number_of_span_lines", lifting_line_simulation_dynamic_get_number_of_span_lines),
         (
-            "lifting_line_simulation_get_number_of_freestream_velocity_points",
-            lifting_line_simulation_get_number_of_freestream_velocity_points
+            "lifting_line_simulation_dynamic_get_number_of_freestream_velocity_points",
+            lifting_line_simulation_dynamic_get_number_of_freestream_velocity_points
         ),
-        ("lifting_line_simulation_has_dynamic_wake", lifting_line_simulation_has_dynamic_wake),
+        ("lifting_line_simulation_dynamic_has_dynamic_wake", lifting_line_simulation_dynamic_has_dynamic_wake),
     ];
 
     for (name, getter) in getters {
@@ -405,7 +406,7 @@ fn null_pointers_return_the_null_pointer_error_code() {
     let vector = [0.0; 3];
     let null_vector = std::ptr::null();
 
-    let calls: [(&str, *mut LiftingLineSimulation, [*const f64; 4], i32, bool); 5] = [
+    let calls: [(&str, *mut LiftingLineSimulationDynamic, [*const f64; 4], i32, bool); 5] = [
         ("null simulation", null, [vector.as_ptr(); 4], STORMBIRD_BODY_VELOCITY_STATIC, false),
         (
             "null translation",
@@ -440,7 +441,7 @@ fn null_pointers_return_the_null_pointer_error_code() {
     for (description, simulation_pointer, [translation, rotation, linear, angular], velocity_type, set_reference) in calls {
         stormbird_clear_last_error();
 
-        let result = lifting_line_simulation_set_motion(
+        let result = lifting_line_simulation_dynamic_set_motion(
             simulation_pointer,
             translation,
             rotation,
@@ -456,19 +457,19 @@ fn null_pointers_return_the_null_pointer_error_code() {
         assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_NULL_POINTER, "{}", description);
 
         let message = last_error_message().expect("a failed call should store a message");
-        assert!(message.contains("lifting_line_simulation_set_motion"), "message was: {}", message);
+        assert!(message.contains("lifting_line_simulation_dynamic_set_motion"), "message was: {}", message);
     }
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 /// Sets a pose with no velocity relative to the reference frame
 fn set_static_pose(
-    simulation: *mut LiftingLineSimulation,
+    simulation: *mut LiftingLineSimulationDynamic,
     translation: [f64; 3],
     rotation: [f64; 3],
 ) -> i32 {
-    lifting_line_simulation_set_motion(
+    lifting_line_simulation_dynamic_set_motion(
         simulation,
         translation.as_ptr(),
         rotation.as_ptr(),
@@ -490,7 +491,7 @@ fn invalid_motion_input_is_reported() {
     // Velocities given with a velocity type that does not use them
     stormbird_clear_last_error();
 
-    let result = lifting_line_simulation_set_motion(
+    let result = lifting_line_simulation_dynamic_set_motion(
         simulation,
         vector.as_ptr(),
         vector.as_ptr(),
@@ -508,7 +509,7 @@ fn invalid_motion_input_is_reported() {
     // An unknown velocity type
     stormbird_clear_last_error();
 
-    let result = lifting_line_simulation_set_motion(
+    let result = lifting_line_simulation_dynamic_set_motion(
         simulation,
         vector.as_ptr(),
         vector.as_ptr(),
@@ -523,7 +524,7 @@ fn invalid_motion_input_is_reported() {
     assert_eq!(result, -STORMBIRD_ERROR_INVALID_INPUT);
 
     // A reference frame velocity pointer when the value is not set
-    let result = lifting_line_simulation_set_motion(
+    let result = lifting_line_simulation_dynamic_set_motion(
         simulation,
         vector.as_ptr(),
         vector.as_ptr(),
@@ -540,7 +541,7 @@ fn invalid_motion_input_is_reported() {
     // A valid call still works afterwards
     assert_eq!(set_static_pose(simulation, [1.0, 0.0, 0.0], [0.0; 3]), 0);
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -553,7 +554,7 @@ fn reference_frame_velocity_is_felt_by_the_sails() {
         let simulation = new_simulation(QUASI_STEADY_SETUP);
 
         let angles = [10.0_f64.to_radians()];
-        lifting_line_simulation_set_local_wing_angles(simulation, angles.as_ptr(), 1);
+        lifting_line_simulation_dynamic_set_local_wing_angles(simulation, angles.as_ptr(), 1);
 
         let zero = [0.0; 3];
 
@@ -568,7 +569,7 @@ fn reference_frame_velocity_is_felt_by_the_sails() {
         };
 
         assert_eq!(
-            lifting_line_simulation_set_motion(
+            lifting_line_simulation_dynamic_set_motion(
                 simulation,
                 zero.as_ptr(),
                 zero.as_ptr(),
@@ -586,7 +587,7 @@ fn reference_frame_velocity_is_felt_by_the_sails() {
         let freestream = uniform_freestream(simulation, [10.0, 0.0, 0.0]);
         let nr_points = freestream.len() / 3;
 
-        let result = lifting_line_simulation_do_step(
+        let result = lifting_line_simulation_dynamic_do_step(
             simulation, 0.0, 1.0, freestream.as_ptr(), nr_points
         );
 
@@ -596,7 +597,7 @@ fn reference_frame_velocity_is_felt_by_the_sails() {
         simulation_result_integrated_forces_sum(result, force.as_mut_ptr());
 
         simulation_result_drop(result);
-        lifting_line_simulation_drop(simulation);
+        lifting_line_simulation_dynamic_drop(simulation);
 
         force
     };
@@ -623,7 +624,7 @@ fn a_wrong_number_of_freestream_velocity_points_is_reported() {
 
     let too_few = vec![0.0; 3 * 4];
 
-    let result = lifting_line_simulation_do_step(simulation, 0.0, 1.0, too_few.as_ptr(), 4);
+    let result = lifting_line_simulation_dynamic_do_step(simulation, 0.0, 1.0, too_few.as_ptr(), 4);
 
     assert!(result.is_null());
 
@@ -632,7 +633,7 @@ fn a_wrong_number_of_freestream_velocity_points_is_reported() {
     assert!(message.contains("4 points"), "message was: {}", message);
     assert!(message.contains("8 points"), "message was: {}", message);
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -644,7 +645,7 @@ fn a_wrong_number_of_wing_angles_is_reported() {
     let too_many = [0.1, 0.2];
 
     assert_eq!(
-        lifting_line_simulation_set_local_wing_angles(
+        lifting_line_simulation_dynamic_set_local_wing_angles(
             simulation,
             too_many.as_ptr(),
             too_many.len()
@@ -657,7 +658,7 @@ fn a_wrong_number_of_wing_angles_is_reported() {
     assert!(message.contains("2 angles"), "message was: {}", message);
     assert!(message.contains("1 sails"), "message was: {}", message);
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -667,7 +668,7 @@ fn induced_velocities_are_available_for_a_quasi_steady_wake() {
     let angles = [10.0_f64.to_radians()];
 
     assert_eq!(
-        lifting_line_simulation_set_local_wing_angles(simulation, angles.as_ptr(), angles.len()),
+        lifting_line_simulation_dynamic_set_local_wing_angles(simulation, angles.as_ptr(), angles.len()),
         0
     );
 
@@ -675,7 +676,7 @@ fn induced_velocities_are_available_for_a_quasi_steady_wake() {
     // same direction for the wing to have attached flow and a circulation
     let freestream = uniform_freestream(simulation, [-10.0, 0.0, 0.0]);
 
-    let result = lifting_line_simulation_do_step(
+    let result = lifting_line_simulation_dynamic_do_step(
         simulation,
         0.0,
         1.0,
@@ -692,7 +693,7 @@ fn induced_velocities_are_available_for_a_quasi_steady_wake() {
     let mut velocity_out = [0.0; 3];
 
     assert_eq!(
-        lifting_line_simulation_induced_velocities(
+        lifting_line_simulation_dynamic_induced_velocities(
             simulation,
             points.as_ptr(),
             1,
@@ -706,7 +707,7 @@ fn induced_velocities_are_available_for_a_quasi_steady_wake() {
     assert!(velocity_out.iter().all(|value| value.is_finite()));
     assert!(velocity_out.iter().any(|value| value.abs() > 0.0));
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -718,16 +719,16 @@ fn a_dynamic_simulation_needs_the_freestream_velocity_in_the_wake_as_well() {
 
     let simulation = new_simulation(&setup);
 
-    assert_eq!(lifting_line_simulation_has_dynamic_wake(simulation), 1);
+    assert_eq!(lifting_line_simulation_dynamic_has_dynamic_wake(simulation), 1);
 
     // The wake points come in addition to the control points
-    let nr_points = lifting_line_simulation_get_number_of_freestream_velocity_points(simulation);
+    let nr_points = lifting_line_simulation_dynamic_get_number_of_freestream_velocity_points(simulation);
 
     assert!(nr_points > 8, "the dynamic wake should add points, but got {}", nr_points);
 
     let freestream = uniform_freestream(simulation, [10.0, 0.0, 0.0]);
 
-    let result = lifting_line_simulation_do_step(
+    let result = lifting_line_simulation_dynamic_do_step(
         simulation,
         0.0,
         1.0,
@@ -744,7 +745,7 @@ fn a_dynamic_simulation_needs_the_freestream_velocity_in_the_wake_as_well() {
     let mut velocity_out = [0.0; 3];
 
     assert_eq!(
-        lifting_line_simulation_induced_velocities(
+        lifting_line_simulation_dynamic_induced_velocities(
             simulation,
             points.as_ptr(),
             1,
@@ -753,7 +754,7 @@ fn a_dynamic_simulation_needs_the_freestream_velocity_in_the_wake_as_well() {
         1
     );
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -763,7 +764,7 @@ fn the_internal_state_can_be_set_and_read() {
     let internal_state = [0.7];
 
     assert_eq!(
-        lifting_line_simulation_set_internal_state(
+        lifting_line_simulation_dynamic_set_internal_state(
             simulation,
             internal_state.as_ptr(),
             internal_state.len()
@@ -776,7 +777,7 @@ fn the_internal_state_can_be_set_and_read() {
     let mut internal_state_out = [0.0; 1];
 
     assert_eq!(
-        lifting_line_simulation_internal_state(
+        lifting_line_simulation_dynamic_internal_state(
             simulation,
             internal_state_out.as_mut_ptr(),
             internal_state_out.len()
@@ -790,11 +791,11 @@ fn the_internal_state_can_be_set_and_read() {
     let too_many = [0.7, 0.3];
 
     assert_eq!(
-        lifting_line_simulation_set_internal_state(simulation, too_many.as_ptr(), too_many.len()),
+        lifting_line_simulation_dynamic_set_internal_state(simulation, too_many.as_ptr(), too_many.len()),
         -STORMBIRD_ERROR_INVALID_INPUT
     );
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -805,7 +806,7 @@ fn span_varying_internal_states_can_be_set() {
     let values = [0.2, 0.6];
 
     assert_eq!(
-        lifting_line_simulation_set_internal_state_linear(
+        lifting_line_simulation_dynamic_set_internal_state_linear(
             simulation, 0, locations.as_ptr(), values.as_ptr(), 2
         ),
         0,
@@ -816,7 +817,7 @@ fn span_varying_internal_states_can_be_set() {
     let mut internal_state_out = [0.0; 1];
 
     assert_eq!(
-        lifting_line_simulation_internal_state(simulation, internal_state_out.as_mut_ptr(), 1),
+        lifting_line_simulation_dynamic_internal_state(simulation, internal_state_out.as_mut_ptr(), 1),
         1
     );
 
@@ -827,7 +828,7 @@ fn span_varying_internal_states_can_be_set() {
     let zone_values = [0.1, 0.3];
 
     assert_eq!(
-        lifting_line_simulation_set_internal_state_piecewise_constant(
+        lifting_line_simulation_dynamic_set_internal_state_piecewise_constant(
             simulation, 0, boundaries.as_ptr(), 3, zone_values.as_ptr(), 2
         ),
         0
@@ -837,7 +838,7 @@ fn span_varying_internal_states_can_be_set() {
     stormbird_clear_last_error();
 
     assert_eq!(
-        lifting_line_simulation_set_internal_state_piecewise_constant(
+        lifting_line_simulation_dynamic_set_internal_state_piecewise_constant(
             simulation, 1, boundaries.as_ptr(), 3, zone_values.as_ptr(), 2
         ),
         -STORMBIRD_ERROR_INVALID_INPUT
@@ -845,7 +846,7 @@ fn span_varying_internal_states_can_be_set() {
 
     assert!(last_error_message().unwrap().contains("out of range"));
 
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
 }
 
 #[test]
@@ -859,7 +860,7 @@ fn results_are_converted_to_the_world_frame() {
     let rotation = [0.0, 0.0, 90.0_f64.to_radians()];
 
     assert_eq!(
-        lifting_line_simulation_set_motion(
+        lifting_line_simulation_dynamic_set_motion(
             simulation,
             translation.as_ptr(),
             rotation.as_ptr(),
@@ -877,7 +878,7 @@ fn results_are_converted_to_the_world_frame() {
     let freestream = uniform_freestream(simulation, [-1.5, 10.0, 0.0]);
     let nr_points = freestream.len() / 3;
 
-    let result = lifting_line_simulation_do_step(
+    let result = lifting_line_simulation_dynamic_do_step(
         simulation, 0.0, 1.0, freestream.as_ptr(), nr_points
     );
 
@@ -938,5 +939,65 @@ fn results_are_converted_to_the_world_frame() {
 
     simulation_result_drop(world_result);
     simulation_result_drop(result);
-    lifting_line_simulation_drop(simulation);
+    lifting_line_simulation_dynamic_drop(simulation);
+}
+
+#[test]
+/// After a restart, the next time step starts the wake and the flow history again, so that a
+/// simulation at a fixed pose repeats the forces of the first time step.
+fn a_restart_repeats_the_first_time_step() {
+    let setup = QUASI_STEADY_SETUP.replace(
+        r#""simulation_settings": {"QuasiSteady": {}}"#,
+        r#""simulation_settings": {"Dynamic": {"wake": {"nr_panels_per_line_element": 4}}}"#
+    );
+
+    let simulation = new_simulation(&setup);
+
+    let angles = [10.0_f64.to_radians()];
+    lifting_line_simulation_dynamic_set_local_wing_angles(simulation, angles.as_ptr(), 1);
+
+    let step = |time: f64| {
+        let freestream = uniform_freestream(simulation, [-10.0, 0.0, 0.0]);
+
+        let result = lifting_line_simulation_dynamic_do_step(
+            simulation, time, 0.1, freestream.as_ptr(), freestream.len() / 3
+        );
+
+        assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
+
+        let mut force = [0.0; 3];
+        simulation_result_integrated_forces_sum(result, force.as_mut_ptr());
+        simulation_result_drop(result);
+
+        force
+    };
+
+    let first = step(0.0);
+
+    let mut later = first;
+
+    for i in 1..5 {
+        later = step(0.1 * i as f64);
+    }
+
+    assert_ne!(first, later, "the wake should change the forces over time");
+
+    assert_eq!(lifting_line_simulation_dynamic_restart(simulation), 0);
+
+    let after_restart = step(0.5);
+
+    for i in 0..3 {
+        assert!(
+            (after_restart[i] - first[i]).abs() < 1e-9 * (1.0 + first[i].abs()),
+            "after restart {:?}, first step {:?}", after_restart, first
+        );
+    }
+
+    // A null pointer is reported
+    assert_eq!(
+        lifting_line_simulation_dynamic_restart(std::ptr::null_mut()),
+        -STORMBIRD_ERROR_NULL_POINTER
+    );
+
+    lifting_line_simulation_dynamic_drop(simulation);
 }

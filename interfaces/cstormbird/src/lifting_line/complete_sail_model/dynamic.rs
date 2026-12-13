@@ -273,7 +273,7 @@ pub extern "C" fn complete_sail_model_dynamic_reference_frame_velocity_from_ship
 // Functions that only exist in the dynamic mode
 // ------------------------------------------------------------------------------------------------
 
-/// Sets the motion of the ship for the next time step, see `lifting_line_simulation_set_motion`
+/// Sets the motion of the ship for the next time step, see `lifting_line_simulation_dynamic_set_motion`
 /// for the arguments. The pose is relative to a reference frame that moves with the ship speed,
 /// which is given in each call to the model, so the motion only contains the rest of the motion,
 /// e.g., the heading, the heel and the seakeeping motion, and no reference frame velocity.
