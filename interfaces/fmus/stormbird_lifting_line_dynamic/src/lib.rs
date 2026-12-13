@@ -17,8 +17,9 @@ mod setup;
 use fmu_from_struct::prelude::*;
 
 use stormath::spatial_vector::SpatialVector;
+use stormath::rotation::Quaternion;
 use stormath::frame::{FrameVector, RigidBodyVelocity};
-use stormbird::common_utils::frames::{Body, World};
+use stormbird::common_utils::frames::{Body, Pose, World};
 use stormbird::common_utils::simulation_mode::Dynamic;
 
 use stormbird::controller::input::ControllerInput;
@@ -400,7 +401,7 @@ impl StormbirdLiftingLineDynamic {
 
         // The motion input is filtered in every time step, also while waiting for the simulation to
         // start, so that the filters are filled when the simulation starts.
-        let motion_input = self.motion_input(&parameters);
+        let motion_input = self.motion_input(&parameters)?;
 
         // The motion is updated in every time step, also while waiting for the simulation to start,
         // so that the velocities from finite differences are correct when the simulation starts.
@@ -574,19 +575,25 @@ impl StormbirdLiftingLineDynamic {
     }
 
     /// Returns the motion input in the units used by Stormbird, filtered with the moving average
-    /// filters if they are activated. The velocities are in body axes.
+    /// filters if they are activated. The rotation input is converted to a quaternion with the
+    /// rotation type of the active sail model, and the velocities are in body axes.
     ///
     /// The inputs of the FMU are never changed, as they keep their value until the importer sets
     /// them again. The filters therefore always get the raw input, also if the importer does not
     /// set an input that has not changed.
-    fn motion_input(&mut self, parameters: &FmuParameters) -> MotionInput {
+    fn motion_input(&mut self, parameters: &FmuParameters) -> Result<MotionInput, FmuError> {
         let angle = |value: f64| inputs::input_angle(parameters.angles_in_degrees, value);
 
+        let rotation_type = self.sail_model()?.lifting_line_simulation.line_force_model.rotation_type;
+
         let raw_input = MotionInput {
-            rotation: SpatialVector::new(
-                angle(self.rotation_x),
-                angle(self.rotation_y),
-                angle(self.rotation_z),
+            rotation: Quaternion::from_euler_angles(
+                SpatialVector::new(
+                    angle(self.rotation_x),
+                    angle(self.rotation_y),
+                    angle(self.rotation_z),
+                ),
+                rotation_type,
             ),
             velocity_linear: SpatialVector::new(
                 self.motion_velocity_linear_x,
@@ -600,10 +607,10 @@ impl StormbirdLiftingLineDynamic {
             ),
         };
 
-        match &mut self.input_filters {
+        Ok(match &mut self.input_filters {
             Some(filters) => filters.filter(&raw_input),
             None => raw_input,
-        }
+        })
     }
 
     /// Sets the motion of the sails for the next time step from the input.
@@ -643,11 +650,7 @@ impl StormbirdLiftingLineDynamic {
 
         let simulation = &mut model.lifting_line_simulation;
 
-        let pose = PoseInput::from_euler_angles(
-            SpatialVector::default(),
-            motion_input.rotation,
-            simulation.line_force_model.rotation_type,
-        );
+        let pose = PoseInput::Pose(Pose::from_quaternion(FrameVector::zero(), motion_input.rotation));
 
         let linear_velocity = FrameVector::<Body>::from_raw(motion_input.velocity_linear);
 

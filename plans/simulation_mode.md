@@ -10,36 +10,33 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
   rejected by the mode** (see [Settings and the mode](#settings-and-the-mode)). Revised
   2026-12-13: **no steady mode for the dynamic wake**; the steady mode only uses the quasi-steady
   wake (see [Step 2 decisions](#step-2-decisions), items 17–23).
-- **Done:** step 0 (mode types), step 2 (`Simulation<M>`, the solver defaults per mode, and the
+- **Done:** step 0 (mode types), step 1 (the API of the complete sail model per mode, and the
+  split of the lifting line FMU into a steady and a dynamic FMU, with the FMU part of motion
+  rework step 11 as 1g), step 2 (`Simulation<M>`, the solver defaults per mode, and the
   Python and C `Simulation` per mode), step 3 (`Controller<M>` and the damping factors) and step 4
   (the dynamic stall model split into parameters and state, with the state only in the
-  structures that step in time). Step 1 is done apart from the items below. See the decisions and
-  progress sections of each step under [Steps](#steps).
+  structures that step in time). See the decisions and progress sections of each step under
+  [Steps](#steps).
 - **Commits:** `23c64a1` (step 0), `2901732` (1a part 1), `aea0164` (1a part 2, renames and
   `set_pose` / `set_motion`), `18905e5` (1b and 1c), `f3961e0` (2a and 2b), `c6be8db` (2c),
   `b202566` (2d), `818bed9` and `2a48ed4` (2e), `7ba045f` (interfaces of step 2), `1589dab`
-  (step 3), `d3f226c` (step 4).
+  (step 3), `d3f226c` (step 4), `1b8ae3d` (1e and 1f), `cc60f50`, `8dce8ce` and `ef789bd` (1g
+  parts 1–3), and the commit after them (1g part 4).
 
 **What does not compile at the moment:** nothing. Since 1e and 1f, the old lifting line FMU is
 split into the dynamic FMU, `stormbird_lifting_line_dynamic`, and the steady FMU,
 `stormbird_lifting_line_steady`, with the shared crate `stormbird_fmu_common`; all three compile
-and pass their tests. Next in step 1: 1g.
+and pass their tests. Step 1 is done.
 
 **What is left**, in an order chosen by the user:
 
-- **Step 1e, 1f and 1g: the FMU split** into a shared crate and two FMUs, followed by the FMU
-  part of motion rework step 11 (settled with the user 2026-12-13, see
-  [Step 1 decisions](#step-1-decisions), items 17–23). 1a part 2 is closed (item 21). The FMU
-  code has not been touched since step 1, so it must follow all API changes of
-  steps 1–4 (e.g., `CompleteSailModel<M>`, `Simulation<M>`, `Controller<M>`, the solver
-  builders, and the removed `steady_mode` / `do_steady_state_step`). It does not use the dynamic
-  stall API directly.
 - **Step 5: the book, change logs and the known-bugs list.** The notes for the book collected in
   each step are listed under step 5 in [Steps](#steps).
 - Open decisions that are not tied to a step: see [Open decisions](#open-decisions) (the default
   damping factor of the iterative solver, and other mode-dependent defaults).
 
-After this plan, the motion rework continues with its steps 11 and 12 (see
+After this plan, the motion rework continues with its steps 11 (apart from the FMU part, done here
+as 1g) and 12 (see
 [Relation to the motion rework](#relation-to-the-motion-rework)).
 
 **How the work is done:** collaboratively with the user, one small step (or commit) at a time:
@@ -787,7 +784,7 @@ regression, unless it is explained and added to this plan before it is accepted.
      tests and reference cases (the 2 steady cases, mapped to the new inputs; see
      [Two FMUs](#two-fmus) and items 19 and 20), body-frame outputs from the start (item 22), the
      README files, stormbird_setup and the change logs.
-   - [ ] 1g. The FMU part of motion rework step 11, moved here (item 23), in separate commits
+   - [x] 1g. The FMU part of motion rework step 11, moved here (item 23), in separate commits
      after 1e and 1f, each with its deliberate change in results recorded in the manifest:
      body-frame outputs of the dynamic FMU, body-fixed motion inputs without translation (the
      linear velocity as the reference frame velocity), the angular consistency residual output,
@@ -1253,7 +1250,7 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
     steady FMU (with a temporary test, removed). mypy on the `fmu` module: no issues.
   - README, change log (a new FMU, with the differences from the old steady state mode), the
     reference README, and the root change log list. Not updated: the book (step 5).
-- [~] 2026-12-13, 1g (each part in its own commit; 1e and 1f committed together in `1b8ae3d`):
+- [x] 2026-12-13, 1g (each part in its own commit; 1e and 1f committed together in `1b8ae3d`):
   - [x] Part 1, body-frame outputs of the dynamic FMU (item 22): the result is given to the
     outputs as it is (no `to_world()`), and `calculated_motion_velocity_angular_*` is the body
     angular velocity of the finite-difference motion. The harness compares the outputs with the
@@ -1298,6 +1295,20 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
     round-off, an angular velocity in world axes instead of body axes gives the injected error,
     and finite differences give zero. The harness does not record it (not in the reference).
     README and change log updated; 158 variables in the packaged FMU.
+  - [x] Part 4, quaternion averaging of the rotation input filter (item 23): new
+    `Quaternion::average` in stormath, with the method of Markley et al. (2007) (the eigenvector
+    with the largest eigenvalue of `Σ q_i q_iᵀ`, with a small cyclic Jacobi solver for the
+    symmetric 4×4 matrix, as stormath has no eigensolver), and tests (one rotation, both signs;
+    rotations around a common axis, also across ±π and with mixed signs; headings across ±π;
+    independence of the order and the minimum of the chordal cost), which also pass with
+    `single_precision`. The FMU converts the rotation input to a quaternion with the rotation type
+    of the active sail model, the filter averages the quaternions over the window, and the pose is
+    set from the quaternion (bit-identical to the Euler-angle path without the filter: the 5
+    unfiltered cases are unchanged). The angle unwrapper is removed. Only
+    `fmu_moving_average_heading_across_pi` changes, by up to `1e-3` of the forces and moments (roll
+    and heading change at the same time, so the two averages differ at second order), and is
+    regenerated with the reason in the manifest. README and change logs (FMU and stormath)
+    updated. The steady FMU and the shared crate still pass.
 
 ### Step 2 decisions
 

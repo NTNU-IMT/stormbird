@@ -843,7 +843,7 @@ that moving wings later only need the motion input and an update of the affected
   being the same rotation.
 - [x] New fixed-size 3×3 rotation matrix type (the existing `Matrix<T>` is dynamically sized), used
   for fast transformation of many vectors. Computed from the quaternion, not stored as state.
-- [ ] (Step 11; moved to `plans/simulation_mode.md`, step 1g.) Averaging of rotations with
+- [x] (Step 11; done in `plans/simulation_mode.md`, step 1g part 4, as `Quaternion::average`.) Averaging of rotations with
   quaternions, for the moving average filter of the FMU (replaces the averaging of unwrapped Euler
   angles, see the FMU item below).
 - [x] New `frame` module with the `Frame` trait, `FrameVector<F>`, `FramePoint<F>` (with

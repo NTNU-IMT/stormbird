@@ -228,6 +228,114 @@ impl Quaternion {
     pub fn body_angular_velocity(previous: &Self, current: &Self, time_step: Float) -> SpatialVector {
         (previous.inverse() * *current).to_rotation_vector() / time_step
     }
+
+    /// Returns the average of the rotations, with the method of Markley, Cheng, Crassidis and
+    /// Oshman (2007), "Averaging Quaternions", Journal of Guidance, Control, and Dynamics, 30(4).
+    ///
+    /// The average is the unit eigenvector, with the largest eigenvalue, of the 4×4 matrix
+    /// `M = Σ q_i q_iᵀ`, where `q_i` are the components of the quaternions. This is the rotation
+    /// that minimizes the sum of the squared Frobenius norms of the differences between its
+    /// rotation matrix and the rotation matrices of the given rotations. It does not depend on the
+    /// sign of each quaternion, as `q` and `−q` give the same `q qᵀ`, nor on the order of the
+    /// rotations, and it gives the expected average for rotations around a common axis that are
+    /// spread symmetrically around an angle, also across ±π, unlike an average of Euler angles.
+    ///
+    /// The returned quaternion has a non-negative scalar part. If the largest eigenvalue is not
+    /// unique, e.g., for two rotations that differ by a half turn, the average is not well defined,
+    /// and one of the rotations that minimize the sum is returned.
+    ///
+    /// # Panics
+    /// If there are no rotations.
+    pub fn average(rotations: &[Self]) -> Self {
+        assert!(!rotations.is_empty(), "The average of zero rotations is not defined");
+
+        let mut matrix = [[0.0; 4]; 4];
+
+        for rotation in rotations {
+            let components = rotation.components();
+
+            for (i, row) in matrix.iter_mut().enumerate() {
+                for (j, value) in row.iter_mut().enumerate() {
+                    *value += components[i] * components[j];
+                }
+            }
+        }
+
+        let [w, x, y, z] = largest_eigenvector_symmetric_4x4(matrix);
+
+        let average = Self { w, x, y, z }.normalized();
+
+        if average.w < 0.0 {
+            Self { w: -average.w, x: -average.x, y: -average.y, z: -average.z }
+        } else {
+            average
+        }
+    }
+}
+
+/// Returns the unit eigenvector with the largest eigenvalue of a symmetric 4×4 matrix, with the
+/// cyclic Jacobi eigenvalue method, which is accurate also when eigenvalues are close.
+fn largest_eigenvector_symmetric_4x4(mut matrix: [[Float; 4]; 4]) -> [Float; 4] {
+    const MAX_SWEEPS: usize = 50;
+
+    let mut eigenvectors = [[0.0; 4]; 4];
+
+    for (i, row) in eigenvectors.iter_mut().enumerate() {
+        row[i] = 1.0;
+    }
+
+    let total_size: Float = matrix.iter().flatten().map(|value| value * value).sum();
+
+    for _ in 0..MAX_SWEEPS {
+        let off_diagonal_size: Float = (0..4)
+            .flat_map(|p| ((p + 1)..4).map(move |q| (p, q)))
+            .map(|(p, q)| matrix[p][q] * matrix[p][q])
+            .sum();
+
+        if off_diagonal_size <= Float::EPSILON * Float::EPSILON * total_size {
+            break;
+        }
+
+        for p in 0..4 {
+            for q in (p + 1)..4 {
+                if matrix[p][q] == 0.0 {
+                    continue;
+                }
+
+                // The rotation in the (p, q) plane that sets the element (p, q) to zero, with
+                // the smaller of the two possible angles
+                let theta = (matrix[q][q] - matrix[p][p]) / (2.0 * matrix[p][q]);
+                let t = theta.signum() / (theta.abs() + (theta * theta + 1.0).sqrt());
+                let c = 1.0 / (t * t + 1.0).sqrt();
+                let s = t * c;
+
+                for row in matrix.iter_mut() {
+                    let (kp, kq) = (row[p], row[q]);
+
+                    row[p] = c * kp - s * kq;
+                    row[q] = s * kp + c * kq;
+                }
+
+                let (row_p, row_q) = (matrix[p], matrix[q]);
+
+                matrix[p] = std::array::from_fn(|k| c * row_p[k] - s * row_q[k]);
+                matrix[q] = std::array::from_fn(|k| s * row_p[k] + c * row_q[k]);
+
+                for row in eigenvectors.iter_mut() {
+                    let (kp, kq) = (row[p], row[q]);
+
+                    row[p] = c * kp - s * kq;
+                    row[q] = s * kp + c * kq;
+                }
+            }
+        }
+    }
+
+    // The eigenvalues are on the diagonal, and the eigenvectors are the columns
+    let largest = (0..4)
+        .fold(0, |largest, i| if matrix[i][i] > matrix[largest][largest] { i } else { largest });
+
+    std::array::from_fn(|i| eigenvectors[i][largest])
 }
 
 impl ops::Mul for Quaternion {
@@ -286,6 +394,121 @@ mod tests {
         rotate_with_euler_angles_reference,
     };
     use crate::rotation::RotationType;
+
+    #[test]
+    /// The average of one rotation is the rotation itself, for all test rotations, also with the
+    /// opposite sign of the quaternion
+    fn average_of_one_rotation() {
+        for rotation_vector in test_rotation_vectors() {
+            let rotation = Quaternion::from_rotation_vector(rotation_vector);
+            let negated = rotation * Quaternion { w: -1.0, x: 0.0, y: 0.0, z: 0.0 };
+
+            for input in [rotation, negated] {
+                let average = Quaternion::average(&[input]);
+
+                assert!(average.w >= 0.0);
+                assert!(
+                    average.same_rotation(&rotation, tolerance(1e-12, 1e-5)),
+                    "rotation vector: {:?}, average: {:?}", rotation_vector, average
+                );
+            }
+        }
+    }
+
+    #[test]
+    /// Rotations around a common axis, spread symmetrically around an angle, have that angle as
+    /// their average, also across ±π, and independently of the sign of each quaternion
+    fn average_around_a_common_axis() {
+        let axis = SpatialVector::new(0.3, -0.5, 0.8).normalize();
+
+        for center in [0.0, 0.4, -2.0, PI, 0.999 * PI] {
+            for spread in [1e-6, 0.01, 0.3, 1.0] {
+                let rotations = [
+                    Quaternion::from_axis_angle(axis, center - spread),
+                    Quaternion::from_axis_angle(axis, center),
+                    // The opposite sign of the same rotation
+                    Quaternion::from_axis_angle(axis, center + spread + 2.0 * PI),
+                ];
+
+                let expected = Quaternion::from_axis_angle(axis, center);
+
+                let average = Quaternion::average(&rotations);
+
+                assert!(
+                    average.same_rotation(&expected, tolerance(1e-12, 1e-5)),
+                    "center: {}, spread: {}, angle error: {}",
+                    center, spread, (average.inverse() * expected).angle()
+                );
+            }
+        }
+    }
+
+    #[test]
+    /// Headings of 179 and −179 degrees have the average 180 degrees, not zero, as an average of
+    /// the angles would give
+    fn average_heading_across_pi() {
+        let heading = |degrees: Float| Quaternion::from_euler_angles(
+            SpatialVector::new(0.0, 0.0, degrees.to_radians()), RotationType::XYZ
+        );
+
+        let average = Quaternion::average(&[heading(179.0), heading(-179.0)]);
+
+        assert!(average.same_rotation(&heading(180.0), tolerance(1e-12, 1e-5)), "average: {:?}", average);
+    }
+
+    #[test]
+    /// The average does not depend on the order of the rotations, and minimizes the sum of the
+    /// squared Frobenius distances to the rotation matrices: small rotations of the average in any
+    /// direction increase the sum
+    fn average_minimizes_the_chordal_distance() {
+        let rotations: Vec<Quaternion> = test_rotation_vectors().iter()
+            .take(5)
+            .map(|rotation_vector| Quaternion::from_rotation_vector(0.3 * *rotation_vector))
+            .collect();
+
+        let cost = |candidate: &Quaternion| -> Float {
+            let matrix = candidate.to_rotation_matrix();
+
+            rotations.iter().map(|rotation| {
+                let other = rotation.to_rotation_matrix();
+
+                (0..3).flat_map(|i| (0..3).map(move |j| (i, j)))
+                    .map(|(i, j)| (matrix.0[i][j] - other.0[i][j]).powi(2))
+                    .sum::<Float>()
+            }).sum()
+        };
+
+        let average = Quaternion::average(&rotations);
+
+        let mut reversed = rotations.clone();
+        reversed.reverse();
+
+        assert!(Quaternion::average(&reversed).same_rotation(&average, tolerance(1e-12, 1e-5)));
+
+        let minimum = cost(&average);
+
+        for direction in [
+            SpatialVector::new(1.0, 0.0, 0.0),
+            SpatialVector::new(0.0, 1.0, 0.0),
+            SpatialVector::new(0.0, 0.0, 1.0),
+            SpatialVector::new(1.0, -1.0, 1.0).normalize(),
+        ] {
+            for sign in [-1.0, 1.0] {
+                let perturbed = Quaternion::from_rotation_vector(sign * 1e-4 * direction) * average;
+
+                assert!(
+                    cost(&perturbed) > minimum,
+                    "cost: {}, perturbed: {}", minimum, cost(&perturbed)
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn average_of_no_rotations_panics() {
+        Quaternion::average(&[]);
+    }
 
     #[test]
     /// Rotating a vector with the quaternion should give the same result as Rodrigues' rotation

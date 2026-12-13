@@ -221,11 +221,11 @@ increase from one call to the next, the communication step size is used instead.
 If `input_moving_average_window_size` is larger than zero, the rotation and motion velocity inputs
 are filtered with a moving average over this number of time steps before they are used. The filters
 keep their own history, so the inputs themselves are not changed, and an input that is not set
-again by the importer is filtered as the value it holds. The rotation angles are made continuous
-before they are averaged, so that, e.g., headings of 179 and -179 degrees give an average close to
-180 degrees, rather than zero. This assumes that each angle changes less than 180 degrees between
-two time steps. Each angle is averaged independently, which is a good approximation for the short
-windows that the filter is intended for.
+again by the importer is filtered as the value it holds. The rotations are averaged as rotations,
+with quaternions (the method of Markley et al., 2007, which gives the rotation closest to all the
+rotations in the window), rather than angle by angle, so that, e.g., headings of 179 and -179
+degrees give an average of 180 degrees, rather than zero, and the average is correct also when
+several angles change at the same time. The velocities are averaged component by component.
 
 With `use_motion_velocity`, the output `motion_consistency_residual_angular` checks that the
 rotation and the angular velocity inputs describe the same motion. It is the magnitude of the

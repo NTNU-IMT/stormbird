@@ -41,6 +41,12 @@
       "plan": "simulation_mode",
       "step": "1g part 2",
       "reason": "The translation inputs were removed (plans/simulation_mode.md item 23), so the moving average filter averages the body-fixed linear velocity instead of the translation. As the heading turns quickly, the averages in body axes and of the world positions differ, by up to 1.2e-1 of the scale of the forces. Without the filter, the old and the new FMU agree to below 1e-12."
+    },
+    {
+      "file": "fmu_moving_average_heading_across_pi.json",
+      "plan": "simulation_mode",
+      "step": "1g part 4",
+      "reason": "The input filter averages the rotations as quaternions (Quaternion::average) instead of each unwrapped Euler angle independently. Roll and heading change at the same time in the case, and the two averages differ at second order in the spread of the angles in the window: up to 1e-3 of the scale of the forces and moments. The other cases have no filter and are unchanged."
     }
   ]
 }

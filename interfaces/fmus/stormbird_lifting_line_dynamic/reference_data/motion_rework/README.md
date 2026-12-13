@@ -88,6 +88,7 @@ step 11, which for the FMU was moved to step 1g of `plans/simulation_mode.md`.
 | `fmu_given_world_velocity` | – | simulation_mode 1g |
 | `fmu_model_switch` | – | simulation_mode 1g |
 | `fmu_moving_average_heading_across_pi` | – | simulation_mode 1g |
+| `fmu_moving_average_heading_across_pi` | – | simulation_mode 1g, part 4 |
 
 `fmu_given_body_velocity_as_freestream_degrees` changed with bug fix 3 (step 5): the ship velocity
 is in the freestream and varies in time, and the wake points are now moved with the freestream of
@@ -102,4 +103,7 @@ old FMU in a separate worktree). The largest change is a few `1e-3` of the scale
 the `Body` outputs, and larger in the `Global` moments, which no longer have a `t × F` term. In
 `fmu_moving_average_heading_across_pi`, the input filter averages the body-fixed velocity instead
 of the translation, which differs by up to `1.2e-1` of the scale of the forces while the heading
-turns quickly; without the filter, the old and the new FMU agree to below `1e-12`.
+turns quickly; without the filter, the old and the new FMU agree to below `1e-12`. It changed
+again in part 4 of step 1g, when the filter started to average the rotations as quaternions
+instead of angle by angle, by up to `1e-3` of the scale of the forces and moments, as the roll and
+the heading change at the same time.

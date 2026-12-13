@@ -4,56 +4,50 @@
 
 //! Moving average filters for the motion input of the FMU.
 
-use std::f64::consts::PI;
+use std::collections::VecDeque;
 
+use stormath::rotation::Quaternion;
 use stormath::smoothing::moving_average::MovingAverage;
 use stormath::spatial_vector::SpatialVector;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 /// The motion input of the FMU, in the units used by Stormbird, i.e., with angles in radians.
 ///
-/// The velocities are in body axes.
+/// The rotation is the rotation of the ship, from the rotation input with the rotation type of the
+/// active sail model. The velocities are in body axes.
 pub struct MotionInput {
-    pub rotation: SpatialVector,
+    pub rotation: Quaternion,
     pub velocity_linear: SpatialVector,
     pub velocity_angular: SpatialVector,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-/// Converts a sequence of angles, which may jump between -pi and pi, into a continuous sequence.
-///
-/// The change from the previous angle is wrapped to the range from -pi to pi, and added to the
-/// previous continuous angle. The continuous angle can therefore be outside of the range from -pi to
-/// pi, e.g., close to 3 pi / 2 for a heading that has turned past pi. This assumes that the angle
-/// changes less than pi between two samples.
-pub struct AngleUnwrapper {
-    previous_raw: Option<f64>,
-    unwrapped: f64,
+#[derive(Debug, Default, Clone)]
+/// Moving average filter for rotations, which averages the rotations as quaternions, see
+/// [`Quaternion::average`]. Unlike an average of Euler angles, this gives the expected average
+/// also across ±180 degrees, e.g., for a heading, and when several angles change at the same time.
+struct RotationFilter {
+    window: VecDeque<Quaternion>,
+    window_size: usize,
 }
 
-impl AngleUnwrapper {
-    /// Returns the continuous version of the given angle, in radians, and stores it as the previous
-    /// angle. Angles that are not finite are returned as they are, without changing the state, so
-    /// that a single invalid input does not affect later samples.
-    pub fn unwrap(&mut self, angle: f64) -> f64 {
-        if !angle.is_finite() {
-            return angle;
+impl RotationFilter {
+    fn new(window_size: usize) -> Self {
+        Self {
+            window: VecDeque::with_capacity(window_size),
+            window_size,
+        }
+    }
+
+    /// Adds a new rotation, and returns the average of the rotations in the window
+    fn filter(&mut self, rotation: Quaternion) -> Quaternion {
+        self.window.push_back(rotation);
+
+        if self.window.len() > self.window_size {
+            self.window.pop_front();
         }
 
-        self.unwrapped = match self.previous_raw {
-            Some(previous_raw) => self.unwrapped + wrapped_angle(angle - previous_raw),
-            None => angle,
-        };
-
-        self.previous_raw = Some(angle);
-
-        self.unwrapped
+        Quaternion::average(self.window.make_contiguous())
     }
-}
-
-/// Wraps the angle to the range from -pi to pi
-fn wrapped_angle(angle: f64) -> f64 {
-    (angle + PI).rem_euclid(2.0 * PI) - PI
 }
 
 #[derive(Debug, Default, Clone)]
@@ -90,13 +84,9 @@ impl VectorFilter {
 /// is important for the FMU, as the inputs of an FMU keep their value until they are set again by
 /// the importer.
 ///
-/// The rotation angles are made continuous before they are averaged, so that, e.g., headings of
-/// 179 and -179 degrees give an average close to 180 degrees, rather than zero. The average of each
-/// angle is computed independently, which is a good approximation of the average orientation for
-/// the short windows that the filter is intended for.
+/// The rotations are averaged as quaternions, and the velocities component by component.
 pub struct InputFilters {
-    rotation: VectorFilter,
-    rotation_unwrappers: [AngleUnwrapper; 3],
+    rotation: RotationFilter,
     velocity_linear: VectorFilter,
     velocity_angular: VectorFilter,
 }
@@ -104,8 +94,7 @@ pub struct InputFilters {
 impl InputFilters {
     pub fn new(window_size: usize) -> Self {
         Self {
-            rotation: VectorFilter::new(window_size),
-            rotation_unwrappers: [AngleUnwrapper::default(); 3],
+            rotation: RotationFilter::new(window_size),
             velocity_linear: VectorFilter::new(window_size),
             velocity_angular: VectorFilter::new(window_size),
         }
@@ -113,14 +102,8 @@ impl InputFilters {
 
     /// Adds a new raw input to the filters, and returns the filtered input.
     pub fn filter(&mut self, input: &MotionInput) -> MotionInput {
-        let mut continuous_rotation = input.rotation;
-
-        for (i, unwrapper) in self.rotation_unwrappers.iter_mut().enumerate() {
-            continuous_rotation[i] = unwrapper.unwrap(input.rotation[i]);
-        }
-
         MotionInput {
-            rotation: self.rotation.filter(continuous_rotation),
+            rotation: self.rotation.filter(input.rotation),
             velocity_linear: self.velocity_linear.filter(input.velocity_linear),
             velocity_angular: self.velocity_angular.filter(input.velocity_angular),
         }
@@ -131,42 +114,20 @@ impl InputFilters {
 mod tests {
     use super::*;
 
-    #[test]
-    fn angles_are_unwrapped_across_pi() {
-        let mut unwrapper = AngleUnwrapper::default();
+    use stormath::rotation::RotationType;
 
-        let degrees = [170.0, 179.0, -179.0, -170.0, 179.0, 10.0];
-        let expected = [170.0, 179.0, 181.0, 190.0, 179.0, 10.0];
-
-        for (angle, expected) in degrees.iter().zip(expected) {
-            let unwrapped = unwrapper.unwrap(f64::to_radians(*angle));
-
-            assert!(
-                (unwrapped - f64::to_radians(expected)).abs() < 1e-12,
-                "angle: {}, unwrapped: {}, expected: {}", angle, unwrapped.to_degrees(), expected
-            );
-        }
-    }
-
-    #[test]
-    fn non_finite_angles_do_not_change_the_state() {
-        let mut unwrapper = AngleUnwrapper::default();
-
-        unwrapper.unwrap(f64::to_radians(179.0));
-
-        assert!(unwrapper.unwrap(f64::NAN).is_nan());
-
-        let unwrapped = unwrapper.unwrap(f64::to_radians(-179.0));
-
-        assert!((unwrapped - f64::to_radians(181.0)).abs() < 1e-12);
+    fn heading(degrees: f64) -> Quaternion {
+        Quaternion::from_euler_angles(
+            SpatialVector::new(0.0, 0.0, degrees.to_radians()), RotationType::XYZ
+        )
     }
 
     #[test]
     fn heading_average_across_pi() {
         let mut filters = InputFilters::new(2);
 
-        let input = |heading: f64| MotionInput {
-            rotation: SpatialVector::new(0.0, 0.0, heading.to_radians()),
+        let input = |degrees: f64| MotionInput {
+            rotation: heading(degrees),
             ..Default::default()
         };
 
@@ -175,9 +136,24 @@ mod tests {
         let filtered = filters.filter(&input(-179.0));
 
         assert!(
-            (filtered.rotation[2] - PI).abs() < 1e-12,
-            "filtered heading: {}", filtered.rotation[2].to_degrees()
+            filtered.rotation.same_rotation(&heading(180.0), 1e-12),
+            "filtered rotation: {:?}", filtered.rotation
         );
+    }
+
+    #[test]
+    /// The rotation filter averages over the last rotations in the window only
+    fn rotations_are_averaged_over_the_window() {
+        let mut filters = InputFilters::new(2);
+
+        let input = |degrees: f64| MotionInput {
+            rotation: heading(degrees),
+            ..Default::default()
+        };
+
+        assert!(filters.filter(&input(10.0)).rotation.same_rotation(&heading(10.0), 1e-12));
+        assert!(filters.filter(&input(20.0)).rotation.same_rotation(&heading(15.0), 1e-12));
+        assert!(filters.filter(&input(40.0)).rotation.same_rotation(&heading(30.0), 1e-12));
     }
 
     #[test]
