@@ -35,7 +35,13 @@ is step 11.**
 user, 2026-12-13, see its Step 1 decisions, item 23), with a simplified design that replaces the
 FMU item under [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs): only body-fixed
 motion inputs and outputs, no translation inputs, and the linear velocity always as the reference
-frame velocity. The FMU is also split into a steady and a dynamic FMU there.
+frame velocity. The FMU is also split into a steady and a dynamic FMU there. **That FMU part is done**
+(2026-12-13, commits `cc60f50`, `8dce8ce`, `ef789bd` and `a6bdddc`): body-frame outputs,
+body-fixed motion inputs, the angular consistency residual output and the quaternion averaging.
+The FMU reference harness now exists in both FMU crates, with adapters from the old case inputs,
+and the references regenerated in 1g are listed with their reasons in each manifest. Step 11
+starts after `plans/simulation_mode.md` is done (its step 5, the book, is left), with the other
+parts of step 11.
 New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 

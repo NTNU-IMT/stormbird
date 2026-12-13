@@ -2,7 +2,8 @@
 
 Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 
-**Current state** (updated 2026-12-13, at the end of a session, after step 4):
+**Current state** (updated 2026-12-13, at the end of a session, after step 1 was finished with
+1e–1g; the working tree is clean, nothing is pushed):
 
 - **Plan:** written with the user (2026-12-08 and 2026-12-09): the typestate pattern, the scope,
   the builders with mode-dependent defaults, the interfaces (including the split into two FMUs)
@@ -21,7 +22,7 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
   `set_pose` / `set_motion`), `18905e5` (1b and 1c), `f3961e0` (2a and 2b), `c6be8db` (2c),
   `b202566` (2d), `818bed9` and `2a48ed4` (2e), `7ba045f` (interfaces of step 2), `1589dab`
   (step 3), `d3f226c` (step 4), `1b8ae3d` (1e and 1f), `cc60f50`, `8dce8ce` and `ef789bd` (1g
-  parts 1–3), and the commit after them (1g part 4).
+  parts 1–3), `a6bdddc` (1g part 4).
 
 **What does not compile at the moment:** nothing. Since 1e and 1f, the old lifting line FMU is
 split into the dynamic FMU, `stormbird_lifting_line_dynamic`, and the steady FMU,
@@ -30,8 +31,16 @@ and pass their tests. Step 1 is done.
 
 **What is left**, in an order chosen by the user:
 
-- **Step 5: the book, change logs and the known-bugs list.** The notes for the book collected in
-  each step are listed under step 5 in [Steps](#steps).
+- **Step 5: the book, change logs and the known-bugs list.** This is the next step. The notes for
+  the book collected in each step are listed under step 5 in [Steps](#steps), including the FMU
+  chapters after 1e–1g. Settle the scope with the user at the start (see
+  [Relation to the motion rework](#relation-to-the-motion-rework): only the chapters that this
+  plan changes, or also the parts that are outdated because of the motion rework).
+- **Decisions to be reviewed by the user.** Decisions made during the implementation are marked
+  "to be reviewed by the user" in the decisions and progress sections. None of them blocks step 5,
+  but they should be gone through with the user before the plan is closed: step 1 decisions (the
+  lists after 1a part 1 and 1c, items 21 and 24, and the 1b/1c progress notes), step 2 (the lists
+  of 2a, 2b and the interfaces), step 3 and step 4. The newest, from 1g, are in item 24.
 - Open decisions that are not tied to a step: see [Open decisions](#open-decisions) (the default
   damping factor of the iterative solver, and other mode-dependent defaults).
 
@@ -750,12 +759,12 @@ regression, unless it is explained and added to this plan before it is accepted.
 0. [x] **Mode types.** `SimulationMode` (sealed), `Steady`, `Dynamic`, `NotUsed` and
    `DynamicOnly<T>` in stormbird (e.g., `common_utils::simulation_mode`), with tests and
    documentation.
-1. [~] **`CompleteSailModel<M>`.** Split the methods into shared, steady and dynamic `impl` blocks
+1. [x] **`CompleteSailModel<M>`.** Split the methods into shared, steady and dynamic `impl` blocks
    (table above), with `set_pose` in the steady mode and `set_motion` in the dynamic mode. The
    builder gets `build::<M>()`, which accepts the same settings in both modes (see
    [Settings and the mode](#settings-and-the-mode)). The steady mode still wraps today's `Simulation` and calls `do_steady_state_step`. Done in
    separate commits, each of which compiles and passes the tests:
-   - [~] 1a. Rust: the generic `CompleteSailModel<M>`, the `impl` blocks and `build::<M>()`, with
+   - [x] 1a. Rust: the generic `CompleteSailModel<M>`, the `impl` blocks and `build::<M>()`, with
      tests. Done in two parts (see [Step 1 decisions](#step-1-decisions)):
      - [x] Part 1: the mode parameter, the methods split into shared, steady and dynamic `impl`
        blocks in separate files, and `build::<M>()`, with unchanged method signatures and no
@@ -897,8 +906,27 @@ regression, unless it is explained and added to this plan before it is accepted.
        line, and committed from the force input of the last result.
      - `line_model/move_line_models.md` (around line 42): the force input also holds the evaluated
        dynamic stall states (only with a dynamic stall state).
+   - From steps 1e–1g (the READMEs and change logs of the two FMUs, of `stormbird_fmu_common` and
+     of stormbird_setup are up to date, and are the source for the book):
+     - `different_versions/fmu_version.md`: describes the single FMU `stormbird_lifting_line` /
+       `StormbirdLiftingLine.fmu` with its old parameters file (`steady_state`,
+       `steady_state_optimize_loading`, `motion_velocity_in_body_fixed_frame`,
+       `use_motion_velocity_linear_as_freestream`). Now two FMUs: `stormbird_lifting_line_steady`
+       (`StormbirdLiftingLineSteady.fmu`: `ship_speed` and rotation inputs, `optimize_loading`,
+       body-frame outputs) and `stormbird_lifting_line_dynamic`
+       (`StormbirdLiftingLineDynamic.fmu`: rotation, body-fixed (u, v, w) and (p, q, r), no
+       translation, the horizontal part of the linear velocity as the reference frame velocity,
+       body-frame outputs, `motion_consistency_residual_angular`, quaternion averaging in the input
+       filter, the dynamic solver defaults), and the Python classes
+       `LiftingLineSteadyFmuParameters` and `LiftingLineDynamicFmuParameters`. The links to the
+       source folder must point to the new crates.
+     - `different_versions/versions_intro.md` (line 7): names the `StormbirdLiftingLine` FMU.
+     - `line_model/move_line_models.md` (around line 44): says the FMU converts body-fixed
+       velocities with `motion_velocity_in_body_fixed_frame` (removed; the inputs are always
+       body-fixed). The rest of that paragraph describes `RigidBodyMotion`, which the motion
+       rework replaced (motion rework step 12, or here if the scope includes it).
    - `known_missing_features_and_minor_bugs.md`: the item "No explicit separation between steady
-     and dynamic simulations" is solved by steps 1–4 (the FMU still follows in 1e/1f), and the
+     and dynamic simulations" is solved by steps 1–4 and the FMU split (1e–1g), and the
      item "Steady-state simulations retain added-mass history" mentions the dynamic stall reset in
      the steady calls, which no longer exists; check both against the current code.
 
@@ -1119,6 +1147,23 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
       `fmu_added_mass_variable_time_steps`, `fmu_model_switch`) can not be mapped exactly to the
       new inputs, and are regenerated in the commit of the new inputs, with the reason in the
       manifest.
+24. **Decided during the implementation of 1g (to be reviewed by the user):**
+    - `motion_consistency_residual_angular` is zero without `use_motion_velocity` and in the first
+      time step (also after a model switch with another rotation type). The FMU always gives the
+      motion to Stormbird as `Given`, so the residual of the solver would otherwise be
+      `½ (ω_n − ω_{n−1})` for finite differences, and taken from the builder pose in the first
+      step.
+    - The residual is in rad/s also with `angles_in_degrees`, as `calculated_motion_velocity_angular_*`
+      already was. The user may want both to follow `angles_in_degrees` (a breaking change of the
+      calculated output, so best done before the release).
+    - The moving average filter averages the body-fixed velocities component by component, and
+      the rotations with `Quaternion::average` (Markley et al., 2007, the standard chordal mean),
+      after the rotation input is converted with the rotation type of the active sail model.
+    - The velocity inputs keep their names (`motion_velocity_linear_*` and
+      `motion_velocity_angular_*`), with the body-fixed meaning documented, rather than new names
+      such as `u`, `v`, `w`.
+    - Not changed (as before 1g): after an error, `calculated_motion_velocity_angular_*` and the
+      residual keep their last values, while the README says that all other outputs are zero.
 
 ### Step 1 progress
 
@@ -1965,7 +2010,11 @@ removal of the reference harness). Decided with the user (2026-12-08):
   rest of stormbird_setup, stormflow and OpenFOAM).
 - Keep the motion rework reference harness until this plan is done, as it checks that the
   results do not change. Only its adapter needs to follow the API changes. It is removed in motion
-  rework step 12, as planned there.
+  rework step 12, as planned there, including the two FMU copies
+  (`interfaces/fmus/stormbird_lifting_line_steady` and `stormbird_lifting_line_dynamic`, each with
+  `src/motion_rework_reference.rs` and `reference_data/motion_rework/`; their adapters map the old
+  FMU inputs of the cases to the new inputs, and the manifests record the references that were
+  regenerated in 1g, with the reasons).
 - The book update in step 5 covers the chapters that this plan changes. Where those chapters are
   also outdated because of the motion rework, they can be updated at the same time; the rest of
   the book update of the motion rework stays in its step 12.
