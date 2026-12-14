@@ -124,6 +124,8 @@ fixed, and mention the fix in the change log.
   in a separate update after the motion rework: make the separation between steady and dynamic
   simulations explicit.
 
+- **Limited and awkward use of the symmetry plane**. Right now, a symmetry plane can be used, but in a very limited sense. It can only be applied to one of the main coordinate axis, and only in a global coordinate system. This is typically fine if the point of the symmetry plane is to model e.g. an ocean surface. However, there is also scenarios where the main effect of the symmetry plane comes from the deck of the ship, which should mean that the symmetry plane follows the motion of the wings. Planned fix: reimplement the symmetry plane logic to handle more "general planes" (arbitrary direction and location), and also add in an option to let the plane move with the wings, if the user wants this to happen. 
+
 ## Actuator line
 
 - **Body-fixed output coordinate system.** The actuator line simulations are currently always run
