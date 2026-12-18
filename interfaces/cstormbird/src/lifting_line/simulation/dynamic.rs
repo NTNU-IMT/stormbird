@@ -322,8 +322,7 @@ pub extern "C" fn lifting_line_simulation_dynamic_has_dynamic_wake(
 ///   persists until it is changed.
 ///
 /// Returns 0 on success, or a negative error code: -20 if a required pointer is null, -3 if the
-/// velocity type is unknown, if a velocity pointer is given when it is not used, or if the
-/// reference frame velocity has a component normal to a symmetry plane.
+/// velocity type is unknown, or if a velocity pointer is given when it is not used.
 ///
 /// # Safety
 /// - `translation` and `rotation` must point to arrays with at least 3 doubles.

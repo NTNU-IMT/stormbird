@@ -255,10 +255,6 @@ simulation_class!(
                 SpatialVector::from(reference_frame_velocity)
             );
 
-            self.data.check_reference_frame_velocity(reference_frame_velocity).map_err(
-                |e| to_py_err("Invalid reference frame velocity", e)
-            )?;
-
             let rust_freestream_velocity: Vec<SpatialVector> = freestream_velocity.iter().map(
                 |v| SpatialVector::from(*v)
             ).collect();

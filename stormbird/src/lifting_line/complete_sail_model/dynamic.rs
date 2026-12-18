@@ -89,8 +89,7 @@ impl CompleteSailModel<Dynamic> {
         let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
         self.lifting_line_simulation
-            .set_reference_frame_velocity_of_next_step(reference_frame_velocity)
-            .expect("The reference frame velocity is not valid for the symmetry plane");
+            .set_reference_frame_velocity_of_next_step(reference_frame_velocity);
 
         let freestream_velocity = self.freestream_velocity(wind_condition, current_time);
 

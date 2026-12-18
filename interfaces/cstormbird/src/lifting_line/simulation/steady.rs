@@ -325,7 +325,6 @@ pub extern "C" fn lifting_line_simulation_steady_set_pose(
 ///   to the ground, as 3 doubles in the global coordinate system.
 ///
 /// Returns NULL on error, in which case `stormbird_last_error_message` describes what went wrong.
-/// The reference frame velocity must not have a component normal to a symmetry plane.
 ///
 /// # Safety
 /// - `freestream_velocity` must point to an array with at least `3 * nr_points` doubles.
@@ -356,12 +355,6 @@ pub extern "C" fn lifting_line_simulation_steady_solve(
     let rust_simulation = unsafe { simulation_mut(simulation) };
 
     let reference_frame_velocity = FrameVector::from_raw(read_vector(reference_frame_velocity));
-
-    if let Err(error) = rust_simulation.check_reference_frame_velocity(reference_frame_velocity) {
-        set_last_error(error.code(), format!("{}: {}", function_name, error));
-
-        return std::ptr::null_mut();
-    }
 
     let result = rust_simulation.solve(&freestream_velocity_rust, reference_frame_velocity);
 

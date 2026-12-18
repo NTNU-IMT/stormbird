@@ -258,8 +258,14 @@ simulations, which matters with `single_precision`.
 - The wakes are convected with `u_air_W − U_ref` (plus the induced velocities), relative to the
   reference frame. Positions given to and returned from the simulation (freestream points, wake
   points) are in the reference frame, as today when the ship velocity is given in the freestream.
-- With a symmetry plane, `U_ref` must have no component normal to the plane, as the plane would
-  otherwise move relative to the reference frame. This is checked, and gives an error.
+- ~~With a symmetry plane, `U_ref` must have no component normal to the plane, as the plane would
+  otherwise move relative to the reference frame. This is checked, and gives an error.~~
+  **Removed with the user (2026-12-18):** the symmetry plane is only a setting of the wake again,
+  as before the rework. The plane is fixed in the reference frame, and the motion and `U_ref` are
+  not checked against it; correct use is up to the user until the symmetry plane gets its own
+  update (see the item about the symmetry plane in `known_missing_features_and_minor_bugs.md`). The check in the
+  complete sail model builder (plane normal to the wind `up_direction`, from step 8) was removed
+  at the same time.
 
 Decisions:
 
@@ -1134,7 +1140,8 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
   - the same physical motion split differently between reference frame velocity and pose gives the
     same forces, for all three `BodyVelocityInput` variants (`Static` with `U_ref` gives the same
     felt velocity as the corresponding `Given` input),
-  - a reference frame velocity with a component normal to a symmetry plane gives an error,
+  - ~~a reference frame velocity with a component normal to a symmetry plane gives an error~~
+    (check removed 2026-12-18, see [Reference frame velocity](#reference-frame-velocity)),
   - rotating the whole setup (pose and wind) gives the same body-frame results, also with inflow
     corrections and the complete sail model (the ship velocity follows `thrust_direction` and the
     corrections are looked up relative to the ship),

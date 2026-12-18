@@ -214,39 +214,6 @@ fn motion_input_with_a_reference_frame_velocity_is_an_error() {
     assert!(model.set_motion(motion).is_err());
 }
 
-#[test]
-/// A symmetry plane that is not normal to the up direction would be crossed by the ship velocity
-fn symmetry_plane_must_be_normal_to_the_up_direction() {
-    let mut builder = CompleteSailModelBuilder {
-        lifting_line_simulation: simulation_builder(),
-        wind_environment: WindEnvironment::default(),
-        controller: None,
-        settings: Default::default(),
-    };
-
-    let mut json: serde_json::Value = serde_json::to_value(&builder).unwrap();
-
-    json["lifting_line_simulation"]["simulation_settings"]["QuasiSteady"]["wake"]["symmetry_condition"] =
-        serde_json::Value::String("Z".to_string());
-
-    assert!(CompleteSailModel::<Dynamic>::new_from_string(&json.to_string()).is_ok());
-
-    json["lifting_line_simulation"]["simulation_settings"]["QuasiSteady"]["wake"]["symmetry_condition"] =
-        serde_json::Value::String("Y".to_string());
-
-    assert!(CompleteSailModel::<Dynamic>::new_from_string(&json.to_string()).is_err());
-
-    builder.wind_environment.up_direction = SpatialVector::new(0.0, 0.0, -1.0);
-    builder.wind_environment.wind_rotation_axis = SpatialVector::new(0.0, 0.0, 1.0);
-
-    let mut json: serde_json::Value = serde_json::to_value(&builder).unwrap();
-
-    json["lifting_line_simulation"]["simulation_settings"]["QuasiSteady"]["wake"]["symmetry_condition"] =
-        serde_json::Value::String("Z".to_string());
-
-    assert!(CompleteSailModel::<Dynamic>::new_from_string(&json.to_string()).is_ok());
-}
-
 fn relative_difference(a: SpatialVector, b: SpatialVector) -> Float {
     (a - b).length() / a.length().max(b.length())
 }

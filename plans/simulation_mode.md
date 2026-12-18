@@ -1111,7 +1111,8 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
 21. **1a part 2 is closed** with no further signature changes. (Interpretation, to be reviewed by
     the user: `simulate_with_reference_frame_velocity` of the steady complete sail model still
     panics for a reference frame velocity through the symmetry plane; the steady FMU only uses
-    `ship_speed`, whose velocity is horizontal, so it is not affected.)
+    `ship_speed`, whose velocity is horizontal, so it is not affected.) (Settled 2026-12-18: the
+    symmetry plane checks are removed, so it no longer panics, see the item about the symmetry plane in `known_missing_features_and_minor_bugs.md`.)
 22. **Body-frame outputs** in both FMUs: the forces and moments (in body axes, the moments about
     the body origin), and the `calculated_motion_velocity_angular_*` outputs. The steady FMU has
     body-frame outputs from the start (1f); the dynamic FMU switches in 1g. The
@@ -1640,7 +1641,9 @@ Made during the implementation of the interfaces of step 2, **to be reviewed by 
     core `solve` does not check it, as for `CompleteSailModel<Steady>`, which checks before it
     calls `solve`). In Python, it is a keyword argument with
     zero as default; in C, a required pointer to 3 doubles (no null for zero, to keep the C
-    function explicit).
+    function explicit). (2026-12-18: the check, and the public
+    `Simulation::check_reference_frame_velocity`, are removed, together with the other symmetry
+    plane checks, see the item about the symmetry plane in `known_missing_features_and_minor_bugs.md`.)
 42. **C layout as for the complete sail model**: `lifting_line/simulation/` with `mod.rs` (the
     opaque types, an `OpaqueSimulation` trait with `type Mode`, the velocity constants and the
     shared helpers), `shared.rs` (generic implementations) and `steady.rs` / `dynamic.rs` (the

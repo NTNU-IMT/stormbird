@@ -74,13 +74,10 @@ impl Simulation<Dynamic> {
     /// returns the points at the new pose. The velocities are found when the time step is run, see
     /// [`BodyVelocityInput`].
     ///
-    /// # Errors
-    /// If the new reference frame velocity has a component normal to the symmetry plane of the wake.
+    /// The motion is not checked against the symmetry plane of the wake, if any. The symmetry
+    /// plane is fixed in the world frame, so a pose or a reference frame velocity that moves the
+    /// wings or the world frame relative to the plane is up to the user.
     pub fn set_motion(&mut self, motion: MotionInput) -> Result<(), Error> {
-        if let Some(velocity) = motion.reference_frame_velocity {
-            self.wake_data.symmetry_condition().check_reference_frame_velocity(velocity)?;
-        }
-
         self.line_force_model.set_pose(motion.pose.pose());
 
         self.dynamic_state.pending_motion = Some(motion);
@@ -138,15 +135,10 @@ impl Simulation<Dynamic> {
     /// Sets the reference frame velocity of the next time step, in the pending motion input. If no
     /// motion input is pending, a `Static` input with the current pose is used, which is the same
     /// as no motion input. Used by the complete sail model, which owns the reference frame velocity.
-    ///
-    /// # Errors
-    /// If the velocity has a component normal to the symmetry plane of the wake.
     pub(crate) fn set_reference_frame_velocity_of_next_step(
         &mut self,
         reference_frame_velocity: FrameVector<World>,
-    ) -> Result<(), Error> {
-        self.check_reference_frame_velocity(reference_frame_velocity)?;
-
+    ) {
         let mut motion = self.dynamic_state.pending_motion.unwrap_or(
             MotionInput::static_pose(PoseInput::Pose(self.line_force_model.pose))
         );
@@ -154,8 +146,6 @@ impl Simulation<Dynamic> {
         motion.reference_frame_velocity = Some(reference_frame_velocity);
 
         self.dynamic_state.pending_motion = Some(motion);
-
-        Ok(())
     }
 
     /// The motion that the next time step would have with the given pose and finite difference

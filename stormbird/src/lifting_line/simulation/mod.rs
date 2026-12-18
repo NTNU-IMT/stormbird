@@ -109,17 +109,6 @@ impl<M: SimulationMode> Simulation<M> {
         }
     }
 
-    /// Checks that a reference frame velocity is valid for the symmetry plane of the wake, if any
-    ///
-    /// # Errors
-    /// If the velocity has a component normal to the symmetry plane.
-    pub fn check_reference_frame_velocity(
-        &self,
-        reference_frame_velocity: FrameVector<World>,
-    ) -> Result<(), Error> {
-        self.wake_data.symmetry_condition().check_reference_frame_velocity(reference_frame_velocity)
-    }
-
     /// Returns the points where the freestream velocity must be specified in order to execute a
     /// [`do_step`](Simulation::do_step) or a [`solve`](Simulation::solve) call.
     ///

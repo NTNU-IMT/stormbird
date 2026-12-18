@@ -96,8 +96,7 @@ pub struct SimulationBuilder {
     /// world axes. Kept until it is changed by the motion input. For instance, the velocity of a
     /// ship with a constant velocity, where the heading is given by the initial pose of the line
     /// force model. Only used in the dynamic mode: a steady simulation takes the reference frame
-    /// velocity as an argument to each solve. It is checked against the symmetry plane of the wake
-    /// in both modes.
+    /// velocity as an argument to each solve.
     #[serde(default)]
     pub reference_frame_velocity: FrameVector<World>,
 }
@@ -134,8 +133,7 @@ impl SimulationBuilder {
 
     /// Checks that the settings are consistent. At the moment, this checks the settings of the line
     /// force model, see [`LineForceModelBuilder::check_settings`], the settings of the dynamic
-    /// wake, if used, see [`DynamicWakeBuilder::settings_is_valid`], and the reference frame
-    /// velocity against the symmetry plane.
+    /// wake, if used, see [`DynamicWakeBuilder::settings_is_valid`].
     ///
     /// Dynamic stall models can be used with both wake types. They are only used in the dynamic
     /// mode, and are allowed, but not used, in the steady mode.
@@ -146,17 +144,7 @@ impl SimulationBuilder {
             settings.wake.settings_is_valid()?;
         }
 
-        self.symmetry_condition().check_reference_frame_velocity(self.reference_frame_velocity)?;
-
         Ok(())
-    }
-
-    /// The symmetry condition of the wake
-    fn symmetry_condition(&self) -> SymmetryCondition {
-        match &self.simulation_settings {
-            SimulationSettings::Dynamic(settings) => settings.wake.symmetry_condition,
-            SimulationSettings::QuasiSteady(settings) => settings.wake.symmetry_condition,
-        }
     }
 
     /// Builds the [Simulation] struct based on the current state of the builder, in the given

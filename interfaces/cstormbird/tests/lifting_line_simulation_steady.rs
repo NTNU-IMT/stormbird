@@ -267,34 +267,6 @@ fn invalid_solve_input_is_reported() {
 }
 
 #[test]
-/// A reference frame velocity normal to a symmetry plane is not valid
-fn a_reference_frame_velocity_through_the_symmetry_plane_is_rejected() {
-    let setup = QUASI_STEADY_SETUP.replace(
-        r#""simulation_settings": {"QuasiSteady": {}}"#,
-        r#""simulation_settings": {"QuasiSteady": {"wake": {"symmetry_condition": "Z"}}}"#
-    );
-
-    let simulation = new_simulation(&setup);
-
-    let freestream = uniform_freestream(simulation, [10.0, 0.0, 0.0]);
-
-    stormbird_clear_last_error();
-
-    let through_plane = [0.0, 0.0, 1.0];
-
-    let result = lifting_line_simulation_steady_solve(simulation, freestream.as_ptr(), 8, through_plane.as_ptr());
-
-    assert!(result.is_null());
-    assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_INVALID_INPUT);
-    assert!(last_error_message().unwrap().contains("lifting_line_simulation_steady_solve"));
-
-    // A velocity in the plane is fine
-    solve_total_force(simulation, [10.0, 0.0, 0.0], [1.0, 2.0, 0.0]);
-
-    lifting_line_simulation_steady_drop(simulation);
-}
-
-#[test]
 fn induced_velocities_are_available_after_a_solution() {
     let simulation = new_simulation(QUASI_STEADY_SETUP);
 

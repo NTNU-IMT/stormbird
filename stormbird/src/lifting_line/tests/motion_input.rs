@@ -19,7 +19,6 @@ use crate::common_utils::simulation_mode::{Dynamic, Steady};
 use crate::lifting_line::simulation_builder::{
     DynamicSettings, QuasiSteadySettings, SimulationBuilder, SimulationSettings,
 };
-use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
 use crate::lifting_line::solvers::{SolverBuilder, iterative::IterativeBuilder};
 use crate::test_utils::tolerance;
 
@@ -176,39 +175,6 @@ fn reference_frame_velocity_persists() {
     let motion = step(&mut simulation, 0.3, 0.1);
     assert_vector_close(motion.reference_frame_velocity, new_velocity, tol, "kept without set_motion");
     assert_vector_close(simulation.reference_frame_velocity(), new_velocity, tol, "state after the step");
-}
-
-#[test]
-/// A reference frame velocity with a component normal to the symmetry plane gives an error, both
-/// in the builder and in the motion input
-fn reference_frame_velocity_normal_to_the_symmetry_plane_is_an_error() {
-    let mut settings = DynamicSettings::default();
-    settings.wake.symmetry_condition = SymmetryCondition::Z;
-
-    let wing = RectangularWing { nr_strips: 6, ..Default::default() }.build();
-
-    let mut builder = SimulationBuilder::new(wing, SimulationSettings::Dynamic(settings));
-
-    builder.reference_frame_velocity = world(-5.0, 0.0, 0.1);
-    assert!(builder.build::<Dynamic>().is_err());
-
-    builder.reference_frame_velocity = world(-5.0, 1.0, 0.0);
-    let mut simulation = builder.build().unwrap();
-
-    let motion = MotionInput::static_pose(pose_input([0.0; 3], [0.0; 3]));
-
-    assert!(simulation.set_motion(motion.with_reference_frame_velocity(world(0.0, 0.0, 1.0))).is_err());
-    assert!(simulation.set_motion(motion.with_reference_frame_velocity(world(2.0, 3.0, 0.0))).is_ok());
-
-    // The quasi-steady wake has the same check
-    let mut settings = QuasiSteadySettings::default();
-    settings.wake.symmetry_condition = SymmetryCondition::Y;
-
-    let wing = RectangularWing { nr_strips: 6, ..Default::default() }.build();
-    let mut simulation = SimulationBuilder::new(wing, SimulationSettings::QuasiSteady(settings))
-        .build().unwrap();
-
-    assert!(simulation.set_motion(motion.with_reference_frame_velocity(world(0.0, 1.0, 0.0))).is_err());
 }
 
 #[test]

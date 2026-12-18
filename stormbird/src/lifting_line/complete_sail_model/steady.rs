@@ -212,19 +212,12 @@ impl CompleteSailModel<Steady> {
     /// Same as [`simulate`](Self::simulate), but with
     /// a general velocity of the ship, given as the reference frame velocity in world axes, e.g.,
     /// from an external motion simulation.
-    ///
-    /// # Panics
-    /// If the reference frame velocity has a component normal to the symmetry plane of the wake.
     pub fn simulate_with_reference_frame_velocity(
         &mut self,
         wind_condition: &WindCondition,
         reference_frame_velocity: FrameVector<World>,
         controller_loading: Float
     ) -> SimulationResult {
-        self.lifting_line_simulation
-            .check_reference_frame_velocity(reference_frame_velocity)
-            .expect("The reference frame velocity is not valid for the symmetry plane");
-
         let loading_used = controller_loading.clamp(0.0, 1.0);
 
         let freestream_velocity = self.freestream_velocity_internal(wind_condition, None);
