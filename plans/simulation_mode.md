@@ -22,7 +22,8 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
   `set_pose` / `set_motion`), `18905e5` (1b and 1c), `f3961e0` (2a and 2b), `c6be8db` (2c),
   `b202566` (2d), `818bed9` and `2a48ed4` (2e), `7ba045f` (interfaces of step 2), `1589dab`
   (step 3), `d3f226c` (step 4), `1b8ae3d` (1e and 1f), `cc60f50`, `8dce8ce` and `ef789bd` (1g
-  parts 1–3), `a6bdddc` (1g part 4).
+  parts 1–3), `a6bdddc` (1g part 4). 1g part 5 (the rewrite of the motion inputs of the
+  dynamic FMU, item 25) is done in the working tree, not committed yet (2026-12-18).
 
 **What does not compile at the moment:** nothing. Since 1e and 1f, the old lifting line FMU is
 split into the dynamic FMU, `stormbird_lifting_line_dynamic`, and the steady FMU,
@@ -1117,6 +1118,7 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
     the body origin), and the `calculated_motion_velocity_angular_*` outputs. The steady FMU has
     body-frame outputs from the start (1f); the dynamic FMU switches in 1g. The
     `calculated_motion_velocity_linear_*` outputs are removed (1g), as there is no translation.
+    (Changed in 1g part 5, item 25: they are back, as debug outputs, together with the heave.)
 23. **The FMU part of motion rework step 11 is done here, as 1g**, as it changes the same code,
     and users of the FMU get one breaking change instead of two. The design is simplified (the
     user, 2026-12-13): the dynamic FMU only covers the case with body-fixed motion inputs and
@@ -1148,6 +1150,10 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
       `fmu_added_mass_variable_time_steps`, `fmu_model_switch`) can not be mapped exactly to the
       new inputs, and are regenerated in the commit of the new inputs, with the reason in the
       manifest.
+    - (Changed in 1g part 5, item 25: the heave input is added, `use_motion_velocity` is removed,
+      the velocity inputs are renamed and both residuals are given. The reason for the horizontal
+      `U_ref` given above, the symmetry plane, no longer applies, as the symmetry plane checks are
+      removed; the split into horizontal `U_ref` and vertical heave is kept as the design.)
 24. **Decided during the implementation of 1g (to be reviewed by the user):**
     - `motion_consistency_residual_angular` is zero without `use_motion_velocity` and in the first
       time step (also after a model switch with another rotation type). The FMU always gives the
@@ -1165,6 +1171,35 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
       such as `u`, `v`, `w`.
     - Not changed (as before 1g): after an error, `calculated_motion_velocity_angular_*` and the
       residual keep their last values, while the README says that all other outputs are zero.
+    - (Items about `use_motion_velocity`, the units of the calculated angular velocity and the
+      residual, and the names of the velocity inputs are replaced by item 25.)
+25. **Rewrite of the motion inputs of the dynamic FMU, 1g part 5 (settled with the user,
+    2026-12-18).** The FMU is made for cases where the velocity is known (a rigid body solver, or
+    measurements in experiments), so the velocity input is always used, and the translation that
+    was removed in part 2 is brought back as heave only:
+    - **Inputs:** `rotation_x/y/z` (unchanged), `heave`, `velocity_surge/sway/heave` (u, v, w in
+      body axes) and `angular_velocity_roll/pitch/yaw` (p, q, r in body axes, not Euler angle
+      rates). The names avoid suggesting Euler rates, and that `heave` and `velocity_heave` are a
+      derivative pair (they are not: `ḣ = up · R v`, which includes `u sin θ` with pitch).
+    - **Heave is along the `up_direction` of the wind environment, in world axes**, positive up,
+      not along the z-axis of the ship. The split into horizontal `U_ref` (from `R v`) and
+      vertical heave is in world axes, so a body-z heave would add horizontal motion that is
+      already in `U_ref`, and its rate would not be w. Solvers and measurements give a vertical
+      position anyway. Clearly marked in the documentation.
+    - **`use_motion_velocity` is removed:** always `Given(VelocityInput::Body)`, from the first
+      step. Finite differences only for the debug outputs `calculated_motion_velocity_linear/angular_*`
+      (body axes; the linear one includes `U_ref`), computed after `set_motion`, so that the
+      reference frame velocity of the pending motion is used.
+    - **Outputs:** both residual magnitudes, `motion_consistency_residual_linear` (only checks the
+      vertical motion, as the horizontal motion is `U_ref` by definition) and
+      `motion_consistency_residual_angular`. The debug outputs are zero without a previous input.
+      The calculated angular velocity and the angular residual follow `angles_in_degrees`, the
+      unit of the angular velocity input they are compared with (decided during the
+      implementation, to be reviewed by the user; a breaking change of the calculated output, in
+      the same unreleased version).
+    - **Reference point and axis conventions are the user's:** the motion input refers to the
+      origin and axes of the sail models, and the `up_direction` must match. No offset parameter.
+    - The moving average filter filters the heave with the same window as the other inputs.
 
 ### Step 1 progress
 
@@ -1355,6 +1390,32 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
     and heading change at the same time, so the two averages differ at second order), and is
     regenerated with the reason in the manifest. README and change logs (FMU and stormath)
     updated. The steady FMU and the shared crate still pass.
+  - [x] 2026-12-18, part 5, rewrite of the motion inputs (item 25), not committed yet: the
+    `heave` input (translation along the up direction), the renamed velocity inputs, always used,
+    `use_motion_velocity` removed, the debug outputs `calculated_motion_velocity_linear_*` (back)
+    and `motion_consistency_residual_linear` (new), and the heave in the input filters. Tests:
+    the tests that relied on finite-difference angular velocities give consistent angular
+    velocity inputs and check the residual; new tests `heave_is_along_the_up_direction` (with the
+    up direction along −z, a heave with roll moves the sails along −z only),
+    `consistent_heave_gives_zero_residual` (pitch, surge and w, with the heave rate `up · R v`:
+    zero residual, and the debug linear velocity is the input) and
+    `heave_velocity_with_the_wrong_sign_gives_a_residual` (recovers `2 w cos θ`);
+    `vertical_velocity_with_a_symmetry_plane` became `heave_with_a_symmetry_plane`, and
+    `finite_differences_give_zero_residual` is removed. The harness maps `translation_z` to the
+    heave, and computes the finite-difference angular velocity with the log map for the cases
+    without a given angular velocity. All 6 reference files are regenerated, with the reasons in
+    the manifest: the 4 heave cases now agree with the reference from before part 2 (the old FMU
+    with translation) to below `1e-12` in the `Body` outputs; in the filter case, the filter now
+    averages the angular velocity instead of the FMU taking the finite difference of the filtered
+    rotation (up to `3e-2`; without the filter, before and after agree to below `1e-15`, checked in
+    a separate worktree); in the freestream case only the calculated linear velocity changes.
+    stormbird_setup (`use_motion_velocity` removed), the `two_moving_wings` example (the motion
+    table and the tabulated motion FMU give the angular velocity and the heave, and the tabulated
+    motion FMU now gives its outputs at the end of each step and at the start time; run end to end
+    with cosim: no errors, angular residual about 0.1 % of the roll rate after the first steps),
+    README, change logs (FMU and stormbird_setup) and the harness README updated. The dynamic FMU
+    passes with and without `parallel`, and compiles with `fmi3`; the steady FMU still passes.
+    The book (`fmu_version.md`, `complete_sail_model.md`) is left for step 5.
 
 ### Step 2 decisions
 

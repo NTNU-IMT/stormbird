@@ -47,6 +47,42 @@
       "plan": "simulation_mode",
       "step": "1g part 4",
       "reason": "The input filter averages the rotations as quaternions (Quaternion::average) instead of each unwrapped Euler angle independently. Roll and heading change at the same time in the case, and the two averages differ at second order in the spread of the angles in the window: up to 1e-3 of the scale of the forces and moments. The other cases have no filter and are unchanged."
+    },
+    {
+      "file": "fmu_added_mass_variable_time_steps.json",
+      "plan": "simulation_mode",
+      "step": "1g part 5",
+      "reason": "The heave input (step 1g part 5, plans/simulation_mode.md) moves the sails vertically again: the harness maps the vertical translation of the case (translation_z) to the heave input, and the angular velocity of the cases without a given angular velocity to the finite difference of the rotation, as the FMU always uses the velocity input. The Body outputs now agree with the reference from before step 1g part 2 (the old FMU, with translation) to below 1e-12 of the scale of each series, including calculated_motion_velocity_linear, which is back. The Global moments differ from that reference, as the horizontal translation of the case is not part of the pose (M_W = R M_B + t x F_W). Largest change from the previous reference in the Body outputs: 5e-3 of the scale of the forces."
+    },
+    {
+      "file": "fmu_finite_difference_ship_translation_controller.json",
+      "plan": "simulation_mode",
+      "step": "1g part 5",
+      "reason": "The heave input (step 1g part 5, plans/simulation_mode.md) moves the sails vertically again: the harness maps the vertical translation of the case (translation_z) to the heave input, and the angular velocity of the cases without a given angular velocity to the finite difference of the rotation, as the FMU always uses the velocity input. The Body outputs now agree with the reference from before step 1g part 2 (the old FMU, with translation) to below 1e-12 of the scale of each series, including calculated_motion_velocity_linear, which is back. The Global moments differ from that reference, as the horizontal translation of the case is not part of the pose (M_W = R M_B + t x F_W). Largest change from the previous reference in the Body outputs: 5e-3 of the scale of the forces."
+    },
+    {
+      "file": "fmu_given_world_velocity.json",
+      "plan": "simulation_mode",
+      "step": "1g part 5",
+      "reason": "The heave input (step 1g part 5, plans/simulation_mode.md) moves the sails vertically again: the harness maps the vertical translation of the case (translation_z) to the heave input, and the angular velocity of the cases without a given angular velocity to the finite difference of the rotation, as the FMU always uses the velocity input. The Body outputs now agree with the reference from before step 1g part 2 (the old FMU, with translation) to below 1e-12 of the scale of each series, including calculated_motion_velocity_linear, which is back. The Global moments differ from that reference, as the horizontal translation of the case is not part of the pose (M_W = R M_B + t x F_W). Largest change from the previous reference in the Body outputs: 5e-3 of the scale of the forces."
+    },
+    {
+      "file": "fmu_model_switch.json",
+      "plan": "simulation_mode",
+      "step": "1g part 5",
+      "reason": "The heave input (step 1g part 5, plans/simulation_mode.md) moves the sails vertically again: the harness maps the vertical translation of the case (translation_z) to the heave input, and the angular velocity of the cases without a given angular velocity to the finite difference of the rotation, as the FMU always uses the velocity input. The Body outputs now agree with the reference from before step 1g part 2 (the old FMU, with translation) to below 1e-12 of the scale of each series, including calculated_motion_velocity_linear, which is back. The Global moments differ from that reference, as the horizontal translation of the case is not part of the pose (M_W = R M_B + t x F_W). Largest change from the previous reference in the Body outputs: 5e-3 of the scale of the forces."
+    },
+    {
+      "file": "fmu_moving_average_heading_across_pi.json",
+      "plan": "simulation_mode",
+      "step": "1g part 5",
+      "reason": "The FMU always uses the velocity input, so the harness gives the finite difference of the raw rotation input as the angular velocity input, which the filter averages, instead of the FMU computing the finite difference of the filtered rotation. The heading turns quickly, so the two differ by up to 3e-2 of the scale of the forces and moments. Without the filter, the FMU before and after the change agree to below 1e-15 (checked with the FMU at the previous commit in a separate worktree). The calculated linear velocity, which is back, includes the reference frame velocity."
+    },
+    {
+      "file": "fmu_given_body_velocity_as_freestream_degrees.json",
+      "plan": "simulation_mode",
+      "step": "1g part 5",
+      "reason": "Only calculated_motion_velocity_linear changes, which is back as a debug output and now includes the reference frame velocity (before: the finite difference of the translation only). All other series are unchanged, within the tolerance of the comparison."
     }
   ]
 }

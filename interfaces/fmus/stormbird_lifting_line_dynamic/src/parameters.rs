@@ -23,11 +23,8 @@ pub struct FmuParameters {
     /// Switch to specify if angles is given in degrees or radians.
     pub angles_in_degrees: bool,
     #[serde(default)]
-    /// Whether to use the angular velocity input. If false, the angular velocity is found from
-    /// finite differences of the rotation input. The linear velocity input is always used.
-    pub use_motion_velocity: bool,
-    #[serde(default)]
-    /// If larger than zero, this variable is used to construct moving average filters on the input
+    /// If larger than zero, this variable is used to construct moving average filters on the motion
+    /// input, i.e., the rotation, the heave and the velocities, all with the same window size
     pub input_moving_average_window_size: usize,
     #[serde(default)]
     /// If larger than zero, the model is not simulated until this number of time steps have been

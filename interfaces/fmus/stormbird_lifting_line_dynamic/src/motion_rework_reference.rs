@@ -65,11 +65,6 @@ const OUTPUT_SYSTEMS: [&str; 2] = ["Body", "Global"];
 const RELATIVE_TOLERANCE: f64 = 1e-9;
 const ZERO_TOLERANCE: f64 = 1e-12;
 
-/// Outputs in the reference files that the FMU does not have anymore, and that are therefore not
-/// compared: the linear velocity from finite differences was removed in step 1g of
-/// `plans/simulation_mode.md`, together with the translation input.
-const REMOVED_OUTPUTS: [&str; 1] = ["calculated_motion_velocity_linear"];
-
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("reference_data/motion_rework")
 }
@@ -104,12 +99,13 @@ fn set_input(fmu: &mut StormbirdLiftingLineDynamic, name: &str, value: f64) {
         "rotation_x" => fmu.rotation_x = value,
         "rotation_y" => fmu.rotation_y = value,
         "rotation_z" => fmu.rotation_z = value,
-        "motion_velocity_linear_x" => fmu.motion_velocity_linear_x = value,
-        "motion_velocity_linear_y" => fmu.motion_velocity_linear_y = value,
-        "motion_velocity_linear_z" => fmu.motion_velocity_linear_z = value,
-        "motion_velocity_angular_x" => fmu.motion_velocity_angular_x = value,
-        "motion_velocity_angular_y" => fmu.motion_velocity_angular_y = value,
-        "motion_velocity_angular_z" => fmu.motion_velocity_angular_z = value,
+        "heave" => fmu.heave = value,
+        "velocity_surge" => fmu.velocity_surge = value,
+        "velocity_sway" => fmu.velocity_sway = value,
+        "velocity_heave" => fmu.velocity_heave = value,
+        "angular_velocity_roll" => fmu.angular_velocity_roll = value,
+        "angular_velocity_pitch" => fmu.angular_velocity_pitch = value,
+        "angular_velocity_yaw" => fmu.angular_velocity_yaw = value,
         "local_wing_angle_1" => fmu.local_wing_angle_1 = value,
         "local_wing_angle_2" => fmu.local_wing_angle_2 = value,
         "section_models_internal_state_1" => fmu.section_models_internal_state_1 = value,
@@ -130,7 +126,7 @@ const LEGACY_MOTION_INPUTS: [&str; 12] = [
 ];
 
 /// Maps the motion inputs of the cases, from before step 1g of `plans/simulation_mode.md`, to the
-/// body-fixed motion inputs of the FMU.
+/// motion inputs of the FMU: the rotation, the heave and the body-fixed velocities.
 ///
 /// The old FMU had the translation as input, and the linear velocity of the sails, in world axes,
 /// was one of:
@@ -144,12 +140,18 @@ const LEGACY_MOTION_INPUTS: [&str; 12] = [
 ///   difference of the translation plus the reference frame velocity
 ///
 /// This velocity is given to the FMU in body axes, `v_B = R_nᵀ v_W`, with the rotation from the
-/// rotation input. A given angular velocity is mapped in the same way. The translation itself can
-/// not be given to the FMU anymore, so cases with translation change in the position of the sails
-/// (e.g., the height above the water, for the wind profile) and in the wake, and so do cases with a
-/// vertical reference frame velocity, which the FMU now leaves out of the reference frame velocity.
-/// With the input filters, the old FMU filtered the translation rather than the velocity. These
-/// changes are recorded in the manifest.
+/// rotation input. A given angular velocity is mapped in the same way. Without a given angular
+/// velocity (`use_motion_velocity` false), the old FMU used the finite difference of the rotation,
+/// which is computed here in the same way, with the log map of the change in the rotation over the
+/// time step (zero in the first step), since the FMU always uses the velocity input (step 1g,
+/// part 5).
+///
+/// The heave is the vertical part of the translation, i.e., `translation_z`, as the cases use the
+/// default up direction. The horizontal part of the translation can not be given to the FMU
+/// anymore, as the horizontal motion is the reference frame velocity, which is the horizontal part
+/// of the linear velocity above. With the input filters, the old FMU filtered the translation, and
+/// the finite differences were of the filtered rotation, rather than the velocities. These changes
+/// are recorded in the manifest.
 struct LegacyMotion {
     angles_in_degrees: bool,
     rotation_type: RotationType,
@@ -158,8 +160,8 @@ struct LegacyMotion {
     use_motion_velocity_linear_as_freestream: bool,
     /// The current values of the old inputs, which keep their values until they are set again
     inputs: BTreeMap<String, f64>,
-    /// The time and translation of the previous step
-    previous: Option<(f64, SpatialVector)>,
+    /// The time, translation and rotation of the previous step
+    previous: Option<(f64, SpatialVector, Quaternion)>,
 }
 
 impl LegacyMotion {
@@ -213,14 +215,26 @@ impl LegacyMotion {
 
         let translation = self.vector("translation");
 
-        let translation_velocity = match self.previous.replace((time, translation)) {
-            Some((previous_time, previous_translation)) => {
-                assert!(time > previous_time, "The times of the cases must increase");
+        let (translation_velocity, finite_difference_angular_velocity) =
+            match self.previous.replace((time, translation, quaternion)) {
+                Some((previous_time, previous_translation, previous_quaternion)) => {
+                    assert!(time > previous_time, "The times of the cases must increase");
 
-                (translation - previous_translation) / (time - previous_time)
-            },
-            None => SpatialVector::default(),
-        };
+                    let time_step = time - previous_time;
+
+                    let pose = |quaternion: Quaternion| stormbird::common_utils::frames::Pose::from_quaternion(
+                        FrameVector::zero(), quaternion
+                    );
+
+                    (
+                        (translation - previous_translation) / time_step,
+                        stormbird::common_utils::frames::Pose::angular_velocity(
+                            &pose(previous_quaternion), &pose(quaternion), time_step
+                        ).raw(),
+                    )
+                },
+                None => (SpatialVector::default(), SpatialVector::default()),
+            };
 
         let velocity_input_to_world = |velocity: SpatialVector| if self.motion_velocity_in_body_fixed_frame {
             to_world(velocity)
@@ -240,30 +254,48 @@ impl LegacyMotion {
             translation_velocity + reference_frame_velocity
         };
 
-        let angular_velocity = velocity_input_to_world(self.vector("motion_velocity_angular"));
+        // In the unit of the angle inputs, as the inputs of the FMU
+        let body_angular_velocity = if self.use_motion_velocity {
+            to_body(velocity_input_to_world(self.vector("motion_velocity_angular")))
+        } else if self.angles_in_degrees {
+            let velocity = finite_difference_angular_velocity;
+
+            SpatialVector::new(velocity[0].to_degrees(), velocity[1].to_degrees(), velocity[2].to_degrees())
+        } else {
+            finite_difference_angular_velocity
+        };
+
+        let body_linear_velocity = to_body(linear_velocity);
 
         let mut mapped = BTreeMap::new();
 
-        let mut insert = |name: &str, value: SpatialVector| {
-            for (i, axis) in ["x", "y", "z"].iter().enumerate() {
-                mapped.insert(format!("{}_{}", name, axis), value[i]);
+        let mut insert = |names: [&str; 3], value: SpatialVector| {
+            for (i, name) in names.iter().enumerate() {
+                mapped.insert(name.to_string(), value[i]);
             }
         };
 
-        insert("rotation", rotation_input);
-        insert("motion_velocity_linear", to_body(linear_velocity));
-        insert("motion_velocity_angular", to_body(angular_velocity));
+        insert(["rotation_x", "rotation_y", "rotation_z"], rotation_input);
+        insert(["velocity_surge", "velocity_sway", "velocity_heave"], body_linear_velocity);
+        insert(
+            ["angular_velocity_roll", "angular_velocity_pitch", "angular_velocity_yaw"],
+            body_angular_velocity
+        );
+
+        mapped.insert("heave".to_string(), translation[2]);
 
         mapped
     }
 }
 
-/// Sets the rotation type in all sail models, and removes the parameters of the old motion inputs
+/// Sets the rotation type in all sail models, and removes the parameters of the old motion inputs,
+/// which the adapter uses instead (`LegacyMotion`)
 fn prepare_parameters(case: &FmuCase) -> Value {
     let mut parameters = case.parameters.clone();
 
     let object = parameters.as_object_mut().unwrap();
 
+    object.remove("use_motion_velocity");
     object.remove("motion_velocity_in_body_fixed_frame");
     object.remove("use_motion_velocity_linear_as_freestream");
 
@@ -290,9 +322,11 @@ type StepOutputs = [StepOutput; 2];
 /// 1g of `plans/simulation_mode.md`, the FMU gives the forces and moments in the body frame, with
 /// the moments about the body origin, which are compared with the `Body` reference directly. The
 /// `Global` outputs are converted from them with the pose of the active sail model:
-/// `F_W = R F_B` and `M_W = R M_B + t × F_W`. The calculated angular velocity is also in body axes
-/// since step 1g, while the reference has it in world axes (in both systems), so it is converted
-/// with `ω_W = R ω_B`. The other outputs do not depend on the output coordinate system.
+/// `F_W = R F_B` and `M_W = R M_B + t × F_W`. The calculated velocities are also in body axes
+/// since step 1g, while the reference has them in world axes (in both systems), so they are
+/// converted with `v_W = R v_B` and `ω_W = R ω_B`. The calculated angular velocity is in the unit of
+/// the angle inputs since part 5 of step 1g, and in radians per second in the reference. The other
+/// outputs do not depend on the output coordinate system.
 fn record(fmu: &StormbirdLiftingLineDynamic, time: f64) -> StepOutputs {
     let mut body = record_outputs(fmu, time);
 
@@ -310,11 +344,24 @@ fn record(fmu: &StormbirdLiftingLineDynamic, time: f64) -> StepOutputs {
 
     let translation = pose.translation().raw();
 
+    let angles_in_degrees = fmu.angles_in_degrees();
+
     let angular_velocity: Vec<Vec<f64>> = body.values["calculated_motion_velocity_angular"].iter()
+        .map(|v| {
+            let v: Vec<f64> = v.iter()
+                .map(|value| if angles_in_degrees { value.to_radians() } else { *value })
+                .collect();
+
+            to_world(&v).0.to_vec()
+        })
+        .collect();
+
+    let linear_velocity: Vec<Vec<f64>> = body.values["calculated_motion_velocity_linear"].iter()
         .map(|v| to_world(v).0.to_vec())
         .collect();
 
     body.values.insert("calculated_motion_velocity_angular".to_string(), angular_velocity);
+    body.values.insert("calculated_motion_velocity_linear".to_string(), linear_velocity);
 
     let mut world = body.clone();
 
@@ -377,6 +424,11 @@ fn record_outputs(fmu: &StormbirdLiftingLineDynamic, time: f64) -> StepOutput {
         vec![fmu.controller_section_models_internal_state_1],
         vec![fmu.controller_section_models_internal_state_2],
     ]);
+    insert("calculated_motion_velocity_linear", vec![vec![
+        fmu.calculated_motion_velocity_linear_x,
+        fmu.calculated_motion_velocity_linear_y,
+        fmu.calculated_motion_velocity_linear_z,
+    ]]);
     insert("calculated_motion_velocity_angular", vec![vec![
         fmu.calculated_motion_velocity_angular_x,
         fmu.calculated_motion_velocity_angular_y,
@@ -513,10 +565,6 @@ fn compare(reference: &CaseOutput, new: &CaseOutput) -> Vec<String> {
 
         for (i_step, (reference_step, new_step)) in reference_steps.iter().zip(new_steps).enumerate() {
             for (name, reference_entries) in &reference_step.values {
-                if REMOVED_OUTPUTS.contains(&name.as_str()) {
-                    continue;
-                }
-
                 let new_entries = &new_step.values[name];
 
                 let group_scale = scale[group_of(name)];
@@ -664,10 +712,6 @@ fn compare_with_tolerance(reference: &CaseOutput, new: &CaseOutput, relative_tol
 
         for (reference_step, new_step) in reference_steps.iter().zip(new_steps) {
             for (name, reference_entries) in &reference_step.values {
-                if REMOVED_OUTPUTS.contains(&name.as_str()) {
-                    continue;
-                }
-
                 let group_scale = scale[group_of(name)].max(1e-300);
 
                 for (a, b) in reference_entries.iter().zip(&new_step.values[name]) {

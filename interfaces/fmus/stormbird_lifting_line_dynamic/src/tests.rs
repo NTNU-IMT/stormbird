@@ -254,7 +254,7 @@ fn calm_wind_with_moving_ship_gives_forces() {
     let mut fmu = initialized_fmu(&path);
 
     fmu.wind_velocity = 0.0;
-    fmu.motion_velocity_linear_x = -6.0;
+    fmu.velocity_surge = -6.0;
 
     run_steps(&mut fmu, 5);
 
@@ -267,26 +267,32 @@ fn calm_wind_with_moving_ship_gives_forces() {
 }
 
 #[test]
-/// A non-zero rotation in the first time step should not give an angular velocity, as there is no
-/// previous rotation
-fn non_zero_initial_rotation_gives_no_velocity_spike() {
+/// A non-zero pose in the first time step should not give a velocity, neither in the simulation,
+/// which uses the velocity input, nor in the debug outputs, as there is no previous input
+fn non_zero_initial_pose_gives_no_velocity_spike() {
     let path = write_file("initial_rotation", &parameters(2).to_string());
 
     let mut fmu = initialized_fmu(&path);
 
+    fmu.rotation_x = 5.0;
     fmu.rotation_z = 90.0;
+    fmu.heave = 1.5;
 
     fmu.do_step(0.0, TIME_STEP);
 
     assert_eq!(fmu.error_code, error_codes::OK);
     assert_eq!(fmu.calculated_motion_velocity_angular_z, 0.0);
+    assert_eq!(fmu.calculated_motion_velocity_linear_z, 0.0);
+    assert_eq!(fmu.motion_consistency_residual_linear, 0.0);
+    assert_eq!(fmu.motion_consistency_residual_angular, 0.0);
     assert_eq!(applied_motion(&fmu).body_velocity.angular.raw().length(), 0.0);
+    assert_eq!(applied_motion(&fmu).body_velocity.linear.raw().length(), 0.0);
     assert!(force_magnitude(&fmu) > 0.0);
 }
 
 #[test]
-/// The motion should be tracked while waiting for the simulation to start, so that the velocity is
-/// correct in the first simulated time step
+/// The motion should be tracked while waiting for the simulation to start, so that the debug
+/// velocities and the residual are correct in the first simulated time step
 fn motion_is_tracked_while_waiting() {
     let mut waiting = parameters(2);
     waiting["number_of_iterations_before_building_model"] = json!(3);
@@ -294,6 +300,8 @@ fn motion_is_tracked_while_waiting() {
     let path = write_file("waiting", &waiting.to_string());
 
     let mut fmu = initialized_fmu(&path);
+
+    fmu.angular_velocity_yaw = 6.0;
 
     for i in 0..4 {
         let time = i as f64 * TIME_STEP;
@@ -304,13 +312,15 @@ fn motion_is_tracked_while_waiting() {
 
     assert_eq!(fmu.error_code, error_codes::OK);
     assert_eq!(fmu.model_steps_completed, 1);
-    assert!((fmu.calculated_motion_velocity_angular_z - 6_f64.to_radians()).abs() < 1e-9);
-    assert!((applied_motion(&fmu).body_velocity.angular.raw()[2] - 6_f64.to_radians()).abs() < 1e-9);
+    assert!((fmu.calculated_motion_velocity_angular_z - 6.0).abs() < 1e-9);
+    assert!(fmu.motion_consistency_residual_angular < 1e-9);
+    assert!((applied_motion(&fmu).body_velocity.angular.raw()[2] - 6_f64.to_radians()).abs() < 1e-12);
 }
 
 #[test]
 /// With a heading of 90 degrees, the roll motion is around the x-axis of the ship, which points
-/// along the global y-axis
+/// along the global y-axis. The velocity of the control points from the given angular velocity
+/// matches the change in their position.
 fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
     let path = write_file("roll_with_heading", &parameters(2).to_string());
 
@@ -319,6 +329,7 @@ fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
     let roll_rate_degrees = 2.0;
 
     fmu.rotation_z = 90.0;
+    fmu.angular_velocity_roll = roll_rate_degrees;
 
     let mut previous_ctrl_points: Vec<SpatialVector> = Vec::new();
 
@@ -335,6 +346,7 @@ fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
     }
 
     assert_eq!(fmu.error_code, error_codes::OK);
+    assert!(fmu.motion_consistency_residual_angular < 1e-9);
 
     let expected = SpatialVector::new(0.0, roll_rate_degrees.to_radians(), 0.0);
 
@@ -365,15 +377,12 @@ fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
 /// The angular velocity input is in body axes, so a roll rate with a heading of 90 degrees is
 /// around the global y-axis
 fn angular_velocity_input_is_in_body_axes() {
-    let mut given = parameters(2);
-    given["use_motion_velocity"] = json!(true);
-
-    let path = write_file("body_fixed_angular_velocity", &given.to_string());
+    let path = write_file("body_fixed_angular_velocity", &parameters(2).to_string());
 
     let mut fmu = initialized_fmu(&path);
 
     fmu.rotation_z = 90.0;
-    fmu.motion_velocity_angular_x = 0.1_f64.to_degrees();
+    fmu.angular_velocity_roll = 0.1_f64.to_degrees();
 
     run_steps(&mut fmu, 2);
 
@@ -388,53 +397,58 @@ fn angular_velocity_input_is_in_body_axes() {
 }
 
 #[test]
-/// The linear velocity input is in body axes. Its horizontal part, in world axes, is the reference
-/// frame velocity, and the full velocity is the linear velocity of the sails, both with given and
-/// with finite-difference angular velocities.
+/// The linear velocity input is in body axes, and it is the linear velocity of the sails. Its
+/// horizontal part, in world axes, is the reference frame velocity, so surge and sway move the
+/// sails through the reference frame, and not through the pose.
 fn linear_velocity_input_gives_the_reference_frame_velocity() {
-    for use_motion_velocity in [false, true] {
-        let mut given = parameters(2);
-        given["use_motion_velocity"] = json!(use_motion_velocity);
+    let path = write_file("linear_velocity_input", &parameters(2).to_string());
 
-        let path = write_file("linear_velocity_input", &given.to_string());
+    let mut fmu = initialized_fmu(&path);
 
-        let mut fmu = initialized_fmu(&path);
+    fmu.rotation_x = 20.0;
+    fmu.rotation_z = 90.0;
+    fmu.velocity_surge = -6.0;
+    fmu.velocity_sway = 0.5;
+    fmu.velocity_heave = 0.3;
 
-        fmu.rotation_x = 20.0;
-        fmu.rotation_z = 90.0;
-        fmu.motion_velocity_linear_x = -6.0;
-        fmu.motion_velocity_linear_y = 0.5;
-        fmu.motion_velocity_linear_z = 0.3;
+    run_steps(&mut fmu, 2);
 
-        run_steps(&mut fmu, 2);
+    assert_eq!(fmu.error_code, error_codes::OK);
 
-        assert_eq!(fmu.error_code, error_codes::OK);
+    let motion = applied_motion(&fmu);
 
-        let motion = applied_motion(&fmu);
+    let body_velocity = SpatialVector::new(-6.0, 0.5, 0.3);
 
-        let body_velocity = SpatialVector::new(-6.0, 0.5, 0.3);
+    assert!((motion.body_velocity.linear.raw() - body_velocity).length() < 1e-12);
 
-        assert!((motion.body_velocity.linear.raw() - body_velocity).length() < 1e-12);
+    let world_velocity = motion.linear_velocity_world().raw();
+    let expected = SpatialVector::new(world_velocity[0], world_velocity[1], 0.0);
 
-        let world_velocity = motion.linear_velocity_world().raw();
-        let expected = SpatialVector::new(world_velocity[0], world_velocity[1], 0.0);
+    assert!(world_velocity[2].abs() > 0.1, "the test should have a vertical velocity");
+    assert_eq!(reference_frame_velocity(&fmu)[2], 0.0);
+    assert!(
+        (reference_frame_velocity(&fmu) - expected).length() < 1e-12,
+        "reference frame velocity: {:?}, expected: {:?}", reference_frame_velocity(&fmu), expected
+    );
 
-        assert!(world_velocity[2].abs() > 0.1, "the test should have a vertical velocity");
-        assert_eq!(reference_frame_velocity(&fmu)[2], 0.0);
-        assert!(
-            (reference_frame_velocity(&fmu) - expected).length() < 1e-12,
-            "reference frame velocity: {:?}, expected: {:?}", reference_frame_velocity(&fmu), expected
-        );
+    // The horizontal motion is not a translation, and the heave is zero
+    assert_eq!(motion.pose.translation().raw().length(), 0.0);
 
-        // There is no translation
-        assert_eq!(motion.pose.translation().raw().length(), 0.0);
-    }
+    // The vertical velocity is not matched by a change in the heave, which the linear residual
+    // shows, while the horizontal velocity is consistent by definition: the residual is the
+    // vertical world velocity, in body axes
+    assert!(
+        (fmu.motion_consistency_residual_linear - world_velocity[2].abs()).abs() < 1e-12,
+        "linear residual: {}, vertical velocity: {}",
+        fmu.motion_consistency_residual_linear, world_velocity[2]
+    );
 }
 
 #[test]
-/// A vertical velocity, e.g., from heave or from sway with roll, is allowed with a symmetry plane at
-/// the deck, as only the horizontal part is the reference frame velocity
-fn vertical_velocity_with_a_symmetry_plane() {
+/// Heave and a vertical velocity work with a symmetry plane at the water surface. The plane is
+/// fixed in the world frame, so the heave changes the distance from the sails to the plane, while
+/// the reference frame velocity is horizontal.
+fn heave_with_a_symmetry_plane() {
     let mut simulation = serde_json::to_value(simulation_builder(2)).unwrap();
 
     simulation["simulation_settings"] = json!({"Dynamic": {"wake": {"symmetry_condition": "Z"}}});
@@ -444,20 +458,26 @@ fn vertical_velocity_with_a_symmetry_plane() {
         "angles_in_degrees": true,
     });
 
-    let path = write_file("vertical_velocity_symmetry", &parameters.to_string());
+    let path = write_file("heave_symmetry", &parameters.to_string());
 
     let mut fmu = initialized_fmu(&path);
 
     fmu.rotation_x = 10.0;
-    fmu.motion_velocity_linear_x = -6.0;
-    fmu.motion_velocity_linear_y = 1.0;
-    fmu.motion_velocity_linear_z = 0.5;
+    fmu.velocity_surge = -6.0;
+    fmu.velocity_sway = 1.0;
+    fmu.velocity_heave = 0.5;
 
-    run_steps(&mut fmu, 3);
+    for i in 0..3 {
+        let time = i as f64 * TIME_STEP;
+
+        fmu.heave = 0.5 * time;
+        fmu.do_step(time, TIME_STEP);
+    }
 
     assert_eq!(fmu.error_code, error_codes::OK);
     assert!(force_magnitude(&fmu) > 0.0);
     assert_eq!(reference_frame_velocity(&fmu)[2], 0.0);
+    assert!((applied_motion(&fmu).pose.translation().raw()[2] - 0.5 * 2.0 * TIME_STEP).abs() < 1e-12);
 }
 
 #[test]
@@ -681,8 +701,8 @@ fn switching_to_fewer_sails_zeroes_the_outputs() {
 }
 
 #[test]
-/// The motion of the ship is continuous across a switch, so the velocity from finite differences
-/// should be correct also in the first time step after the switch
+/// The motion of the ship is continuous across a switch, so the debug velocity from finite
+/// differences and the residual should be correct also in the first time step after the switch
 fn motion_is_continuous_across_a_switch() {
     let parameters = multiple_parameters(vec![sail_model_json(2, false), sail_model_json(1, false)]);
 
@@ -698,12 +718,17 @@ fn motion_is_continuous_across_a_switch() {
         }
 
         fmu.rotation_z = 90.0 + 6.0 * time;
+        fmu.angular_velocity_yaw = 6.0;
         fmu.do_step(time, TIME_STEP);
 
         if i > 0 {
             assert!(
-                (fmu.calculated_motion_velocity_angular_z - 6_f64.to_radians()).abs() < 1e-9,
+                (fmu.calculated_motion_velocity_angular_z - 6.0).abs() < 1e-9,
                 "time step {}: angular velocity {}", i, fmu.calculated_motion_velocity_angular_z
+            );
+            assert!(
+                fmu.motion_consistency_residual_angular < 1e-9,
+                "time step {}: residual {}", i, fmu.motion_consistency_residual_angular
             );
         }
     }
@@ -836,17 +861,17 @@ fn filters_do_not_change_the_raw_input() {
 
     fmu.do_step(0.0, TIME_STEP);
 
-    fmu.motion_velocity_linear_x = -2.0;
+    fmu.velocity_surge = -2.0;
     fmu.do_step(TIME_STEP, TIME_STEP);
 
-    assert_eq!(fmu.motion_velocity_linear_x, -2.0);
+    assert_eq!(fmu.velocity_surge, -2.0);
     assert!((reference_frame_velocity(&fmu)[0] + 1.0).abs() < 1e-12);
 
     // The input is not set again by the importer
     fmu.do_step(2.0 * TIME_STEP, TIME_STEP);
 
     assert_eq!(fmu.error_code, error_codes::OK);
-    assert_eq!(fmu.motion_velocity_linear_x, -2.0);
+    assert_eq!(fmu.velocity_surge, -2.0);
     assert!(
         (reference_frame_velocity(&fmu)[0] + 2.0).abs() < 1e-12,
         "filtered velocity: {}", reference_frame_velocity(&fmu)[0]
@@ -882,8 +907,9 @@ fn filtered_heading_across_pi() {
         "filtered heading: {} degrees", heading.to_degrees()
     );
 
-    // The filtered heading changes from 179 to 180 degrees in one time step
-    let expected = 1_f64.to_radians() / TIME_STEP;
+    // The filtered heading changes from 179 to 180 degrees in one time step. The output is in
+    // degrees per second, as the angles
+    let expected = 1.0 / TIME_STEP;
 
     assert!(
         (fmu.calculated_motion_velocity_angular_z - expected).abs() < 1e-9,
@@ -892,8 +918,9 @@ fn filtered_heading_across_pi() {
 }
 
 #[test]
-/// The finite differences should use the time since the previous step, rather than the upcoming
-/// communication step size, which can be different with variable step sizes
+/// The finite differences (for the debug outputs and the residual) should use the time since the
+/// previous step, rather than the upcoming communication step size, which can be different with
+/// variable step sizes
 fn finite_differences_use_the_time_since_the_previous_step() {
     let path = write_file("variable_step_size", &parameters(2).to_string());
 
@@ -906,7 +933,7 @@ fn finite_differences_use_the_time_since_the_previous_step() {
 
     assert_eq!(fmu.error_code, error_codes::OK);
     assert!(
-        (fmu.calculated_motion_velocity_angular_z - 10_f64.to_radians()).abs() < 1e-9,
+        (fmu.calculated_motion_velocity_angular_z - 10.0).abs() < 1e-9,
         "angular velocity: {}", fmu.calculated_motion_velocity_angular_z
     );
 }
@@ -934,7 +961,7 @@ fn finite_differences_use_the_scaled_time_since_the_previous_step() {
 
     assert_eq!(fmu.error_code, error_codes::OK);
     assert!(
-        (fmu.calculated_motion_velocity_angular_z - 1_f64.to_radians()).abs() < 1e-9,
+        (fmu.calculated_motion_velocity_angular_z - 1.0).abs() < 1e-9,
         "angular velocity: {}", fmu.calculated_motion_velocity_angular_z
     );
 }
@@ -953,7 +980,7 @@ fn repeated_time_uses_the_communication_step_size() {
     fmu.do_step(0.0, TIME_STEP);
 
     assert_eq!(fmu.error_code, error_codes::OK);
-    assert!((fmu.calculated_motion_velocity_angular_z - 10_f64.to_radians()).abs() < 1e-9);
+    assert!((fmu.calculated_motion_velocity_angular_z - 10.0).abs() < 1e-9);
 }
 
 #[test]
@@ -981,8 +1008,9 @@ fn dynamic_simulation_uses_the_time_since_the_previous_step() {
         let step_size_b = if i == 0 { step_size_a } else { 0.05 };
 
         for (fmu, step_size) in [(&mut fmu_a, step_size_a), (&mut fmu_b, step_size_b)] {
-            fmu.motion_velocity_linear_x = -6.0;
+            fmu.velocity_surge = -6.0;
             fmu.rotation_x = 2.0 * (3.0 * time).sin();
+            fmu.angular_velocity_roll = 6.0 * (3.0 * time).cos();
 
             fmu.do_step(*time, step_size);
         }
@@ -1032,25 +1060,18 @@ fn the_outputs_are_in_the_body_frame() {
 // ------------------------------------------------------------------------------------------------
 
 /// Runs an FMU with a constant yaw rate around a heading of 90 degrees, in the rotation input, and
-/// the given angular velocity input, in degrees per second, and returns the residual output of
-/// each time step
-fn residuals_with_yaw_rate(
-    test_name: &str,
-    use_motion_velocity: bool,
-    angular_velocity: SpatialVector
-) -> Vec<f64> {
-    let mut given = parameters(2);
-    given["use_motion_velocity"] = json!(use_motion_velocity);
-
-    let path = write_file(test_name, &given.to_string());
+/// the given angular velocity input, in degrees per second, and returns the angular residual
+/// output of each time step, also in degrees per second
+fn residuals_with_yaw_rate(test_name: &str, angular_velocity: SpatialVector) -> Vec<f64> {
+    let path = write_file(test_name, &parameters(2).to_string());
 
     let mut fmu = initialized_fmu(&path);
 
     let yaw_rate = 5.0;
 
-    fmu.motion_velocity_angular_x = angular_velocity[0];
-    fmu.motion_velocity_angular_y = angular_velocity[1];
-    fmu.motion_velocity_angular_z = angular_velocity[2];
+    fmu.angular_velocity_roll = angular_velocity[0];
+    fmu.angular_velocity_pitch = angular_velocity[1];
+    fmu.angular_velocity_yaw = angular_velocity[2];
 
     let mut residuals = Vec::new();
 
@@ -1079,12 +1100,12 @@ fn consistent_angular_velocity_gives_zero_residual() {
 
     let consistent = SpatialVector::new(0.0, roll.sin(), roll.cos()) * 5.0;
 
-    let residuals = residuals_with_yaw_rate("consistent_residual", true, consistent);
+    let residuals = residuals_with_yaw_rate("consistent_residual", consistent);
 
     assert_eq!(residuals[0], 0.0, "no previous input in the first time step");
 
     for residual in &residuals[1..] {
-        assert!(*residual < 1e-12, "residuals: {:?}", residuals);
+        assert!(*residual < 1e-10, "residuals: {:?}", residuals);
     }
 }
 
@@ -1098,9 +1119,9 @@ fn angular_velocity_in_the_wrong_axes_gives_a_residual() {
     let world = SpatialVector::new(0.0, 0.0, 5.0);
     let body = SpatialVector::new(0.0, roll.sin(), roll.cos()) * 5.0;
 
-    let expected = (body - world).length().to_radians();
+    let expected = (body - world).length();
 
-    let residuals = residuals_with_yaw_rate("wrong_axes_residual", true, world);
+    let residuals = residuals_with_yaw_rate("wrong_axes_residual", world);
 
     // From the third step, both ends of the time step have the wrong velocity
     for residual in &residuals[2..] {
@@ -1111,13 +1132,140 @@ fn angular_velocity_in_the_wrong_axes_gives_a_residual() {
     }
 }
 
+// ------------------------------------------------------------------------------------------------
+// Heave
+// ------------------------------------------------------------------------------------------------
+
+/// The world positions of the control points of the active sail model
+fn world_ctrl_points(fmu: &StormbirdLiftingLineDynamic) -> Vec<SpatialVector> {
+    fmu.sail_model.as_ref().unwrap()
+        .lifting_line_simulation.line_force_model.world_geometry.ctrl_points
+        .iter().map(|point| point.raw()).collect()
+}
+
 #[test]
-/// With the angular velocity from finite differences, the residual is zero, as it is consistent
-/// by definition, also if the angular velocity input is wrong (it is not used)
-fn finite_differences_give_zero_residual() {
-    let residuals = residuals_with_yaw_rate(
-        "finite_difference_residual", false, SpatialVector::new(3.0, 0.0, 0.0)
+/// The heave moves the sails along the up direction of the wind environment, in world axes, and
+/// not along the z-axis of the ship, which is tilted by the roll. The up direction is the negative
+/// z-axis here, so a positive heave moves the sails in the negative z-direction. There is no wind
+/// or velocity, so the simulation is not run, and only the geometry is checked.
+fn heave_is_along_the_up_direction() {
+    let mut parameters = parameters(2);
+    parameters["sail_model"]["wind_environment"] = json!({"up_direction": [0.0, 0.0, -1.0]});
+
+    let path = write_file("heave_up_direction", &parameters.to_string());
+
+    let mut with_heave = initialized_fmu(&path);
+    let mut without_heave = initialized_fmu(&path);
+
+    let heave = 2.0;
+
+    for fmu in [&mut with_heave, &mut without_heave] {
+        fmu.wind_velocity = 0.0;
+        fmu.rotation_x = 20.0;
+    }
+
+    with_heave.heave = heave;
+
+    with_heave.do_step(0.0, TIME_STEP);
+    without_heave.do_step(0.0, TIME_STEP);
+
+    assert_eq!(with_heave.error_code, error_codes::OK);
+    assert_eq!(without_heave.error_code, error_codes::OK);
+
+    let expected_offset = SpatialVector::new(0.0, 0.0, -heave);
+
+    for (a, b) in world_ctrl_points(&with_heave).iter().zip(world_ctrl_points(&without_heave)) {
+        assert!(
+            (*a - b - expected_offset).length() < 1e-12,
+            "offset: {:?}, expected: {:?}", *a - b, expected_offset
+        );
+    }
+}
+
+/// Runs an FMU with a constant pitch angle, surge velocity and vertical velocity, where the heave
+/// input changes with the vertical velocity of the origin in world axes, i.e., `up · R (u, v, w)`,
+/// which includes a part from the surge velocity through the pitch. The given heave velocity, `w`,
+/// is multiplied with `heave_velocity_factor`, e.g., -1 for a heave velocity with the wrong sign.
+/// Returns the FMU after the last time step, and the linear residual output of each time step.
+fn run_with_heave(
+    test_name: &str,
+    heave_velocity_factor: f64,
+) -> (StormbirdLiftingLineDynamic, Vec<f64>, SpatialVector) {
+    let path = write_file(test_name, &parameters(2).to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    let pitch = 3_f64.to_radians();
+
+    let body_velocity = SpatialVector::new(-6.0, 0.5, 0.4);
+
+    // The rotation type is XYZ by default
+    let rotation = Quaternion::from_euler_angles(
+        SpatialVector::new(0.0, pitch, 0.0), stormath::rotation::RotationType::XYZ
     );
 
-    assert!(residuals.iter().all(|residual| *residual == 0.0), "residuals: {:?}", residuals);
+    let heave_rate = rotation.rotate_vector(body_velocity)[2];
+
+    fmu.rotation_y = pitch.to_degrees();
+    fmu.velocity_surge = body_velocity[0];
+    fmu.velocity_sway = body_velocity[1];
+    fmu.velocity_heave = heave_velocity_factor * body_velocity[2];
+
+    let mut residuals = Vec::new();
+
+    for i in 0..5 {
+        let time = i as f64 * TIME_STEP;
+
+        fmu.heave = 1.0 + heave_rate * time;
+        fmu.do_step(time, TIME_STEP);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        residuals.push(fmu.motion_consistency_residual_linear);
+    }
+
+    (fmu, residuals, body_velocity)
+}
+
+#[test]
+/// A heave that changes with the vertical velocity of the origin gives a linear residual of zero,
+/// and the debug linear velocity from finite differences is the linear velocity input. The heave
+/// rate is not the heave velocity input, `w`, as the surge velocity has a vertical part with pitch.
+fn consistent_heave_gives_zero_residual() {
+    let (fmu, residuals, body_velocity) = run_with_heave("consistent_heave", 1.0);
+
+    assert_eq!(residuals[0], 0.0, "no previous input in the first time step");
+
+    for residual in &residuals[1..] {
+        assert!(*residual < 1e-12, "residuals: {:?}", residuals);
+    }
+
+    let calculated = SpatialVector::new(
+        fmu.calculated_motion_velocity_linear_x,
+        fmu.calculated_motion_velocity_linear_y,
+        fmu.calculated_motion_velocity_linear_z,
+    );
+
+    assert!(
+        (calculated - body_velocity).length() < 1e-9,
+        "calculated: {:?}, input: {:?}", calculated, body_velocity
+    );
+
+    assert!(force_magnitude(&fmu) > 0.0);
+}
+
+#[test]
+/// A heave velocity with the wrong sign is caught by the linear residual, which recovers the
+/// injected error: the difference in the vertical velocity in world axes, `2 w cos(θ)`
+fn heave_velocity_with_the_wrong_sign_gives_a_residual() {
+    let (_, residuals, body_velocity) = run_with_heave("wrong_sign_heave", -1.0);
+
+    let expected = 2.0 * body_velocity[2] * 3_f64.to_radians().cos();
+
+    for residual in &residuals[1..] {
+        assert!(
+            (residual - expected).abs() < 1e-9 * expected,
+            "residuals: {:?}, expected: {}", residuals, expected
+        );
+    }
 }

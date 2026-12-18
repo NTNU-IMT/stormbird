@@ -55,8 +55,9 @@ The FMU has two parameters:
   the motion velocities and the wind velocity, are used as they are, and the forces and moments are
   given as they are. The normal way to use the FMU in hybrid experiments is to do all other
   scaling between model scale and full scale outside the FMU, e.g., in dedicated logic between the
-  experiment and the simulation. Note that the angular velocity computed from the rotation inputs
-  with finite differences uses the scaled time between the steps.
+  experiment and the simulation. Note that the debug velocities computed from the heave and
+  rotation inputs with finite differences, and the motion consistency residuals, use the scaled
+  time between the steps.
 
 The parameters file contains the complete sail model, under `sail_model`, and settings that are
 specific to the FMU. Only `sail_model` is required:
@@ -70,7 +71,6 @@ specific to the FMU. Only `sail_model` is required:
         "settings": { ... }
     },
     "angles_in_degrees": false,
-    "use_motion_velocity": false,
     "input_moving_average_window_size": 0,
     "number_of_iterations_before_building_model": 0
 }
@@ -149,10 +149,10 @@ next time step. The switch behaves as if the FMU was restarted with the new mode
   way as in the first time step of the FMU.
 - All the outputs for the sails are set to zero, so that sails that are not in the new model get
   zero output.
-- The motion of the sails is continuous across the switch, so that the velocities from finite
-  differences are correct also in the first time step after the switch. This requires that both
-  models use the same `rotation_type`. Otherwise, the first time step after the switch has zero
-  velocity, as the first time step of the FMU.
+- The motion of the sails is continuous across the switch, so that the debug velocities from finite
+  differences and the motion consistency residuals are correct also in the first time step after
+  the switch. This requires that both models use the same `rotation_type`. Otherwise, they are zero
+  in the first time step after the switch, as in the first time step of the FMU.
 - Settings that are not part of the sail model are not reset. This includes the moving average
   filters on the motion input and `number_of_iterations_before_building_model`, which is only used
   at the start of the simulation.
@@ -175,41 +175,82 @@ The outputs are:
   need power.
 - the angle of attack, velocity and apparent wind direction measured on each sail, and the current
   internal state of each sail
-- the angular velocity computed from the rotation inputs with finite differences, in body axes,
-  `calculated_motion_velocity_angular_*`
-- the magnitude of the angular part of the motion consistency residual,
-  `motion_consistency_residual_angular`, see [Motion](#motion)
+- for debugging the motion input, the velocities computed from the heave and rotation inputs with
+  finite differences, in body axes, `calculated_motion_velocity_linear_*` and
+  `calculated_motion_velocity_angular_*`, and the magnitudes of the motion consistency residual,
+  `motion_consistency_residual_linear` and `motion_consistency_residual_angular`, see
+  [Motion](#motion)
 - the index of the active sail model, `active_sail_model_index`
 - the error code, see below
 
 ## Motion
-The motion inputs are body-fixed, as from a ship simulator, and there is no translation input:
+The FMU is made for cases where the velocity of the ship is known, e.g., from a rigid body solver in
+a simulation, or from measurements in an experiment. The velocity input is therefore always used,
+and the motion inputs are:
 
 - `rotation_x`, `rotation_y` and `rotation_z`: the rotation of the ship, as the angles around the
   x, y and z axes, applied in the order given by the `rotation_type` in the line force model
   (default: around x, then y, then z, i.e., the same as yaw, pitch and roll).
-- `motion_velocity_linear_x`, `_y` and `_z`: the linear velocity of the ship, (u, v, w), in body
-  axes. This is always used, also when `use_motion_velocity` is false.
-- `motion_velocity_angular_x`, `_y` and `_z`: the angular velocity of the ship, (p, q, r), in body
-  axes. This is the angular velocity *vector*, not the time derivative of the rotation angles. Only
-  used if `use_motion_velocity` is true.
+- `heave`: the vertical displacement of the origin of the body, in meters, along the
+  `up_direction` of the wind environment, positive in the up direction. **The heave is along the
+  up direction in world axes, not along the z-axis of the ship**, which tilts with roll and pitch.
+  This is the vertical position given by most rigid body solvers and motion measurement systems.
+- `velocity_surge`, `velocity_sway` and `velocity_heave`: the linear velocity of the origin of the
+  body, (u, v, w), in body axes, i.e., in the axes of the ship.
+- `angular_velocity_roll`, `angular_velocity_pitch` and `angular_velocity_yaw`: the angular
+  velocity of the ship, (p, q, r), in body axes. This is the angular velocity *vector*, not the
+  time derivative of the rotation angles, which is only the same for small angles. In degrees per
+  second with `angles_in_degrees`, and in radians per second otherwise.
 
-The linear velocity is the velocity of the ship that the sails move with. Its horizontal part, in
-world axes, i.e., the velocity rotated with the rotation input and projected onto the plane normal
-to the `up_direction` of the wind environment, is the velocity of the reference frame of the
-lifting line simulation, which the wake is given relative to. The full linear velocity, including
-any vertical part, e.g., from heave, or from sway with roll, is the linear velocity of the sails,
-so it is part of the velocity felt by the sails. The vertical part does not move the sails, as
-there is no translation, and is left out of the reference frame velocity, so that it never moves a
-symmetry plane of the wake, such as the deck of the ship.
+All the motion inputs refer to the origin of the body, which is the origin of the sail models, and
+to the axes of the sail models. The axis conventions, e.g., whether z is up or down, and the
+reference point are the choice of the user, but the motion input must use the same as the sail
+models, and the `up_direction` of the wind environment must match them. The FMU can not convert
+between conventions, e.g., from velocities given about a center of gravity.
 
-If `use_motion_velocity` is false, the angular velocity is computed from the change in the rotation
-with finite differences. It is computed from the change in the rotation matrix, so it is the
-angular velocity vector, which is correct also when several angles are different from zero, e.g., a
-roll motion with a heading. In the first time step, there is no previous rotation, so the angular
-velocity is zero. The motion is tracked in every time step, also while waiting for
-`number_of_iterations_before_building_model`. The angular velocity from finite differences is always
-given as output, also when `use_motion_velocity` is true.
+The linear velocity is split into a horizontal and a vertical part, in world axes:
+
+- The horizontal part, i.e., the velocity rotated with the rotation input and projected onto the
+  plane normal to the `up_direction`, is the velocity of the reference frame of the lifting line
+  simulation. The horizontal motion of the ship, e.g., in surge and sway, therefore moves the
+  reference frame, which the wake is given relative to, and there is no horizontal translation of
+  the sails.
+- The vertical motion is the heave input, which moves the sails along the up direction, e.g.,
+  relative to the water surface for the wind profile, and relative to a symmetry plane of the wake.
+
+The full linear velocity, including the vertical part, is the linear velocity of the sails, so it
+is part of the velocity felt by the sails. Note that `velocity_heave`, w, is not the time
+derivative of `heave`: for consistent input, the rate of change of the heave is the vertical part of
+the linear velocity in world axes, which also has a part from surge and sway when the ship has a
+pitch or roll angle, e.g., `-u sin(θ)` for a pitch angle θ with the default axes.
+
+The rotation and heave inputs set the pose of the sails, and the velocity inputs set their
+velocity. The FMU does not check that the two describe the same motion, as it never computes the
+velocities from the pose. For debugging, it gives the following outputs, which are not used in the
+simulation:
+
+- `calculated_motion_velocity_linear_*` and `calculated_motion_velocity_angular_*`: the velocities
+  computed from the change in the heave and rotation inputs over the time step, with finite
+  differences, in body axes, in the same units as the velocity inputs. The angular velocity is
+  computed from the change in the rotation matrix, so it is the angular velocity vector, correct
+  also when several angles are different from zero, e.g., a roll motion with a heading. The linear
+  velocity includes the reference frame velocity, so it can be compared directly with the linear
+  velocity input. They differ only in the vertical part, in world axes.
+- `motion_consistency_residual_linear` and `motion_consistency_residual_angular`: the magnitudes of
+  the difference between the velocity from the change in the pose over the time step and the
+  average of the velocity input at both ends of the time step, in m/s and in the unit of the
+  angular velocity input. They are zero, to round-off, for constant velocities, and small, of second
+  order in the time step, for other consistent input, while, e.g., velocities in world axes instead
+  of body axes, with the wrong sign or in the wrong units, give a residual of the size of the error.
+  The linear residual only checks the vertical motion, i.e., the heave against the vertical part of
+  the linear velocity, as the horizontal motion is the reference frame velocity, which is consistent
+  by definition. Errors in the horizontal velocity are therefore only visible through the effect of
+  the rotation on the vertical part. The FMU does not act on the residuals; it is up to the user to
+  judge them against the velocities of the case. Large residuals at the start of a case are often
+  the first sign of a mismatch in the axis conventions.
+
+The debug outputs are zero in the first time step, as there is no previous input. The motion is
+tracked in every time step, also while waiting for `number_of_iterations_before_building_model`.
 
 The finite differences use the time since the previous call to `do_step`, i.e., the time between
 the current and the previous input, rather than the communication step size of the current call.
@@ -218,25 +259,17 @@ of the flow and for moving a dynamic wake. Variable communication step sizes are
 supported, also for the added mass forces. In the first time step, and if the time does not
 increase from one call to the next, the communication step size is used instead.
 
-If `input_moving_average_window_size` is larger than zero, the rotation and motion velocity inputs
-are filtered with a moving average over this number of time steps before they are used. The filters
-keep their own history, so the inputs themselves are not changed, and an input that is not set
-again by the importer is filtered as the value it holds. The rotations are averaged as rotations,
-with quaternions (the method of Markley et al., 2007, which gives the rotation closest to all the
-rotations in the window), rather than angle by angle, so that, e.g., headings of 179 and -179
-degrees give an average of 180 degrees, rather than zero, and the average is correct also when
-several angles change at the same time. The velocities are averaged component by component.
-
-With `use_motion_velocity`, the output `motion_consistency_residual_angular` checks that the
-rotation and the angular velocity inputs describe the same motion. It is the magnitude of the
-difference between the angular velocity from the change in the rotation over the time step and the
-average of the angular velocity input at both ends of the time step, in rad/s (also with
-`angles_in_degrees`, as the calculated angular velocity). It is zero, to round-off, for a constant
-angular velocity, and small, of second order in the time step, for other consistent input, while,
-e.g., an angular velocity in world axes instead of body axes, or in the wrong units, gives a
-residual of the size of the error. It is zero without `use_motion_velocity`, as the angular velocity
-from finite differences is consistent by definition, and in the first time step. The FMU does not
-act on the residual; it is up to the user to judge it against the angular velocities of the case.
+If `input_moving_average_window_size` is larger than zero, the rotation, heave and velocity inputs
+are filtered with a moving average over this number of time steps before they are used, all with
+the same window, so that they keep the same delay. The filters keep their own history, so the
+inputs themselves are not changed, and an input that is not set again by the importer is filtered
+as the value it holds. The rotations are averaged as rotations, with quaternions (the method of
+Markley et al., 2007, which gives the rotation closest to all the rotations in the window), rather
+than angle by angle, so that, e.g., headings of 179 and -179 degrees give an average of 180
+degrees, rather than zero, and the average is correct also when several angles change at the same
+time. The heave and the velocities are averaged component by component. Measured velocities are
+used directly in the forces, including the added mass forces, which depend on the rate of change of
+the velocity, so noise in the measurements may need to be filtered.
 
 The sails are simulated as long as the velocity they feel, i.e., the wind minus the motion of the
 sails, is not zero. A moving ship in calm wind therefore gives forces.

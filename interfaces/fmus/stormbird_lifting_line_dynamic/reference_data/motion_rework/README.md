@@ -30,21 +30,29 @@ below.
   step 1g of `plans/simulation_mode.md`, the FMU gives the body-frame forces and moments, which the
   harness compares with the `Body` reference directly, and converts to the world frame with the
   pose of the active sail model for the `Global` reference (`F_W = R F_B`,
-  `M_W = R M_B + t × F_W`). The calculated angular velocity is in body axes since then, and is
-  converted to world axes (`ω_W = R ω_B`), as in the reference. The calculated linear velocity was
-  removed from the FMU in step 1g, with the translation input, and is not compared (it is still in
-  the reference files that were not regenerated).
+  `M_W = R M_B + t × F_W`). The calculated velocities are in body axes since then, and are
+  converted to world axes (`v_W = R v_B`, `ω_W = R ω_B`), as in the reference, and the calculated
+  angular velocity is in the unit of the angle inputs since part 5 of step 1g, and is converted
+  to radians per second. The calculated linear velocity was removed in part 2 of step 1g and is
+  back since part 5, where it includes the reference frame velocity.
 - `manifest.json`: reference files regenerated in bug-fix commits, as in the stormbird harness, or
   in a deliberate change of the FMU in another plan, with the plan, the step and the reason.
 
 The cases still have the motion inputs of the old FMU (the translation, and velocities in world or
-body axes, as given by `motion_velocity_in_body_fixed_frame` and
+body axes, as given by `use_motion_velocity`, `motion_velocity_in_body_fixed_frame` and
 `use_motion_velocity_linear_as_freestream`). Since step 1g of `plans/simulation_mode.md`, the FMU
-only has body-fixed motion inputs without translation, and the harness maps the old inputs to them
-(`LegacyMotion` in the harness): the old linear velocity of the sails in world axes (finite
-differences of the translation, the given velocity, or the reference frame velocity plus the
-finite differences) is given as the body-fixed linear velocity, `v_B = R_nᵀ v_W`, and a given
-angular velocity in the same way.
+has the rotation, the heave and body-fixed velocities, which are always used, as inputs, and the
+harness maps the old inputs to them (`LegacyMotion` in the harness):
+
+- The old linear velocity of the sails in world axes (finite differences of the translation, the
+  given velocity, or the reference frame velocity plus the finite differences) is given as the
+  body-fixed linear velocity, `v_B = R_nᵀ v_W`, and a given angular velocity in the same way.
+- Without a given angular velocity (`use_motion_velocity` false), the angular velocity is the
+  finite difference of the rotation, with the log map, as the old FMU computed it (zero in the
+  first step).
+- The vertical translation, `translation_z`, is the heave (since part 5 of step 1g; the cases use
+  the default up direction). The horizontal translation can not be given, as the horizontal motion
+  is the reference frame velocity, which is the horizontal part of the linear velocity.
 
 The harness is `src/motion_rework_reference.rs`, which drives the FMU struct directly, as the other
 tests of the FMU.
@@ -89,6 +97,12 @@ step 11, which for the FMU was moved to step 1g of `plans/simulation_mode.md`.
 | `fmu_model_switch` | – | simulation_mode 1g |
 | `fmu_moving_average_heading_across_pi` | – | simulation_mode 1g |
 | `fmu_moving_average_heading_across_pi` | – | simulation_mode 1g, part 4 |
+| `fmu_added_mass_variable_time_steps` | – | simulation_mode 1g, part 5 |
+| `fmu_finite_difference_ship_translation_controller` | – | simulation_mode 1g, part 5 |
+| `fmu_given_body_velocity_as_freestream_degrees` | – | simulation_mode 1g, part 5 |
+| `fmu_given_world_velocity` | – | simulation_mode 1g, part 5 |
+| `fmu_model_switch` | – | simulation_mode 1g, part 5 |
+| `fmu_moving_average_heading_across_pi` | – | simulation_mode 1g, part 5 |
 
 `fmu_given_body_velocity_as_freestream_degrees` changed with bug fix 3 (step 5): the ship velocity
 is in the freestream and varies in time, and the wake points are now moved with the freestream of
@@ -107,3 +121,14 @@ turns quickly; without the filter, the old and the new FMU agree to below `1e-12
 again in part 4 of step 1g, when the filter started to average the rotations as quaternions
 instead of angle by angle, by up to `1e-3` of the scale of the forces and moments, as the roll and
 the heading change at the same time.
+
+In part 5 of step 1g, the heave input moves the sails vertically again, and the four cases with
+`translation_z` changed back: their `Body` outputs agree with the reference from before part 2 (the
+old FMU, with translation) to below `1e-12` of the scale of each series. The `Global` moments still
+differ from that reference, as the horizontal translation is not part of the pose. In
+`fmu_moving_average_heading_across_pi`, the filter now averages the angular velocity input (the
+finite difference of the raw rotation, from the harness) instead of the FMU taking the finite
+difference of the filtered rotation, which differs by up to `3e-2` of the scale of the forces;
+without the filter, the FMU before and after part 5 agree to below `1e-15`. In
+`fmu_given_body_velocity_as_freestream_degrees`, only the calculated linear velocity changed, as it
+now includes the reference frame velocity.

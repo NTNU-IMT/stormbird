@@ -58,10 +58,11 @@ impl StormbirdLiftingLineDynamic {
     /// that outputs for sails that are not in the new model are not left with old values.
     ///
     /// The motion of the ship is continuous across a switch, so the motion is moved from the old
-    /// model to the new, which keeps the velocities from finite differences correct. This is only
-    /// done when both models use the same rotation type, as the rotation angles otherwise have a
-    /// different meaning. Otherwise, the next time step sets the position with zero velocity, as in
-    /// the first time step of the FMU.
+    /// model to the new, which keeps the time history of the motion (e.g., for the debug velocities
+    /// from finite differences and the consistency residual) correct. This is only done when both
+    /// models use the same rotation type, as the rotation angles otherwise have a different
+    /// meaning. Otherwise, the next time step starts the time history again, as in the first time
+    /// step of the FMU, where the debug outputs are zero.
     pub fn activate_sail_model(&mut self, index: i32, time_offset: f64) -> Result<(), FmuError> {
         let mut new_model = sail_models::sail_model_template(&self.sail_model_templates, index)?
             .clone();

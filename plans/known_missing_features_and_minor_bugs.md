@@ -149,10 +149,11 @@ fixed, and mention the fix in the change log.
   - The complete sail model moves the ship horizontally (the ship direction is the horizontal part
     of the body `thrust_direction`), which is along a `Z` plane with the default `up_direction`,
     but not along an `X` or `Y` plane in general.
-  - The dynamic FMU has no translation input, and uses only the horizontal part of
-    `R (u, v, w)` as `U_ref`, so the wings never move vertically relative to a `Z` plane; the
-    vertical velocity is only felt by the sails. Roll and pitch still rotate the wings relative to
-    the plane, as for a water surface.
+  - The dynamic FMU uses only the horizontal part of `R (u, v, w)` as `U_ref`, so the world frame
+    never moves vertically relative to a `Z` plane, while the `heave` input (along the
+    `up_direction`, since 1g part 5 of `simulation_mode.md`, 2026-12-18) moves the wings vertically
+    relative to it, and roll and pitch rotate them relative to it, as for a water surface. A
+    symmetry plane at a deck that moves with the ship is not possible with the FMU.
   - Whether a wing end stands on the plane is given separately by the user, with
     `non_zero_circulation_at_ends` in the wing builder (used by the circulation corrections), and
     is not linked to the symmetry condition.
