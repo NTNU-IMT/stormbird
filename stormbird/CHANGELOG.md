@@ -3,6 +3,15 @@
 This file contains an overview of the changes made to the Stormbird Rust library. The other crates and packages in the repository have their own change logs.
 
 ## 0.15.0 - unreleased
+
+## Main goal
+This release is mostly about cleaning up the structure of the library. The overall goal is to reduce the risk of both user errors and developer errors in the future. The restructuring therefore focus on the following updates:
+
+- Introducing typestate patterns to the simulation model to clearly separate between dynamic and steady cases
+- A more explicit assumption on the coordinate system used, especially for dynamic cases
+
+This update therefore contains many breaking changes. However, the internal functionality should still work as before, it is mainly the way they are executed that is changed.
+
 ### Breaking changes
 - The geometry of the `LineForceModel` is split into three levels, with the frame given by the type (see the new frames below):
   - `reference_span_lines` and `reference_chord_vectors`: the geometry from the builder, in the body frame, before the local wing angles are applied. Replace `span_lines_local` and `chord_vectors_local_not_rotated`.
