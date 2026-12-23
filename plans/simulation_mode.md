@@ -1,5 +1,20 @@
 # Add simulation modes to the functionality
 
+> **Status (2026-12-23): in principle done.** All steps are implemented, committed and tested
+> (last commit `9a8dad9`, with all tests passing). The work of this plan is finished, apart from:
+>
+> 1. **The book**, which is tracked in `plans/book_v0.15.0_updates.md` and is updated last, for
+>    all of 0.15.0.
+> 2. **A review by the user of the decisions marked "to be reviewed by the user"** (listed under
+>    "What is left" below). They are implemented and tested, so the review is a confirmation;
+>    a decision that is changed needs its code, tests and change log entries changed too.
+> 3. One open decision for later, not needed for 0.15.0: a default damping factor that depends on
+>    the discretisation (see [Open decisions](#open-decisions)).
+>
+> The removal of the motion rework reference harness, which also covers the FMU copies, is tracked
+> in `plans/motion_rework.md`, step 12. The rest of this document is the history of the work:
+> the design, the decisions and the progress of each step.
+
 Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 
 **Current state** (updated 2026-12-23; the working tree was clean at HEAD `b38c897`, and all
@@ -48,8 +63,8 @@ and pass their tests. Step 1 is done.
 - Open decisions that are not tied to a step: see [Open decisions](#open-decisions) (a damping
   factor that depends on the discretisation).
 
-After this plan, the motion rework continues with its steps 11 (apart from the FMU part, done here
-as 1g) and 12 (see
+The motion rework steps 11 and 12 that followed this plan are also done (2026-12-23), apart from
+the removal of the reference harness (see
 [Relation to the motion rework](#relation-to-the-motion-rework)).
 
 **How the work is done:** collaboratively with the user, one small step (or commit) at a time:
@@ -788,7 +803,7 @@ regression, unless it is explained and added to this plan before it is accepted.
    - [x] 1c. cstormbird: two opaque types, the functions per mode, and `cstormbird.h` (with a
      generic core and thin wrappers instead of a macro, see [Step 1 decisions](#step-1-decisions),
      item 13).
-   - [ ] 1d. FMU: **replaced** (decided with the user, 2026-12-09): the FMU is not given a temporary
+   - [x] 1d. FMU: **replaced by 1e and 1f, which are done** (decided with the user, 2026-12-09): the FMU is not given a temporary
      internal enum; it is left as it is (not compiling) until it is split into the two FMUs in a
      dedicated step (1e and 1f), when everything else is ready. stormbird_setup only writes the
      builder JSON, which does not depend on the mode, and is not affected.

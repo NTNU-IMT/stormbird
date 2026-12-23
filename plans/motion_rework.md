@@ -1,5 +1,21 @@
 # Rework of the motion functionality
 
+> **Status (2026-12-23): in principle done.** Steps 0–11 are implemented, committed and tested,
+> and step 12 is done apart from its last item (last commit `9a8dad9`, with all tests passing).
+> There are no open decisions. The work of this plan is finished, apart from:
+>
+> 1. **The book**, which is tracked in `plans/book_v0.15.0_updates.md` and is updated last, for
+>    all of 0.15.0.
+> 2. **A review by the user of the design decisions** made during the implementation, if wanted.
+>    They are implemented and tested, so the review is a confirmation.
+> 3. **The removal of the reference harness** (step 12, last item), which is done deliberately
+>    last, when the user is happy with the rest of 0.15.0: until then, it shows whether later
+>    changes, e.g. from the review, change the results.
+>
+> Issues found during the work that are deferred to later versions are in
+> `plans/known_missing_features_and_minor_bugs.md`. The rest of this document is the history of
+> the work: the design, the decisions and the progress of each step.
+
 Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 
 **Current state:** plan written and all open decisions settled (2026-12-07), reviewed for unclear
