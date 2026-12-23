@@ -2,8 +2,8 @@
 
 Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
 
-**Current state** (updated 2026-12-13, at the end of a session, after step 1 was finished with
-1e–1g; the working tree is clean, nothing is pushed):
+**Current state** (updated 2026-12-23; the working tree was clean at HEAD `b38c897`, and all
+tests pass there: stormbird, `stormbird_fmu_common`, both FMUs and cstormbird):
 
 - **Plan:** written with the user (2026-12-08 and 2026-12-09): the typestate pattern, the scope,
   the builders with mode-dependent defaults, the interfaces (including the split into two FMUs)
@@ -22,8 +22,10 @@ Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
   `set_pose` / `set_motion`), `18905e5` (1b and 1c), `f3961e0` (2a and 2b), `c6be8db` (2c),
   `b202566` (2d), `818bed9` and `2a48ed4` (2e), `7ba045f` (interfaces of step 2), `1589dab`
   (step 3), `d3f226c` (step 4), `1b8ae3d` (1e and 1f), `cc60f50`, `8dce8ce` and `ef789bd` (1g
-  parts 1–3), `a6bdddc` (1g part 4). 1g part 5 (the rewrite of the motion inputs of the
-  dynamic FMU, item 25) is done in the working tree, not committed yet (2026-12-18).
+  parts 1–3), `a6bdddc` (1g part 4), `0e40f2c` (1g part 5, the rewrite of the motion inputs of
+  the dynamic FMU, item 25). Also `e95df23` (2026-12-18): the symmetry plane checks that were
+  added during the rework are removed again (both plans and `known_missing_features_and_minor_bugs.md`
+  are updated for it).
 
 **What does not compile at the moment:** nothing. Since 1e and 1f, the old lifting line FMU is
 split into the dynamic FMU, `stormbird_lifting_line_dynamic`, and the steady FMU,
@@ -32,18 +34,19 @@ and pass their tests. Step 1 is done.
 
 **What is left**, in an order chosen by the user:
 
-- **Step 5: the book, change logs and the known-bugs list.** This is the next step. The notes for
-  the book collected in each step are listed under step 5 in [Steps](#steps), including the FMU
-  chapters after 1e–1g. Settle the scope with the user at the start (see
-  [Relation to the motion rework](#relation-to-the-motion-rework): only the chapters that this
-  plan changes, or also the parts that are outdated because of the motion rework).
+- **Step 5: change logs and the known-bugs list.** This is the next step. **The book is no longer
+  part of this plan** (decided with the user, 2026-12-23): all book updates, including the notes
+  collected in the steps of this plan, are tracked in `plans/book_v0.15.0_updates.md`, and the
+  book is updated last, after the other work of 0.15.0.
 - **Decisions to be reviewed by the user.** Decisions made during the implementation are marked
-  "to be reviewed by the user" in the decisions and progress sections. None of them blocks step 5,
-  but they should be gone through with the user before the plan is closed: step 1 decisions (the
-  lists after 1a part 1 and 1c, items 21 and 24, and the 1b/1c progress notes), step 2 (the lists
-  of 2a, 2b and the interfaces), step 3 and step 4. The newest, from 1g, are in item 24.
-- Open decisions that are not tied to a step: see [Open decisions](#open-decisions) (the default
-  damping factor of the iterative solver, and other mode-dependent defaults).
+  "to be reviewed by the user" in the decisions and progress sections. They should be gone through
+  with the user before the plan is closed: step 1 decisions (the lists after 1a part 1 and 1c,
+  items 21, 24 and 25, and the 1b/1c and 1e/1f progress notes), step 2 (the lists of 2a, 2b and
+  the interfaces, items 39–45), step 3 (items 7–12) and step 4 (items 14–19). The newest are in
+  item 25 (the angular FMU outputs follow `angles_in_degrees`) and item 24 (after an error, the
+  calculated velocity and residual outputs keep their last values).
+- Open decisions that are not tied to a step: see [Open decisions](#open-decisions) (a damping
+  factor that depends on the discretisation).
 
 After this plan, the motion rework continues with its steps 11 (apart from the FMU part, done here
 as 1g) and 12 (see
@@ -80,8 +83,8 @@ Anyone (person or agent) who starts on a step reads, in this order:
    `lifting_line/complete_sail_model.md`, `utils/control_system.md`,
    `sectional_models/dynamic_stall.md`, and the interface chapters under `different_versions/`.
    **The book is outdated** in several places (it describes the code before the motion rework).
-   Where the book and the plans disagree, **the plans win**; differences are noted for the book
-   update in step 5.
+   Where the book and the plans disagree, **the plans win**; differences are added to
+   `plans/book_v0.15.0_updates.md`.
 4. The relevant items in `plans/known_missing_features_and_minor_bugs.md`, in particular "No
    explicit separation between steady and dynamic simulations".
 
@@ -632,6 +635,10 @@ in another mode, and serde defaults with generic parameters are awkward).
 
 **Consequences:**
 
+(As implemented in 2e: the dynamic damping factor is 0.05, not 0.25, see
+[Step 2 decisions](#step-2-decisions), item 38, and `SimulationSettings` keeps its variants, items
+30 and 37. The text below is the plan as written before 2e.)
+
 - **New dynamic defaults (intended, decided with the user 2026-12-08).** This is one of the
   purposes of the update (see the motivation in [Goal](#goal)): time-domain simulations with the
   iterative solver get dynamic defaults (20 iterations per time step and a damping factor of 0.25,
@@ -876,60 +883,21 @@ regression, unless it is explained and added to this plan before it is accepted.
      states stored in the force input. No change in results.
    - [x] 4b. The `check_settings` rule against dynamic stall with the quasi-steady wake is removed
      (Rust and stormbird_setup).
-5. [ ] **Book, change logs and known-bugs list.** In particular `lifting_line/simulation_overview.md`,
-   `lifting_line/complete_sail_model.md`, `utils/control_system.md`,
-   `sectional_models/dynamic_stall.md` and the interface chapters, and the item about the missing
-   separation in `known_missing_features_and_minor_bugs.md`.
-
-   The change logs are already updated in each step (the `0.15.0 - unreleased` entries), so in
-   this step they are only read through for consistency. Notes for the book collected so far
-   (the progress sections of the earlier steps also list what was not updated):
-   - From step 4 (see [Step 4 progress](#step-4-progress)):
-     - `sectional_models/dynamic_stall.md`: "Usage" says that dynamic stall with quasi-steady
-       settings gives an error (now allowed: used in the dynamic mode with both wake types, and
-       allowed but unused in the steady mode); "Internal state and time stepping" describes the
-       old `DynamicStallModel` with the state per wing in the line force model (now
-       `DynamicStallParameters` in the line force model and one `DynamicStallState` per model,
-       owned by `Simulation<Dynamic>` and the `ActuatorLine`), the time step "in the dynamic
-       stall models", the forces "with the same state as in the solver" and the update "based on
-       the angles of attack ... in the force input" (now: evaluated once in the force input,
-       stored in `SectionalForcesInput::dynamic_stall_states`, and committed from there), and the
-       reset in the steady functions of the complete sail model (removed in 2d; a steady
-       simulation has no state); `DynamicStallModel::deficiency_function` is now
-       `DynamicStallParameters::deficiency_function`.
-     - `line_model/building_line_model.md` (around line 86): "only used in dynamic lifting line
-       simulations" is still right, but should say that it is allowed and unused in the steady
-       mode, and with both wake types in the dynamic mode.
-     - `line_model/circulation_strength.md` (around line 49): the velocity is still given to the
-       lift coefficients for the circulation, but the force coefficients after the solve take the
-       evaluated dynamic stall inputs, and the state is an explicit argument.
-     - `actuator_line/simulation_overview.md` (around line 47): the state is owned by the actuator
-       line, and committed from the force input of the last result.
-     - `line_model/move_line_models.md` (around line 42): the force input also holds the evaluated
-       dynamic stall states (only with a dynamic stall state).
-   - From steps 1e–1g (the READMEs and change logs of the two FMUs, of `stormbird_fmu_common` and
-     of stormbird_setup are up to date, and are the source for the book):
-     - `different_versions/fmu_version.md`: describes the single FMU `stormbird_lifting_line` /
-       `StormbirdLiftingLine.fmu` with its old parameters file (`steady_state`,
-       `steady_state_optimize_loading`, `motion_velocity_in_body_fixed_frame`,
-       `use_motion_velocity_linear_as_freestream`). Now two FMUs: `stormbird_lifting_line_steady`
-       (`StormbirdLiftingLineSteady.fmu`: `ship_speed` and rotation inputs, `optimize_loading`,
-       body-frame outputs) and `stormbird_lifting_line_dynamic`
-       (`StormbirdLiftingLineDynamic.fmu`: rotation, body-fixed (u, v, w) and (p, q, r), no
-       translation, the horizontal part of the linear velocity as the reference frame velocity,
-       body-frame outputs, `motion_consistency_residual_angular`, quaternion averaging in the input
-       filter, the dynamic solver defaults), and the Python classes
-       `LiftingLineSteadyFmuParameters` and `LiftingLineDynamicFmuParameters`. The links to the
-       source folder must point to the new crates.
-     - `different_versions/versions_intro.md` (line 7): names the `StormbirdLiftingLine` FMU.
-     - `line_model/move_line_models.md` (around line 44): says the FMU converts body-fixed
-       velocities with `motion_velocity_in_body_fixed_frame` (removed; the inputs are always
-       body-fixed). The rest of that paragraph describes `RigidBodyMotion`, which the motion
-       rework replaced (motion rework step 12, or here if the scope includes it).
-   - `known_missing_features_and_minor_bugs.md`: the item "No explicit separation between steady
-     and dynamic simulations" is solved by steps 1–4 and the FMU split (1e–1g), and the
-     item "Steady-state simulations retain added-mass history" mentions the dynamic stall reset in
-     the steady calls, which no longer exists; check both against the current code.
+5. [ ] **Change logs, known-bugs list and README check.** (The book was part of this step until
+   2026-12-23; it is now tracked in `plans/book_v0.15.0_updates.md`, which also holds the book
+   notes that were collected here, and is done last.)
+   - [ ] Change logs: they are updated in each step (the `0.15.0 - unreleased` entries), so they
+     are only read through for consistency with the final API (names per mode, removed functions,
+     the FMU inputs after 1g part 5, the removed symmetry plane checks).
+   - [ ] `known_missing_features_and_minor_bugs.md`: the item "No explicit separation between
+     steady and dynamic simulations" is solved by steps 1–4 and the FMU split (1e–1g), and the item
+     "Steady-state simulations retain added-mass history" (bug 9 of the motion rework) mentions the
+     dynamic stall reset in the steady calls, which no longer exists; check both against the
+     current code and remove them (together with the motion rework items, motion rework step 12).
+   - [ ] READMEs of the interfaces against the final names: found in the review of 2026-12-23,
+     `interfaces/cstormbird/README.md` (lines 89 and 92) still names
+     `lifting_line_simulation_set_motion` and `LiftingLineSimulation`, now
+     `lifting_line_simulation_dynamic_set_motion` and `LiftingLineSimulationDynamic` (item 39).
 
 ### Step 0 decisions
 
@@ -1242,7 +1210,7 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
   - Change logs of pystormbird and cstormbird: a new breaking-change entry, and the earlier
     0.15.0 entries that named the old class or functions.
   - Not built: the lifting line FMU (see 1d).
-- [x] 2026-12-13, 1e (not committed yet): the shared crate and the dynamic FMU (items 17, 18 and
+- [x] 2026-12-13, 1e (commit `1b8ae3d`, together with 1f): the shared crate and the dynamic FMU (items 17, 18 and
   20).
   - `interfaces/fmus/stormbird_fmu_common` (new library crate, path dependencies, not published):
     `error_codes` (moved from the FMU, with the new `run_guarded` for the `catch_unwind` pattern
@@ -1282,7 +1250,7 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
     new solver defaults of the dynamic mode, stormbird_setup, and the list in the root change
     log). The dynamic FMU README already points to the steady FMU, which follows in 1f.
   - Not updated: the book (step 5).
-- [x] 2026-12-13, 1f (not committed yet): the steady FMU, `interfaces/fmus/stormbird_lifting_line_steady`
+- [x] 2026-12-13, 1f (commit `1b8ae3d`, together with 1e): the steady FMU, `interfaces/fmus/stormbird_lifting_line_steady`
   (items 19, 20 and 22).
   - `StormbirdLiftingLineSteady`, built with `build::<Steady>()` (a dynamic wake gives error
     code 3 from Stormbird). Parameter: `parameters_path`. Inputs: the wind, `ship_speed`,
@@ -1390,7 +1358,7 @@ Settled with the user (2026-12-13), at the start of the FMU split (this settles 
     and heading change at the same time, so the two averages differ at second order), and is
     regenerated with the reason in the manifest. README and change logs (FMU and stormath)
     updated. The steady FMU and the shared crate still pass.
-  - [x] 2026-12-18, part 5, rewrite of the motion inputs (item 25), not committed yet: the
+  - [x] 2026-12-18, part 5, rewrite of the motion inputs (item 25), commit `0e40f2c`: the
     `heave` input (translation along the up direction), the renamed velocity inputs, always used,
     `use_motion_velocity` removed, the debug outputs `calculated_motion_velocity_linear_*` (back)
     and `motion_consistency_residual_linear` (new), and the heave in the input filters. Tests:
@@ -2061,8 +2029,8 @@ Decided during the implementation (to be reviewed by the user):
 The remaining steps of the motion rework are step 11 (interfaces) and step 12 (book, change logs,
 removal of the reference harness). Decided with the user (2026-12-08):
 
-- **This plan, including its book update (step 5), is done before motion rework steps 11 and
-  12.** Step 11 would otherwise finalise the FMU, Python and C APIs around `steady_mode`,
+- **This plan is done before motion rework steps 11 and 12** (the book update of both plans is
+  moved to `plans/book_v0.15.0_updates.md`, 2026-12-23, and is done after both). Step 11 would otherwise finalise the FMU, Python and C APIs around `steady_mode`,
   `do_steady_state_step` and the FMU `steady_state` mapping, which this plan replaces. The interface
   changes of this plan are therefore made directly, and steps 11 and 12 start from the API and the
   book that this plan leaves. The FMU work of step 11 then only concerns the dynamic FMU (see
@@ -2079,9 +2047,8 @@ removal of the reference harness). Decided with the user (2026-12-08):
   `src/motion_rework_reference.rs` and `reference_data/motion_rework/`; their adapters map the old
   FMU inputs of the cases to the new inputs, and the manifests record the references that were
   regenerated in 1g, with the reasons).
-- The book update in step 5 covers the chapters that this plan changes. Where those chapters are
-  also outdated because of the motion rework, they can be updated at the same time; the rest of
-  the book update of the motion rework stays in its step 12.
+- ~~The book update in step 5 covers the chapters that this plan changes.~~ (Replaced 2026-12-23:
+  the book updates of both plans are tracked together in `plans/book_v0.15.0_updates.md`.)
 
 ## Open decisions
 
@@ -2094,21 +2061,18 @@ removal of the reference harness). Decided with the user (2026-12-08):
 - (Settled 2026-12-10: no setting is rejected by the mode, see
   [Settings and the mode](#settings-and-the-mode).)
 - (Settled 2026-12-13: no steady-state update of the dynamic wake. The steady mode only uses the
-  quasi-steady wake, `steady_state_strength_update` stays a setting of the dynamic wake, and
-  `previous_circulation_strength` stays in both modes, see
-  [Step 2 decisions](#step-2-decisions), items 17–23.)
+  quasi-steady wake, and `steady_state_strength_update` stays a setting of the dynamic wake, see
+  [Step 2 decisions](#step-2-decisions), items 17–23. `previous_circulation_strength` is dynamic
+  only, items 24 and 26.)
 - (Settled 2026-12-13: the check in `SimulationBuilder::check_settings` that rejected dynamic
   stall with `SimulationSettings::QuasiSteady` is removed, and a steady simulation has no dynamic
   stall state, see [Step 4 decisions](#step-4-decisions), item 3.)
 - A default damping factor of the iterative solver that depends on the discretisation (the width
   of the strips relative to the chord), as a fixed default only converges below a limit (see
   [Step 2 decisions](#step-2-decisions), item 38). To be revisited by the user later.
-- Mode-dependent defaults (settled 2026-12-13 for the solver, see
-  [Step 2 decisions](#step-2-decisions), items 32–38; see [Builders and mode-dependent defaults](#builders-and-mode-dependent-defaults)):
-  - the default solver variant per mode (today `Linearized` with a quasi-steady wake and
-    `Iterative` with a dynamic wake, i.e., tied to the wake type, not the mode);
-  - whether `SimulationSettings` is reshaped into a wake builder and one `SolverBuilder` (breaking
-    change of the setup JSON), and in which step;
-  - which other building blocks need mode-dependent defaults (to be listed when each structure gets
-    its mode).
+- (Settled 2026-12-13: the mode-dependent defaults of the solver, see
+  [Step 2 decisions](#step-2-decisions), items 30 and 32–38: the default solver is `Linearized`
+  in the steady mode and `Iterative` in the dynamic mode, and `SimulationSettings` keeps its
+  `QuasiSteady` / `Dynamic` variants, which only choose the wake. No other building block got
+  mode-dependent defaults in steps 3 and 4; the controller got damping factors instead, step 3.)
 - (Settled 2026-12-13: the two FMUs, see [Step 1 decisions](#step-1-decisions), items 17–23.)

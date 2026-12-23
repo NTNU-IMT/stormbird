@@ -40,8 +40,15 @@ frame velocity. The FMU is also split into a steady and a dynamic FMU there. **T
 body-fixed motion inputs, the angular consistency residual output and the quaternion averaging.
 The FMU reference harness now exists in both FMU crates, with adapters from the old case inputs,
 and the references regenerated in 1g are listed with their reasons in each manifest. Step 11
-starts after `plans/simulation_mode.md` is done (its step 5, the book, is left), with the other
-parts of step 11.
+starts after `plans/simulation_mode.md` is done (its step 5 is left), with the other parts of
+step 11.
+**Update 2026-12-23:** both plans were reviewed against the code (all tests pass at `b38c897`). The
+"What changes" checkboxes are brought up to date (the items of step 8 and the FMU were done, but
+not ticked), and what is left of steps 11 and 12 is listed in the steps, with the findings of the
+review. **The book is no longer part of step 12**: all book updates of 0.15.0 are tracked in
+`plans/book_v0.15.0_updates.md`, and are done last, after both plans and the other changes of the
+version. The symmetry plane checks that were added in steps 4 and 8 are removed again (commit
+`e95df23`, 2026-12-18, see [Reference frame velocity](#reference-frame-velocity)).
 New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
@@ -59,8 +66,9 @@ Anyone (person or agent) who starts on a step reads, in this order:
 conventions that the code is built on, but several of the things it documents are changed by this
 plan (e.g., `output_coordinate_system`, the motion setters, the global geometry, and
 `use_motion_velocity_linear_as_freestream`). Where the book and the plan disagree, **the plan
-wins**: the new code must not be changed back to match the book. The book is updated in step 12;
-differences that are found during a step are noted for that update.
+wins**: the new code must not be changed back to match the book. The book is updated last, after
+this plan and `plans/simulation_mode.md` (moved out of step 12, 2026-12-23); differences that are
+found during a step are added to `plans/book_v0.15.0_updates.md`.
 
 **Update the change logs while working.** The versions are already bumped (stormbird and its
 interfaces 0.15.0, stormath, stormflow and pystormflow 0.6.0), and every crate and package has a
@@ -912,17 +920,18 @@ that moving wings later only need the motion input and an update of the affected
     `CoordinateSystem::Global` arguments.
   - [x] `wake/*`, `frozen_wake`: world snapshot as input, frozen wake rotated to the body frame;
     align freestream samples with the points they advance (known bug).
-  - [ ] `complete_sail_model`: ship velocity through the reference frame velocity; corrections on
+  - [x] `complete_sail_model`: ship velocity through the reference frame velocity; corrections on
     the felt velocity; steady-state calls bypass the tracker; `thrust_direction` in the body frame.
+    (Step 8; the steady-state calls are the steady mode of `plans/simulation_mode.md` since then.)
 - `wind/environment.rs`
-  - [ ] Wind field stays world frame. `zero_direction_vector`, `wind_rotation_axis`,
+  - [x] Wind field stays world frame. `zero_direction_vector`, `wind_rotation_axis`,
     `up_direction` and the water plane height are world-frame quantities that define the wind
     (decided).
-  - [ ] Separate the two ship-related roles of `zero_direction_vector`: the scalar ship velocity
+  - [x] (Step 8.) Separate the two ship-related roles of `zero_direction_vector`: the scalar ship velocity
     along the body-frame `thrust_direction`, and a body-frame reference direction and rotation
     axis for the inflow corrections, see [Wind and ship directions](#wind-and-ship-directions).
 - `controller`
-  - [ ] Inputs from the body-frame felt velocity; the freestream-based path uses the same felt
+  - [x] (Step 8.) Inputs from the body-frame felt velocity; the freestream-based path uses the same felt
     velocity function as the solver.
 - `actuator_line`
   - [x] Identity pose built in (step 10: a fixed pose from the builder, see
@@ -932,8 +941,14 @@ that moving wings later only need the motion input and an update of the affected
 ### Interfaces, stormflow and docs
 
 - [~] pystormbird: replace the motion setters with the motion input; results conversion helpers.
-- [x] cstormbird (and `cstormbird.h`): same, replacing the seven motion functions.
-- [ ] FMU: **moved to `plans/simulation_mode.md`, step 1g, with a simplified design** (2026-12-13,
+  (Done: `set_motion`, `to_world()`. **Left:** the `motion` field of the result (pose, body
+  velocities, reference frame velocity, consistency residual, wing angle rates) has no getter, so
+  Python users can not check the residual; to be decided with the user, see step 11.)
+- [x] cstormbird (and `cstormbird.h`): same, replacing the seven motion functions. (As for
+  pystormbird, the `motion` field of the result has no C functions; decided together with
+  pystormbird in step 11.)
+- [x] FMU: **moved to `plans/simulation_mode.md`, step 1g, with a simplified design** (done,
+  2026-12-18; 1g part 5 brought back the heave and removed `use_motion_velocity`, see its item 25) (2026-12-13,
   see its Step 1 decisions, item 23): body-fixed inputs only, no translation inputs, the linear
   velocity always as the reference frame velocity (its horizontal part), `use_motion_velocity`
   kept, body-frame outputs, the angular consistency residual, and the quaternion averaging. The
@@ -974,19 +989,24 @@ that moving wings later only need the motion input and an update of the affected
     `switching_gives_the_same_result_as_a_fresh_start` must still pass.
   - Moving average filter on the new inputs, with the rotations averaged as quaternions.
   - Check the FMU tests that depend on the output coordinate system.
-- [ ] (Step 8, see [Step 8 decisions](#step-8-decisions).) stormbird_setup: the inflow-correction
+- [x] (Step 8, see [Step 8 decisions](#step-8-decisions).) stormbird_setup: the inflow-correction
   tools (`InflowCorrectionsSingleDirection
   .from_simulation_result` and the tuning from measured forces) must use the body-frame reference
   direction of the corrections and the ship velocity along `thrust_direction`, instead of
   `zero_direction_vector`; add the new reference direction and axis to the corrections setup.
-- [ ] stormbird_setup: remove `output_coordinate_system` (done in step 6), add the optional wing
+- [~] stormbird_setup: remove `output_coordinate_system` (done in step 6), add the optional wing
   rotation axis to the wing builder (done in step 3, decided with the user as it is small), update
-  FMU setup, and update the result classes to the new `SimulationResult`
-  format (pose as quaternion and Euler angles, body velocities, reference frame velocity,
-  consistency residual, no coordinate system), with the `to_world()` helper.
+  FMU setup (done in `plans/simulation_mode.md`, 1e–1g), and update the result classes to the new
+  `SimulationResult` format (pose as quaternion and Euler angles, body velocities, reference frame
+  velocity, consistency residual, no coordinate system), with the `to_world()` helper. **Found in
+  the review of 2026-12-23:** stormbird_setup has no result classes (results are read with
+  pystormbird's `SimulationResult`, which has `to_world()`), so there is nothing to update; to be
+  confirmed with the user whether the item is closed, or whether result classes are wanted.
 - [ ] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose.
-- [ ] Book: rewrite `line_model/move_line_models.md`, and update force calculations, velocity
-  input, wake, complete sail model, FMU, Python and C interface chapters.
+  (Both build and their Rust tests pass in every step, but a check of the results has not been
+  recorded.)
+- [ ] Book: **moved to `plans/book_v0.15.0_updates.md`** (2026-12-23), which tracks all book
+  updates of 0.15.0, including the notes from the steps of this plan. Done after the other work.
 - [ ] Change logs (stormath, stormbird, interfaces): final review of the unreleased entries, which
   are filled in during each step (see [Before starting a step](#before-starting-a-step)).
 - [ ] `known_missing_features_and_minor_bugs.md`: remove the items that are fixed, and add the
@@ -1222,13 +1242,46 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
 9. [x] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers), so that
    there is one way to rotate, see [Step 9 end state](#step-9-end-state).
 10. [x] Actuator line boundaries (identity pose). Bug fix 10.
-11. [ ] Interfaces: the remaining interface work that is not forced by an earlier API change
-    (new FMU parameters and the replacement of `use_motion_velocity_linear_as_freestream`, the
-    consistency residual output, stormbird_setup, the FMU and Python reference comparison), and
-    the stormflow and OpenFOAM checks. (The FMU parts, including the FMU reference comparison
-    and the FMU classes of stormbird_setup, moved to `plans/simulation_mode.md`, step 1g.)
-12. [ ] Book, change logs, known-bugs list. Check that the permanent tests cover each kind of
-    reference case, then remove the reference harness.
+11. [ ] Interfaces: the remaining interface work that is not forced by an earlier API change,
+    and the stormflow and OpenFOAM checks. (The FMU parts, including the FMU reference comparison
+    and the FMU classes of stormbird_setup, moved to `plans/simulation_mode.md`, step 1g, and are
+    done. The Python reference comparison has been run in every step since step 4, and needs no
+    separate work.) Left, as found in the review of 2026-12-23:
+    - [ ] The `motion` field of `SimulationResult` in pystormbird and cstormbird (see
+      [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs)): add getters (with the
+      `.pyi` stubs), or leave it to the JSON output; to be decided with the user.
+    - [ ] stormbird_setup result classes: none exist; close the item or decide that they are
+      wanted (to be confirmed with the user).
+    - [ ] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose
+      (and with a fixed builder pose, step 10), and record the check here.
+12. [ ] Change logs, known-bugs list, and the removal of the reference harness. (The book was part
+    of this step until 2026-12-23; it is now tracked in `plans/book_v0.15.0_updates.md`.)
+    - [ ] Change logs: final review of the unreleased entries (see
+      [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs)). Found in the review of
+      2026-12-23: the "Main goal" heading at the top of the stormbird 0.15.0 entry is at the same
+      level (`##`) as the version headings.
+    - [ ] `known_missing_features_and_minor_bugs.md`: remove the fixed items (bugs 1–4 and 6–10
+      of the [bug table](#known-bugs-addressed-by-this-update), and "Awkward motion
+      definitions"); add the limitations of the added-mass model (see
+      [Flow acceleration for added mass](#flow-acceleration-for-added-mass)), and the open point
+      from step 7 that the result helpers `felt_*_velocity_minus_rotational_motion` do not remove
+      the wing angle term, if the user decides to keep it as it is.
+    - [ ] Check that each kind of reference case is covered by a permanent test (see
+      [Verification](#verification)), and add the missing tests. Found in the review of
+      2026-12-23: no permanent test for a ship with constant velocity given only through the
+      initial reference frame velocity in the builder (no `set_motion`, true wind as the
+      freestream), against the same case as apparent wind with `U_ref = 0` (same forces, and the
+      same dynamic wake relative to the ship); today only the reference case
+      `dyn_ship_velocity_as_reference_frame` covers it. The other verification items have
+      permanent tests (`lifting_line/tests/motion_input.rs`, `wake_convection.rs`,
+      `body_frame_results.rs`, `inflow_corrections.rs`, `wing_angle_motion.rs`,
+      `added_mass_steady_turn.rs`, `line_force_model/tests/motion.rs` and the tracker tests).
+    - [ ] Remove the reference harness: the stormbird harness (`stormbird/src/lifting_line/tests/motion_rework_reference/`
+      and `stormbird/src/lifting_line/tests/reference_data/motion_rework/`), the two FMU copies (`src/motion_rework_reference.rs`
+      and `reference_data/motion_rework/` in `stormbird_lifting_line_steady` and
+      `stormbird_lifting_line_dynamic`), and the Python reference
+      (`interfaces/pystormbird/reference_data/motion_rework/`). The tag
+      `motion-rework-reference` keeps them available.
 
 #### Order of steps 7–9
 

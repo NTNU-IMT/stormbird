@@ -9,5 +9,9 @@ Plans for ongoing work, written so that the work can continue across machines an
 - [motion_rework.md](motion_rework.md): rework of the motion functionality, with a body-frame
   core model, a world frame for the wind, wakes and symmetry plane, a single motion input, and
   motion from changing wing angles.
-- [known_missing_features.md](known_missing_features.md): known issues and missing features that
-  are deferred to later versions, with ideas for the fixes.
+- [simulation_mode.md](simulation_mode.md): explicit steady and dynamic simulation modes with the
+  typestate pattern, one type per mode in the interfaces, and a steady and a dynamic FMU.
+- [book_v0.15.0_updates.md](book_v0.15.0_updates.md): tracking list of the updates that the book
+  needs for version 0.15.0, done after the other work of the version.
+- [known_missing_features_and_minor_bugs.md](known_missing_features_and_minor_bugs.md): known
+  issues and missing features that are deferred to later versions, with ideas for the fixes.

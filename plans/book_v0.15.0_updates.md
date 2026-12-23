@@ -1,0 +1,232 @@
+# Book updates for version 0.15.0
+
+Status legend: `[x]` done, `[~]` in progress, `[ ]` not started.
+
+**Purpose.** This document collects the updates that the book (`book/src/`) needs because of
+the changes in version 0.15.0, so that none of them is forgotten. It is a **tracking list, not a
+plan**: how the book is updated (structure, scope, rewrites versus small edits) is decided by the
+user when the work starts, and this document is then extended with those decisions.
+
+**The book is updated last**, after the other plans (`motion_rework.md`, `simulation_mode.md`) and
+the other changes of 0.15.0 are done. Until then, new items are added here whenever a change makes
+the book out of date, instead of being written into the other plans. The sources of truth for the
+new behaviour are the code, the change logs (`## 0.15.0 - unreleased` and `## 0.6.0 - unreleased`
+entries) and the README files of the interfaces, which are kept up to date with the code.
+
+Each item names its source: **MR** is `plans/motion_rework.md` (step number), **SM** is
+`plans/simulation_mode.md` (step number).
+
+## General, across chapters
+
+- [ ] New names of the types and functions per simulation mode, in all examples and text (SM 1–2):
+  Rust `CompleteSailModel<Steady>` / `<Dynamic>` and `Simulation<Steady>` / `<Dynamic>` with
+  `build::<M>()`; Python `CompleteSailModelSteady` / `CompleteSailModelDynamic` and
+  `SimulationSteady` / `SimulationDynamic`; C `CompleteSailModelSteady*` / `CompleteSailModelDynamic*`
+  and `LiftingLineSimulationSteady*` / `LiftingLineSimulationDynamic*` with the function prefixes
+  per mode. The old names (`CompleteSailModel`, `Simulation`, `simulate_steady_state_condition*`,
+  `do_steady_state_step`, `steady_mode`) are gone.
+- [ ] A description of the two simulation modes (SM 0–4): what `Steady` and `Dynamic` mean, which
+  structures have a mode (complete sail model, simulation, controller), which stay mode-free (line
+  force model, wind environment, solvers, wakes, actuator line), that settings are allowed and
+  unused in a mode where they do not matter, and the one exception (a dynamic wake in the steady
+  mode is an error). Where in the book this goes is to be decided.
+- [ ] Frames and motion (MR, design sections): the world frame (possibly moving with the reference
+  frame velocity `U_ref`) and the body frame, the pose as the only bridge, results always in the
+  body frame with moments about the body origin, and `to_world()` for the world frame.
+- [ ] Remove `output_coordinate_system`, `CoordinateSystem` and the `Global`/`Body` output choice
+  everywhere (MR 6).
+- [ ] Remove the `RigidBodyMotion` struct and the `rigid_body_motion` field everywhere (MR 4, 9).
+- [ ] The `SpatialVector` Euler-angle rotation functions are removed from stormath; rotations use
+  the `rotation` and `frame` modules (MR 9).
+- [ ] The result JSON format: `motion` (pose as a quaternion with the Euler angles, body
+  velocities, reference frame velocity, consistency residual, wing angle rates) instead of
+  `rigid_body_motion`; no `coordinate_system` tags; `dynamic_stall_states` in the force input
+  (MR 4, 6, 7; SM 4).
+
+## Different versions (`different_versions/`)
+
+- [ ] `versions_intro.md` (line 7): names the single `StormbirdLiftingLine` FMU; now two FMUs
+  (SM 1e–1f).
+- [ ] `io_overview.md`: check against the new motion input and the body-frame results (MR, common
+  chapter).
+- [ ] `python_interface.md` (MR 4–8, SM 1b, 2):
+  - the class names per mode (see General);
+  - `SimulationDynamic.set_motion(translation, rotation, body_velocity=..., velocity_linear,
+    velocity_angular, velocity_in_body_frame, reference_frame_velocity)` replaces the seven
+    motion setters; `reference_frame_velocity` property; `restart()`;
+  - `SimulationSteady.set_pose` and `solve(freestream, reference_frame_velocity=...)`;
+  - `reset_previous_circulation_strength` is removed;
+  - `SimulationResult.to_world()`; results in the body frame;
+  - `set_motion` on the dynamic complete sail model, `ship_speed` arguments,
+    `reference_frame_velocity_from_ship_speed`, the `_with_reference_frame_velocity` steady
+    methods (replace `_with_ship_velocity_vector`), and `Simulation*.set_inflow_corrections`;
+  - `LineForceModel.angles_of_attack` and `circulation_strength` take world axes.
+- [ ] `c_interface.md` (MR 4–8, SM 1c, 2): the same changes for C: the opaque types and prefixes
+  per mode, `lifting_line_simulation_dynamic_set_motion` with the `STORMBIRD_BODY_VELOCITY_*`
+  constants, `..._restart`, `..._has_dynamic_wake` (dynamic only), the steady `set_pose` and
+  `solve`, `simulation_result_to_world`, `complete_sail_model_dynamic_set_motion`, and the removed
+  `_with_ship_velocity_vector` and `reset_previous_circulation_strength` functions. The cstormbird
+  README is up to date and can be used as the source.
+- [ ] `fmu_version.md` (MR 11, SM 1e–1g; the FMU READMEs and change logs are the source): rewrite
+  for two FMUs:
+  - `stormbird_lifting_line_steady` (`StormbirdLiftingLineSteady.fmu`): `ship_speed` and
+    `rotation_x/y/z` inputs, `optimize_loading`, body-frame outputs, no time-domain parameters;
+  - `stormbird_lifting_line_dynamic` (`StormbirdLiftingLineDynamic.fmu`): `rotation_x/y/z`,
+    `heave` (along the `up_direction` of the wind environment, in world axes, positive up),
+    `velocity_surge/sway/heave` (u, v, w in body axes) and `angular_velocity_roll/pitch/yaw`
+    (p, q, r in body axes, not Euler angle rates), always used as given velocities; the
+    horizontal part of `R (u, v, w)` is the reference frame velocity; the debug outputs
+    `calculated_motion_velocity_linear/angular_*` (finite differences, body axes) and
+    `motion_consistency_residual_linear/angular`; the angular outputs follow `angles_in_degrees`;
+    quaternion averaging in the input filter (also the heave); body-frame outputs; the dynamic
+    solver defaults;
+  - removed: `steady_state`, `steady_state_optimize_loading`, `use_motion_velocity`,
+    `motion_velocity_in_body_fixed_frame`, `use_motion_velocity_linear_as_freestream`, the
+    translation inputs, and the `Global` outputs (a breaking change for setups that used them);
+  - the Python classes `LiftingLineSteadyFmuParameters` and `LiftingLineDynamicFmuParameters`;
+  - the links to the source folders point to the new crates.
+- [ ] `cfd_solvers.md`: check against MR 10 (fixed pose from the builder, no motion).
+
+## Line model (`line_model/`)
+
+- [ ] `line_model_intro.md`: the struct listing (`rigid_body_motion`, `output_coordinate_system`,
+  the `*_local`/`*_global` fields; now `reference_span_lines`, `reference_chord_vectors`,
+  `wing_rotation_axes`, `body_geometry`, `world_geometry`, `pose`, `rotation_type`,
+  `dynamic_stall_parameters`, `inflow_corrections`) (MR 3, 4, 6, 9; SM 4).
+- [ ] `building_line_model.md`:
+  - the `rotation_axis` field of the wing builder (point and direction, default from the first
+    span line; an axis far from the wing is allowed) (MR 3, 7);
+  - `output_coordinate_system` and `Global`/`Body` are removed (MR 6);
+  - the initial pose (translation, rotation, `rotation_type`) stays in the builder;
+  - dynamic stall (around line 86): allowed and unused in the steady mode, and used with both wake
+    types in the dynamic mode (SM 4).
+- [ ] `circulation_strength.md` (around line 49): the force coefficients after the solve take the
+  evaluated dynamic stall inputs, and the state is an explicit argument (SM 4).
+- [ ] `move_line_models.md` — **rewrite** (MR 3, 4, 7, 9; SM 4, 1g):
+  - the removed setters (`set_translation_and_rotation_with_finite_difference_for_the_velocity`,
+    `set_translation_only`, `set_rotation_only`, `set_velocity_linear/_angular` with
+    `in_body_fixed_frame`) and `RigidBodyMotion`; now `MotionInput` (pose, `BodyVelocityInput`
+    `Static` / `FiniteDifference` / `Given`, persistent reference frame velocity) with `set_motion`
+    on the dynamic simulation, consumed by the next time step;
+  - what happens without `set_motion` in a step (no motion relative to the reference frame);
+    repeated calls replace each other;
+  - the first `FiniteDifference` step is taken against the builder pose, so a first pose far from
+    it gives a large velocity; use the builder pose or one `Static` step first;
+  - the reference frame velocity: why it exists (wake convection), the definitions, constant ship
+    velocity through the builder value only, and the most likely user error (ship velocity as body
+    velocity without `U_ref`);
+  - the motion consistency residual: definition, units, only for `Given` input, how to use it;
+  - `chord_vectors_local`/`_global` and the axis of the first span line; now the stored wing
+    rotation axis, and the wing angle rotates the whole wing (span lines, control points, chords)
+    around it;
+  - the wing angle rate (finite difference, unwrapped across ±π) and its velocity in the felt
+    velocity; the spikes for wings that are not straight when the controller has no rate limit
+    (MR, risk 4);
+  - the FMU paragraph (around line 44): `motion_velocity_in_body_fixed_frame` is removed, the
+    inputs are always body-fixed;
+  - the force input also holds the evaluated dynamic stall states (around line 42).
+- [ ] `force_calculations.md` (MR 4–6, 9):
+  - forces always in the body frame, moments about the body origin; `to_world()` for world-frame
+    values (moments about the world origin);
+  - the `coordinate_system` field of `SectionalForces` is removed;
+  - added mass: the flow acceleration (definition A: the history of the total felt velocity in
+    world axes, second-order backward difference for non-uniform time steps, rotated to body
+    axes); the split uses the chord projected into the section plane, and the reference mass the
+    length of the full chord vector;
+  - the limitations of the added-mass model (rotation coupling terms for foils, Froude–Krylov
+    term, rotation not around the span), if they are to be in the book;
+  - gyroscopic moments use the body angular velocity only, around the span direction.
+
+## Sectional models (`sectional_models/`)
+
+- [ ] `dynamic_stall.md` (SM 4):
+  - "Usage": dynamic stall with quasi-steady settings is no longer an error (used in the dynamic
+    mode with both wake types, allowed and unused in the steady mode);
+  - "Internal state and time stepping": `DynamicStallParameters` in the line force model and one
+    `DynamicStallState` per model, owned by `Simulation<Dynamic>` and the `ActuatorLine`; the
+    states are evaluated once in the force input (`SectionalForcesInput::dynamic_stall_states`)
+    and committed from there; no reset in the steady functions (a steady simulation has no
+    state); `DynamicStallModel::deficiency_function` is now
+    `DynamicStallParameters::deficiency_function`.
+
+## Lifting line simulations (`lifting_line/`)
+
+- [ ] `simulation_overview.md` (MR 4–5, SM 2):
+  - `Simulation<M>`: the steady `set_pose` and `solve` (no time, no history, the same input gives
+    the same result), and the dynamic `set_motion`, `do_step`, `restart`;
+  - the steady mode only has the quasi-steady wake; a converged dynamic wake is found by time
+    stepping in the dynamic mode;
+  - the step ordering in `do_step` (motion, world snapshot, wake, frozen wake rotated to body
+    axes, solve, forces);
+  - no previous circulation in the steady mode.
+- [ ] `solver.md` (MR 5, SM 2e):
+  - the solvers work in the body frame;
+  - one `SolverBuilder` / `IterativeBuilder` (replace `QuasiSteadySolverBuilder`,
+    `QuasiSteadyIterativeBuilder` and the serialized `Solver`), with defaults per mode: default
+    solver `Linearized` (steady) / `Iterative` (dynamic); `max_iterations_per_time_step` 1000 / 20;
+    `damping_factor` 0.04 / 0.05; `start_with_linearized_solution` true / false;
+    `use_raw_circulation_during_iterations` also with the quasi-steady wake;
+  - the convergence limit of the damping factor against the strip width relative to the chord
+    (SM 2, item 38), as advice to users.
+- [ ] `wake.md` (MR 5):
+  - the update of the wake points: the freestream part is sampled at the wake point with the
+    freestream and `U_ref` of the new time step, the induced part is from the end of the previous
+    time step; the `ActualVelocity` option uses the same mix;
+  - the wakes stay in the world frame, convected with `u_air − U_ref`;
+  - the symmetry plane is fixed in the reference frame, with no checks against the motion (see the
+    symmetry plane item in `known_missing_features_and_minor_bugs.md`).
+- [ ] `velocity_input.md` (MR, common chapter): the freestream input is the true wind (air
+  velocity relative to the ground) at the freestream points; the felt velocity definition;
+  `use_motion_velocity_linear_as_freestream` and the ship velocity in the freestream are gone.
+- [ ] `complete_sail_model.md` (MR 8, SM 1, 3):
+  - the steady and dynamic complete sail model and their methods (`simulate`,
+    `simulate_optimal`, the `_with_reference_frame_velocity` and `_simple_output` variants,
+    `set_pose`; `do_step`, `do_multiple_steps`, `set_motion`, the controller methods);
+  - the ship speed as a scalar along the horizontal part of the body `thrust_direction`, as the
+    reference frame velocity; `ship_direction`, `reference_frame_velocity_from_ship_speed`;
+  - `freestream_velocity(wind_condition, time)` is the true wind only; the corrections and the
+    motion are applied in the simulation;
+  - removed: the `_with_ship_velocity_vector` methods, `ship_velocity_vector`, the steady-state
+    caveats about state that is not restored;
+  - `thrust_direction` is a body-frame axis; the loading optimization uses the body force;
+  - the FMU description (`freestream_velocity_with_ship_velocity_vector`).
+
+## Actuator line simulations (`actuator_line/`)
+
+- [ ] `simulation_overview.md` (MR 10, SM 4): the sails are fixed at the pose of the line force
+  model builder (which can place them in the CFD domain), no motion; the simulation result is in
+  the body frame, the written results and pystormflow's `get_stormbird_simulation_result` are in
+  the world frame (`world_simulation_result`); the dynamic stall state is owned by the actuator
+  line and committed from the force input of the last result (around line 47).
+- [ ] `force_projection.md` (MR 10): the projected forces are in the world frame.
+- [ ] `stormflow.md` (MR 10): the limitation about moving wings: motion is not supported in the
+  actuator line at all.
+- [ ] `openfoam_interface.md`: check (MR 11).
+
+## Other functionalities (`utils/`)
+
+- [ ] `wind_environment.md` (MR 8):
+  - `zero_direction_vector`, `wind_rotation_axis`, `up_direction` and the water plane are
+    world-frame quantities that define the wind;
+  - the inflow corrections in the body frame: the new fields `reference_direction`,
+    `rotation_axis` and `apparent_wind_reference_height` (fixed defaults; setups with a
+    non-default `zero_direction_vector` or `wind_rotation_axis` must set them), the apparent wind
+    direction per wing interpolated in body height from the control points, the height of the
+    lookup in the body frame, and the corrections applied to the translational part of the felt
+    velocity;
+  - the apparent wind direction uses the height above the water plane.
+- [ ] `control_system.md` (MR 7, 8; SM 3):
+  - `Controller<M>` and `ControllerSetPoints<M>`: the steady `output` (no rate limits, filters or
+    time), and the dynamic `update`;
+  - the new damping factors `local_wing_angle_damping_factor` and
+    `wing_internal_state_damping_factor` (both modes, off by default, in (0, 1]), the order
+    target → damping → rate limits, and that damping needs more steady controller iterations;
+  - the measurements in the body frame, the apparent wind direction around the stored wing
+    rotation axis;
+  - the rate limit and the wing angle rates: with `time_steps_between_updates = N > 1`, the change
+    of N time steps is applied in one step (bursts), and the spikes for wings that are not
+    straight without a rate limit (MR, risk 4).
+
+## Found later
+
+Items that are found after this document was written are added here, or under their chapter.
