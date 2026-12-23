@@ -34,7 +34,7 @@ and pass their tests. Step 1 is done.
 
 **What is left**, in an order chosen by the user:
 
-- **Step 5: change logs and the known-bugs list.** This is the next step. **The book is no longer
+- **Step 5: change logs and the known-bugs list.** Done (2026-12-23). **The book is no longer
   part of this plan** (decided with the user, 2026-12-23): all book updates, including the notes
   collected in the steps of this plan, are tracked in `plans/book_v0.15.0_updates.md`, and the
   book is updated last, after the other work of 0.15.0.
@@ -883,21 +883,24 @@ regression, unless it is explained and added to this plan before it is accepted.
      states stored in the force input. No change in results.
    - [x] 4b. The `check_settings` rule against dynamic stall with the quasi-steady wake is removed
      (Rust and stormbird_setup).
-5. [ ] **Change logs, known-bugs list and README check.** (The book was part of this step until
+5. [x] **Change logs, known-bugs list and README check** (done 2026-12-23). (The book was part of this step until
    2026-12-23; it is now tracked in `plans/book_v0.15.0_updates.md`, which also holds the book
    notes that were collected here, and is done last.)
-   - [ ] Change logs: they are updated in each step (the `0.15.0 - unreleased` entries), so they
+   - [x] Change logs: they are updated in each step (the `0.15.0 - unreleased` entries), so they
      are only read through for consistency with the final API (names per mode, removed functions,
-     the FMU inputs after 1g part 5, the removed symmetry plane checks).
-   - [ ] `known_missing_features_and_minor_bugs.md`: the item "No explicit separation between
+     the FMU inputs after 1g part 5, the removed symmetry plane checks). Done together with motion
+     rework step 12, which lists what was fixed.
+   - [x] `known_missing_features_and_minor_bugs.md`: the item "No explicit separation between
      steady and dynamic simulations" is solved by steps 1–4 and the FMU split (1e–1g), and the item
      "Steady-state simulations retain added-mass history" (bug 9 of the motion rework) mentions the
      dynamic stall reset in the steady calls, which no longer exists; check both against the
      current code and remove them (together with the motion rework items, motion rework step 12).
-   - [ ] READMEs of the interfaces against the final names: found in the review of 2026-12-23,
+     Done: both are removed.
+   - [x] READMEs of the interfaces against the final names: found in the review of 2026-12-23,
      `interfaces/cstormbird/README.md` (lines 89 and 92) still names
      `lifting_line_simulation_set_motion` and `LiftingLineSimulation`, now
      `lifting_line_simulation_dynamic_set_motion` and `LiftingLineSimulationDynamic` (item 39).
+     Fixed, and every C function that the README names was checked to exist.
 
 ### Step 0 decisions
 

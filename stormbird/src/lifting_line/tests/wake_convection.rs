@@ -230,3 +230,75 @@ fn time_varying_reference_frame_velocity_is_equivalent_to_translation() {
         }
     }
 }
+
+#[test]
+/// A ship with a constant velocity can be described without any motion input: the ship velocity as
+/// the initial reference frame velocity in the builder, the heading in the builder pose, and the
+/// true wind as the freestream. This must give the same results as the same case given as the
+/// apparent wind (the true wind minus the ship velocity) with a zero reference frame velocity, and
+/// the same dynamic wake relative to the ship, as both describe the same flow in a frame that
+/// moves with the ship (see "Reference frame velocity" in `plans/motion_rework.md`).
+fn constant_ship_velocity_from_the_builder_equals_the_apparent_wind() {
+    let heading: Float = 0.4;
+    let ship_velocity = SpatialVector::new(-SHIP_SPEED * heading.cos(), -SHIP_SPEED * heading.sin(), 0.0);
+    let rotation = SpatialVector::new(0.0, 0.0, heading);
+
+    let mut with_reference_frame_velocity = simulation(SpatialVector::default(), rotation, ship_velocity);
+    let mut with_apparent_wind = simulation(SpatialVector::default(), rotation, SpatialVector::default());
+
+    let tol = tolerance(1e-9, 1e-3);
+
+    for i_step in 0..20 {
+        let time = i_step as Float * TIME_STEP;
+
+        // No `set_motion`: the body moves with the reference frame
+        let true_wind = freestream(&with_reference_frame_velocity);
+        let apparent_wind: Vec<SpatialVector> = freestream(&with_apparent_wind).iter()
+            .map(|velocity| *velocity - ship_velocity)
+            .collect();
+
+        let a = with_reference_frame_velocity.do_step(time, TIME_STEP, &true_wind);
+        let b = with_apparent_wind.do_step(time, TIME_STEP, &apparent_wind);
+
+        // The felt velocity includes the ship velocity in both cases
+        let velocity_a = a.motion.linear_velocity_world();
+        assert!(
+            (velocity_a - FrameVector::from_raw(ship_velocity)).length() < tol * SHIP_SPEED,
+            "step {}: body velocity {:?}, expected the ship velocity {:?}", i_step, velocity_a, ship_velocity
+        );
+
+        let force_a = a.integrated_forces[0].total;
+        let force_b = b.integrated_forces[0].total;
+
+        assert!(
+            (force_a - force_b).length() < tol * force_b.length(),
+            "step {}: force {:?} with the reference frame velocity, {:?} with the apparent wind",
+            i_step, force_a, force_b
+        );
+
+        for (circulation_a, circulation_b) in a.force_input.circulation_strength.iter()
+            .zip(&b.force_input.circulation_strength)
+        {
+            assert!(
+                (circulation_a - circulation_b).abs() < tol * circulation_b.abs().max(1e-3),
+                "step {}: circulation {} with the reference frame velocity, {} with the apparent wind",
+                i_step, circulation_a, circulation_b
+            );
+        }
+
+        // The wake points are relative to the reference frame, which moves with the ship in both
+        // cases
+        let points_a = dynamic_wake_points(&with_reference_frame_velocity);
+        let points_b = dynamic_wake_points(&with_apparent_wind);
+
+        assert_eq!(points_a.len(), points_b.len());
+
+        for (point_a, point_b) in points_a.iter().zip(&points_b) {
+            assert!(
+                (*point_a - *point_b).length() < tol * point_b.length().max(1.0),
+                "step {}: wake point {:?} with the reference frame velocity, {:?} with the apparent wind",
+                i_step, point_a, point_b
+            );
+        }
+    }
+}

@@ -10,6 +10,13 @@ This file contains an overview of the changes made to the steady Stormbird lifti
     - **Outputs:** the forces and moments are in the body frame, i.e., in the axes of the ship, with the moments about the origin of the body. Before, they were in the world frame. The `calculated_motion_velocity_*` outputs are removed, as a steady simulation has no motion.
     - A sail model with dynamic settings for the lifting line simulation gives error code 3 from Stormbird, as a steady simulation can only use the quasi-steady wake (the same error code as the check of the lifting line FMU before).
     - A ship speed or rotation input that is not finite gives error code 15.
-    - With the same inputs, the forces are the same as in the steady state mode of the lifting line FMU with the changes of 0.15.0 (see the change log of the dynamic FMU, e.g., the bug fixes of the steady state mode), apart from the frame of the outputs.
+    - With the same inputs, the forces are the same as in the steady state mode of the lifting line FMU with the changes of 0.15.0 (see the bug fixes below, and the change log of the dynamic FMU for the changes that apply to both), apart from the frame of the outputs.
 - The parameters file can be set up in Python with the new `LiftingLineSteadyFmuParameters` class in stormbird_setup 0.15.0.
+
+### Bug fixes, compared with the steady state mode of the lifting line FMU 0.14
+- The sail model no longer uses the time history of the simulation in the iterations, so a sail model with added mass gets no false added-mass forces from the change in the conditions between the communication steps. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
+- With `optimize_loading`, the thrust is computed in the body frame, so it follows the heading of the ship. Before, a heading could give a different, wrong, optimal loading. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
+- The inflow corrections are looked up with the apparent wind direction relative to the ship, so the corrected forces no longer change with the heading. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
+
+### Other changes
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0, and on the new library crate `stormbird_fmu_common` with the code that is shared with the dynamic FMU.

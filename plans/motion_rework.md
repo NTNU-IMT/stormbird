@@ -49,6 +49,12 @@ review. **The book is no longer part of step 12**: all book updates of 0.15.0 ar
 `plans/book_v0.15.0_updates.md`, and are done last, after both plans and the other changes of the
 version. The symmetry plane checks that were added in steps 4 and 8 are removed again (commit
 `e95df23`, 2026-12-18, see [Reference frame velocity](#reference-frame-velocity)).
+**Later the same day,** the parts of steps 11 and 12 that need no decision were done: the
+stormflow and OpenFOAM check, the missing permanent test, the known-bugs list and the change log
+review. **What is left:** three decisions for the user (the `motion` field of the result in
+pystormbird and cstormbird, the stormbird_setup result classes, and the step 7 open point about
+the wing angle term in the result helpers; see steps 11 and 12), and the removal of the reference
+harness, which is done last, when the user is happy with the rest of 0.15.0.
 New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
@@ -1002,14 +1008,15 @@ that moving wings later only need the motion input and an update of the affected
   the review of 2026-12-23:** stormbird_setup has no result classes (results are read with
   pystormbird's `SimulationResult`, which has `to_world()`), so there is nothing to update; to be
   confirmed with the user whether the item is closed, or whether result classes are wanted.
-- [ ] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose.
-  (Both build and their Rust tests pass in every step, but a check of the results has not been
-  recorded.)
+- [x] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose.
+  Done 2026-12-23: identical results with the identity pose, round-off with a rotated builder
+  pose; see step 11.
 - [ ] Book: **moved to `plans/book_v0.15.0_updates.md`** (2026-12-23), which tracks all book
   updates of 0.15.0, including the notes from the steps of this plan. Done after the other work.
-- [ ] Change logs (stormath, stormbird, interfaces): final review of the unreleased entries, which
-  are filled in during each step (see [Before starting a step](#before-starting-a-step)).
-- [ ] `known_missing_features_and_minor_bugs.md`: remove the items that are fixed, and add the
+- [x] Change logs (stormath, stormbird, interfaces): final review of the unreleased entries, which
+  are filled in during each step (see [Before starting a step](#before-starting-a-step)). Done
+  2026-12-23, see step 12; read them again if more changes are made before the release.
+- [x] `known_missing_features_and_minor_bugs.md` (2026-12-23, see step 12): remove the items that are fixed, and add the
   limitations of the added-mass model (rotation coupling terms for foils, Froude–Krylov term for
   fluid acceleration, rotation components not around the span), see
   [Flow acceleration for added mass](#flow-acceleration-for-added-mass).
@@ -1252,23 +1259,51 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
       `.pyi` stubs), or leave it to the JSON output; to be decided with the user.
     - [ ] stormbird_setup result classes: none exist; close the item or decide that they are
       wanted (to be confirmed with the user).
-    - [ ] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose
-      (and with a fixed builder pose, step 10), and record the check here.
+    - [x] The stormflow and OpenFOAM check (done 2026-12-23): stormflow at HEAD (`0bff72d`) and at
+      the tag `motion-rework-reference` (in a separate worktree) was run on
+      `examples/single_wing_lift_test/single_wing_positive_cl.json` for 3 s of simulated time, with a
+      small program that records the world-frame forces, moments and circulation of the actuator line
+      in each time step. With the identity pose, all 68 time steps are bit-identical. With a rotated
+      and translated builder pose (yaw 0.3 rad, translation (5, −3, 0)), the first step differs by
+      `5e-8` of the force scale, i.e., the round-off of single precision (stormflow always uses
+      `single_precision`), from the pose computed with a quaternion instead of the Euler angles (step
+      3), and the difference grows to `1.4e-4` over 74 steps, as the CFD solution amplifies it. The
+      OpenFOAM interface (`cpp_actuator_line`) can not be run here, but its only changes since the
+      tag are the renames `span_lines_global` → `world_geometry.span_lines` and
+      `update_global_data_representations` → `update_body_geometry`, with the same meaning, and the
+      rest goes through the same `ActuatorLine` functions as stormflow.
 12. [ ] Change logs, known-bugs list, and the removal of the reference harness. (The book was part
     of this step until 2026-12-23; it is now tracked in `plans/book_v0.15.0_updates.md`.)
-    - [ ] Change logs: final review of the unreleased entries (see
-      [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs)). Found in the review of
-      2026-12-23: the "Main goal" heading at the top of the stormbird 0.15.0 entry is at the same
-      level (`##`) as the version headings.
-    - [ ] `known_missing_features_and_minor_bugs.md`: remove the fixed items (bugs 1–4 and 6–10
-      of the [bug table](#known-bugs-addressed-by-this-update), and "Awkward motion
-      definitions"); add the limitations of the added-mass model (see
-      [Flow acceleration for added mass](#flow-acceleration-for-added-mass)), and the open point
-      from step 7 that the result helpers `felt_*_velocity_minus_rotational_motion` do not remove
-      the wing angle term, if the user decides to keep it as it is.
-    - [ ] Check that each kind of reference case is covered by a permanent test (see
-      [Verification](#verification)), and add the missing tests. Found in the review of
-      2026-12-23: no permanent test for a ship with constant velocity given only through the
+    - [x] Change logs: final review of the unreleased entries (see
+      [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs)), 2026-12-23. Fixed: the
+      "Main goal" heading of the stormbird entry (`##` → `###`); the bug 9 entry (a steady-state call
+      can no longer change a time-domain simulation, as it only exists in the steady mode) and the
+      description of its test; the new test of a constant ship velocity; the dynamic FMU entries
+      that described `use_motion_velocity_linear_as_freestream`, the steady state mode and finite
+      differences of the motion, which are removed in the same version (the two bug fixes of the old
+      steady state mode moved to the change log of the steady FMU, which replaces it); the solver
+      defaults per mode in pystormbird and cstormbird, which change the results of setups that rely
+      on them (only the FMU log had it); and two formatting slips (pystormbird had both "Changes"
+      and "Other changes", stormbird_setup a blank line in a list). The other entries were checked
+      against the code, and are consistent. Read them again if more changes are made before the
+      release.
+    - [~] `known_missing_features_and_minor_bugs.md` (2026-12-23): the fixed items are removed (bugs
+      1–4 and 6–10 of the [bug table](#known-bugs-addressed-by-this-update), "Awkward motion
+      definitions", and, for `plans/simulation_mode.md`, "No explicit separation between steady and
+      dynamic simulations"; the "Actuator line" section is gone with bug 10), the limitations of the
+      added-mass model are added (see
+      [Flow acceleration for added mass](#flow-acceleration-for-added-mass)), and the item about the
+      sign of the apparent wind direction is updated (the controller measures around the stored
+      wing rotation axis, the corrections around their own `rotation_axis`). **Left:** the open
+      point from step 7, that the result helpers `felt_*_velocity_minus_rotational_motion` do not
+      remove the wing angle term; to be decided with the user whether it is changed, or added to
+      the list.
+    - [x] Check that each kind of reference case is covered by a permanent test (see
+      [Verification](#verification)), and add the missing tests. Done 2026-12-23: the missing test
+      is `constant_ship_velocity_from_the_builder_equals_the_apparent_wind` in
+      `lifting_line/tests/wake_convection.rs` (forces, circulation and dynamic wake points to
+      `1e-9`; checked to fail when the apparent wind uses 90 % of the ship velocity). Found in the
+      review: no permanent test for a ship with constant velocity given only through the
       initial reference frame velocity in the builder (no `set_motion`, true wind as the
       freestream), against the same case as apparent wind with `U_ref = 0` (same forces, and the
       same dynamic wake relative to the ship); today only the reference case
@@ -1276,7 +1311,8 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
       permanent tests (`lifting_line/tests/motion_input.rs`, `wake_convection.rs`,
       `body_frame_results.rs`, `inflow_corrections.rs`, `wing_angle_motion.rs`,
       `added_mass_steady_turn.rs`, `line_force_model/tests/motion.rs` and the tracker tests).
-    - [ ] Remove the reference harness: the stormbird harness (`stormbird/src/lifting_line/tests/motion_rework_reference/`
+    - [ ] Remove the reference harness (the last item, when the user is happy with the rest of
+      0.15.0, as the harness checks that later changes do not change the results): the stormbird harness (`stormbird/src/lifting_line/tests/motion_rework_reference/`
       and `stormbird/src/lifting_line/tests/reference_data/motion_rework/`), the two FMU copies (`src/motion_rework_reference.rs`
       and `reference_data/motion_rework/` in `stormbird_lifting_line_steady` and
       `stormbird_lifting_line_dynamic`), and the Python reference

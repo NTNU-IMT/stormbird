@@ -27,6 +27,7 @@ This file contains an overview of the changes made to pystormbird, the Python in
 - The inflow corrections are applied in the body frame, relative to the ship, with new fields in the setup (`reference_direction`, `rotation_axis` and `apparent_wind_reference_height`). Setups with inflow corrections and a non-default `zero_direction_vector` or `wind_rotation_axis` must set the new fields. `WindEnvironment.apparent_wind_velocity_vectors_at_ctrl_points_with_corrections_applied` is removed; use `set_inflow_corrections` of the lifting line simulation and the true wind as freestream instead. See the Stormbird change log.
 - `WindEnvironment.apparent_wind_direction_from_condition_and_linear_velocity` uses the wind at the given height above the water plane, instead of above the origin.
 - The `output_coordinate_system` of the line force model is removed. The results are always in the body frame, with the moments about the body origin, and `SimulationResult.to_world()` converts them to the world frame, which gives the same values as the old `Global` output. **The old default was `Global`**, so scripts that move or rotate the model must call `to_world()` to get the same values as before. Setups with `output_coordinate_system` give an error. `SimulationResult.ctrl_points` is in the body frame, like the forces. The `coordinate_system` fields are no longer in the result JSON. See the Stormbird change log.
+- The simulations get the solver defaults of their simulation mode, which changes the results of setups that rely on the defaults: without a solver in the settings, the dynamic classes use the iterative solver also with quasi-steady settings (before: the linearized solver), and the iterative solver uses 20 iterations per time step and a damping factor of 0.05 in the dynamic classes, and 1000 iterations, a damping factor of 0.04 and a start from the linearized solution in the steady classes. Set the solver explicitly to keep the old behaviour. See the Stormbird change log.
 - `LineForceModel.angles_of_attack` and `circulation_strength` take the velocity in world axes, and rotate it to body axes with the pose of the model. The angles of attack are unchanged. Before, `circulation_strength` used the velocity directly with the body geometry for the internal state of the section models, which differed for a model with a rotation in the builder.
 
 ### Features
@@ -40,11 +41,9 @@ This file contains an overview of the changes made to pystormbird, the Python in
 - The thrust in the loading optimization of the complete sail model is computed in the body frame, so it follows the heading of the ship. See the Stormbird change log.
 - The controller input from the freestream (`CompleteSailModelDynamic.apply_controller_based_on_freestream` and `apply_controller_based_on_wind_condition`) includes the motion of the sails set with `set_motion`. See the Stormbird change log.
 
-### Changes
+### Other changes
 - The `wing_sails/dynamic_wake_shape`, `wing_sails/interaction` and `wing_sails/moving_wing` examples use `set_motion`.
 - The examples use the lifting line simulation class of their mode. The quasi-steady cases in `rotor_sails/deybach_wind_tunnel`, `wing_sails/single_element` and `suction_sails/turbosail` use `SimulationSteady.solve`, and the time-domain examples use `SimulationDynamic`.
-
-### Other changes
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
 
 ## 0.14.0 - 2026-12-07
