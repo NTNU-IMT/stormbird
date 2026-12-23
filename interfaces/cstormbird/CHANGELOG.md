@@ -31,6 +31,7 @@ This file contains an overview of the changes made to cstormbird, the C interfac
 ### Features
 - New `complete_sail_model_dynamic_set_motion`, with the same arguments as `lifting_line_simulation_dynamic_set_motion`, but without the reference frame velocity, which follows the ship velocity. New `*_reference_frame_velocity_from_ship_speed` for both types.
 - New `simulation_result_to_world`, which returns a new result, converted to the world frame: the vectors are rotated with the pose of the sails, the control points are transformed, and the moments are moved to the world origin. The new result must be released with `simulation_result_drop`.
+- New `simulation_result_motion_*` functions, with the motion of the sails used in the time step: `_translation`, `_rotation` (a quaternion, as w, x, y, z), `_euler_angles`, `_velocity_linear` and `_velocity_angular` (the total velocity of the sails, in body axes), `_reference_frame_velocity`, `_consistency_residual_linear`, `_consistency_residual_angular` and `_wing_angle_rates`. They correspond to the new `AppliedMotion` class in pystormbird.
 
 ### Bug fixes
 - The inflow corrections of the complete sail model give the same results for every way of giving the velocity of the ship, and are looked up relative to the heading of the ship. See the Stormbird change log.
@@ -39,7 +40,7 @@ This file contains an overview of the changes made to cstormbird, the C interfac
 - The controller input from the freestream (`complete_sail_model_dynamic_apply_controller_based_on_freestream` and `_based_on_wind_condition`) includes the motion of the sails set with `complete_sail_model_dynamic_set_motion`. See the Stormbird change log.
 
 ### Other changes
-- New tests: the reference frame velocity gives the same results as the ship velocity, and the motion of the complete sail model can be set.
+- New tests: the reference frame velocity gives the same results as the ship velocity, the motion of the complete sail model can be set, and the result contains the motion given to `lifting_line_simulation_dynamic_set_motion`.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
 
 ## 0.14.0 - 2026-11-27

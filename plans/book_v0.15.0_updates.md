@@ -57,6 +57,8 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
   - `SimulationSteady.set_pose` and `solve(freestream, reference_frame_velocity=...)`;
   - `reset_previous_circulation_strength` is removed;
   - `SimulationResult.to_world()`; results in the body frame;
+  - `SimulationResult.motion` (the new `AppliedMotion` class: pose, body velocities, reference
+    frame velocity, consistency residual, wing angle rates) and `SimulationResult.time` (MR 11);
   - `set_motion` on the dynamic complete sail model, `ship_speed` arguments,
     `reference_frame_velocity_from_ship_speed`, the `_with_reference_frame_velocity` steady
     methods (replace `_with_ship_velocity_vector`), and `Simulation*.set_inflow_corrections`;
@@ -64,7 +66,8 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
 - [ ] `c_interface.md` (MR 4–8, SM 1c, 2): the same changes for C: the opaque types and prefixes
   per mode, `lifting_line_simulation_dynamic_set_motion` with the `STORMBIRD_BODY_VELOCITY_*`
   constants, `..._restart`, `..._has_dynamic_wake` (dynamic only), the steady `set_pose` and
-  `solve`, `simulation_result_to_world`, `complete_sail_model_dynamic_set_motion`, and the removed
+  `solve`, `simulation_result_to_world`, the `simulation_result_motion_*` functions (MR 11),
+  `complete_sail_model_dynamic_set_motion`, and the removed
   `_with_ship_velocity_vector` and `reset_previous_circulation_strength` functions. The cstormbird
   README is up to date and can be used as the source.
 - [ ] `fmu_version.md` (MR 11, SM 1e–1g; the FMU READMEs and change logs are the source): rewrite

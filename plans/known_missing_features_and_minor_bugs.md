@@ -128,6 +128,18 @@ fixed, and mention the fix in the change log.
   set points that are not mirrored, including the sign of the default rotor sail set points in
   stormbird_setup (`default_sails/rotor_sails.py`), which are currently given with the controller
   convention: spin ratio -3 for negative directions, i.e., wind from starboard.
+- **Controller measurements from the result include the wing's own rotation velocity.** The
+  result helpers `felt_velocity_minus_rotational_motion` and
+  `felt_input_velocity_minus_rotational_motion` (in `common_utils/results/simulation.rs`), used by
+  the result-based controller path, remove the velocity from the rotation of the body
+  (`ω × x`), but not the velocity from the rotation of each wing relative to the body
+  (`ω_k a_k × (x − p_k)`, from the wing angle rates). The term is only non-zero at the control
+  points when a wing is not straight, or when its rotation axis is away from the span line, and only
+  in a time step after the wing angle changed. Then the measured apparent wind direction and angle
+  of attack include a small error from the wing's own rotation. The freestream-based controller
+  path is not affected; the result-based path is the one the FMU uses. Found in step 7 of
+  `motion_rework.md`. Planned fix: remove the wing angle term in the helpers too, using
+  `motion.wing_angle_rates` and the wing rotation axes, with a test with a bent wing.
 - **Moving average together with the effective angle of attack.** With
   `use_effective_angle_of_attack = true`, the controller adds the full error in the angle of attack
   to the local wing angle in each update, i.e., an integrator with a gain of one. With a

@@ -21,6 +21,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<result_structs::SectionalForcesInput>()?;
     m.add_class::<result_structs::SectionalForces>()?;
     m.add_class::<result_structs::IntegratedValues>()?;
+    m.add_class::<result_structs::AppliedMotion>()?;
     m.add_class::<result_structs::SimulationResult>()?;
     m.add_class::<result_structs::SingleSailResult>()?;
     

@@ -44,12 +44,72 @@ class IntegratedValues:
     def total(self) -> list[float]: ...
 
 
+class AppliedMotion:
+    """The motion of the body that was used in a time step."""
+
+    @property
+    def translation(self) -> list[float]:
+        """The position of the body origin relative to the reference frame, in world axes."""
+        ...
+    @property
+    def rotation(self) -> list[float]:
+        """The rotation of the pose, as a unit quaternion [w, x, y, z], from body to world axes."""
+        ...
+    @property
+    def euler_angles(self) -> list[float]:
+        """The Euler angles of the pose, with the rotation type of the model."""
+        ...
+    @property
+    def rotation_type(self) -> str:
+        """The rotation type of the Euler angles, e.g., "XYZ"."""
+        ...
+    @property
+    def velocity_linear(self) -> list[float]:
+        """The total linear velocity of the body origin, relative to the ground, in body axes."""
+        ...
+    @property
+    def velocity_angular(self) -> list[float]:
+        """The angular velocity of the body, in body axes."""
+        ...
+    @property
+    def reference_frame_velocity(self) -> list[float]:
+        """The velocity of the reference frame relative to the ground, in world axes."""
+        ...
+    @property
+    def consistency_residual_linear(self) -> list[float]:
+        """The linear part of the motion consistency residual, in body axes (m/s)."""
+        ...
+    @property
+    def consistency_residual_angular(self) -> list[float]:
+        """The angular part of the motion consistency residual, in body axes (rad/s)."""
+        ...
+    @property
+    def wing_angle_rates(self) -> list[float]:
+        """The rate of change of the local wing angle of each wing (rad/s)."""
+        ...
+
+    def velocity_linear_world(self) -> list[float]:
+        """The total linear velocity of the body origin, relative to the ground, in world axes."""
+        ...
+    def velocity_angular_world(self) -> list[float]:
+        """The angular velocity of the body, in world axes."""
+        ...
+
+
 class SimulationResult:
     @classmethod
     def from_json_file(cls, file_path: str) -> "SimulationResult": ...
     @classmethod
     def result_history_from_file(cls, file_path: str) -> list["SimulationResult"]: ...
 
+    @property
+    def time(self) -> float:
+        """The time of the result. Zero for a steady result."""
+        ...
+    @property
+    def motion(self) -> AppliedMotion:
+        """The motion of the body that was used in the time step."""
+        ...
     @property
     def ctrl_points(self) -> list[list[float]]: ...
     @property

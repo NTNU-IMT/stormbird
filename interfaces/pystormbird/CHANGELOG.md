@@ -32,6 +32,7 @@ This file contains an overview of the changes made to pystormbird, the Python in
 
 ### Features
 - New `SimulationResult.to_world()`, which converts a body-frame result to the world frame.
+- New `SimulationResult.motion`, with the motion of the sails used in the time step, as a new `AppliedMotion` class: the pose (`translation`, `rotation` as a quaternion `[w, x, y, z]`, `euler_angles` and `rotation_type`), the total velocity of the sails in body axes (`velocity_linear` and `velocity_angular`, and `velocity_linear_world()` and `velocity_angular_world()` in world axes), the `reference_frame_velocity`, the motion consistency residual (`consistency_residual_linear` and `consistency_residual_angular`) and the `wing_angle_rates`. New `SimulationResult.time`.
 - New `CompleteSailModelDynamic.set_motion`, with the same arguments as `SimulationDynamic.set_motion`, but without the reference frame velocity, which follows the ship velocity. New `reference_frame_velocity_from_ship_speed` in both complete sail model classes.
 - New `set_inflow_corrections` in both lifting line simulation classes, which sets the inflow corrections of a simulation from a JSON string, e.g., for the force tuning in stormbird_setup.
 

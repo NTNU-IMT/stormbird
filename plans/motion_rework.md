@@ -51,10 +51,11 @@ version. The symmetry plane checks that were added in steps 4 and 8 are removed 
 `e95df23`, 2026-12-18, see [Reference frame velocity](#reference-frame-velocity)).
 **Later the same day,** the parts of steps 11 and 12 that need no decision were done: the
 stormflow and OpenFOAM check, the missing permanent test, the known-bugs list and the change log
-review. **What is left:** three decisions for the user (the `motion` field of the result in
-pystormbird and cstormbird, the stormbird_setup result classes, and the step 7 open point about
-the wing angle term in the result helpers; see steps 11 and 12), and the removal of the reference
-harness, which is done last, when the user is happy with the rest of 0.15.0.
+review. The three decisions that were left were then settled with the user: the `motion` field
+of the result is exposed in pystormbird and cstormbird, the stormbird_setup result-classes item
+is closed (there are none), and the step 7 point about the wing angle term in the result helpers
+is added to the known-bugs list, to be fixed later. **What is left:** the removal of the
+reference harness, which is done last, when the user is happy with the rest of 0.15.0.
 New open decisions found during the implementation are listed at the end,
 and should be settled before the affected steps are started.
 
@@ -946,13 +947,11 @@ that moving wings later only need the motion input and an update of the affected
 
 ### Interfaces, stormflow and docs
 
-- [~] pystormbird: replace the motion setters with the motion input; results conversion helpers.
-  (Done: `set_motion`, `to_world()`. **Left:** the `motion` field of the result (pose, body
-  velocities, reference frame velocity, consistency residual, wing angle rates) has no getter, so
-  Python users can not check the residual; to be decided with the user, see step 11.)
-- [x] cstormbird (and `cstormbird.h`): same, replacing the seven motion functions. (As for
-  pystormbird, the `motion` field of the result has no C functions; decided together with
-  pystormbird in step 11.)
+- [x] pystormbird: replace the motion setters with the motion input; results conversion helpers.
+  (Done: `set_motion`, `to_world()`, and, 2026-12-23, `SimulationResult.motion` as a new
+  `AppliedMotion` class and `SimulationResult.time`, see step 11.)
+- [x] cstormbird (and `cstormbird.h`): same, replacing the seven motion functions. (The `motion`
+  field of the result has the `simulation_result_motion_*` functions, 2026-12-23, see step 11.)
 - [x] FMU: **moved to `plans/simulation_mode.md`, step 1g, with a simplified design** (done,
   2026-12-18; 1g part 5 brought back the heave and removed `use_motion_velocity`, see its item 25) (2026-12-13,
   see its Step 1 decisions, item 23): body-fixed inputs only, no translation inputs, the linear
@@ -1000,14 +999,14 @@ that moving wings later only need the motion input and an update of the affected
   .from_simulation_result` and the tuning from measured forces) must use the body-frame reference
   direction of the corrections and the ship velocity along `thrust_direction`, instead of
   `zero_direction_vector`; add the new reference direction and axis to the corrections setup.
-- [~] stormbird_setup: remove `output_coordinate_system` (done in step 6), add the optional wing
+- [x] stormbird_setup: remove `output_coordinate_system` (done in step 6), add the optional wing
   rotation axis to the wing builder (done in step 3, decided with the user as it is small), update
   FMU setup (done in `plans/simulation_mode.md`, 1e–1g), and update the result classes to the new
   `SimulationResult` format (pose as quaternion and Euler angles, body velocities, reference frame
   velocity, consistency residual, no coordinate system), with the `to_world()` helper. **Found in
   the review of 2026-12-23:** stormbird_setup has no result classes (results are read with
-  pystormbird's `SimulationResult`, which has `to_world()`), so there is nothing to update; to be
-  confirmed with the user whether the item is closed, or whether result classes are wanted.
+  pystormbird's `SimulationResult`, which has `to_world()`), so there is nothing to update. Closed
+  with the user, 2026-12-23 (see step 11).
 - [x] stormflow and the OpenFOAM interface: check that nothing changes with the identity pose.
   Done 2026-12-23: identical results with the identity pose, round-off with a rotated builder
   pose; see step 11.
@@ -1249,16 +1248,28 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
 9. [x] Remove the old stormath types (`RigidBodyMotion` and the Euler-angle helpers), so that
    there is one way to rotate, see [Step 9 end state](#step-9-end-state).
 10. [x] Actuator line boundaries (identity pose). Bug fix 10.
-11. [ ] Interfaces: the remaining interface work that is not forced by an earlier API change,
+11. [x] Interfaces: the remaining interface work that is not forced by an earlier API change,
     and the stormflow and OpenFOAM checks. (The FMU parts, including the FMU reference comparison
     and the FMU classes of stormbird_setup, moved to `plans/simulation_mode.md`, step 1g, and are
     done. The Python reference comparison has been run in every step since step 4, and needs no
     separate work.) Left, as found in the review of 2026-12-23:
-    - [ ] The `motion` field of `SimulationResult` in pystormbird and cstormbird (see
-      [Interfaces, stormflow and docs](#interfaces-stormflow-and-docs)): add getters (with the
-      `.pyi` stubs), or leave it to the JSON output; to be decided with the user.
-    - [ ] stormbird_setup result classes: none exist; close the item or decide that they are
-      wanted (to be confirmed with the user).
+    - [x] The `motion` field of `SimulationResult` in pystormbird and cstormbird (decided with the
+      user and done 2026-12-23). pystormbird: a new `AppliedMotion` class, from
+      `SimulationResult.motion`, with read-only properties `translation`, `rotation` (quaternion
+      `[w, x, y, z]`), `euler_angles`, `rotation_type` (e.g. `"XYZ"`), `velocity_linear` and
+      `velocity_angular` (body axes), `reference_frame_velocity` (world axes),
+      `consistency_residual_linear` and `consistency_residual_angular` (body axes) and
+      `wing_angle_rates`, and the methods `velocity_linear_world()` and `velocity_angular_world()`;
+      also the new `SimulationResult.time`; with `.pyi` stubs. cstormbird: the
+      `simulation_result_motion_*` functions for the same values (no rotation type; the rotation as
+      4 doubles, w, x, y, z), with the test `result_contains_the_applied_motion`. Checked: the
+      cstormbird tests, the Python reference (22 cases match), a Python check of all the values
+      against the input to `set_motion`, and `stubtest` (no errors for the new stubs; the run needs
+      `disable_error_code = override` with mypy 2.4, because of the existing `__dict__` stubs, and
+      reports `@final`/`@disjoint_base` for every pyclass).
+    - [x] stormbird_setup result classes: none exist (results are read with pystormbird's
+      `SimulationResult`, or as raw dicts with the unchanged keys `time`, `wing_indices`,
+      `ctrl_points` and `force_input`), so the item is closed (decided with the user, 2026-12-23).
     - [x] The stormflow and OpenFOAM check (done 2026-12-23): stormflow at HEAD (`0bff72d`) and at
       the tag `motion-rework-reference` (in a separate worktree) was run on
       `examples/single_wing_lift_test/single_wing_positive_cl.json` for 3 s of simulated time, with a
@@ -1287,17 +1298,17 @@ Not a change in results, but also addressed: awkward motion definitions (this pl
       and "Other changes", stormbird_setup a blank line in a list). The other entries were checked
       against the code, and are consistent. Read them again if more changes are made before the
       release.
-    - [~] `known_missing_features_and_minor_bugs.md` (2026-12-23): the fixed items are removed (bugs
+    - [x] `known_missing_features_and_minor_bugs.md` (2026-12-23): the fixed items are removed (bugs
       1–4 and 6–10 of the [bug table](#known-bugs-addressed-by-this-update), "Awkward motion
       definitions", and, for `plans/simulation_mode.md`, "No explicit separation between steady and
       dynamic simulations"; the "Actuator line" section is gone with bug 10), the limitations of the
       added-mass model are added (see
       [Flow acceleration for added mass](#flow-acceleration-for-added-mass)), and the item about the
       sign of the apparent wind direction is updated (the controller measures around the stored
-      wing rotation axis, the corrections around their own `rotation_axis`). **Left:** the open
-      point from step 7, that the result helpers `felt_*_velocity_minus_rotational_motion` do not
-      remove the wing angle term; to be decided with the user whether it is changed, or added to
-      the list.
+      wing rotation axis, the corrections around their own `rotation_axis`). The open point from
+      step 7, that the result helpers `felt_*_velocity_minus_rotational_motion` do not remove the
+      wing angle term, is added to the list ("Controller measurements from the result include the
+      wing's own rotation velocity"), decided with the user: to be fixed later.
     - [x] Check that each kind of reference case is covered by a permanent test (see
       [Verification](#verification)), and add the missing tests. Done 2026-12-23: the missing test
       is `constant_ship_velocity_from_the_builder_equals_the_apparent_wind` in

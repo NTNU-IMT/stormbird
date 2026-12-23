@@ -13,6 +13,7 @@ use stormbird::common_utils::results::simplfied::SingleSailResult as SingleSailR
 use stormbird::common_utils::forces_and_moments::SectionalForces as SectionalForcesRust;
 use stormbird::common_utils::forces_and_moments::IntegratedValues as IntegratedValuesRust;
 use stormbird::common_utils::forces_and_moments::SectionalForcesInput as SectionalForcesInputRust;
+use stormbird::common_utils::motion::AppliedMotion as AppliedMotionRust;
 
 #[pyclass(from_py_object)]
 #[derive(Clone)]
@@ -132,6 +133,96 @@ impl IntegratedValues {
 
 #[pyclass(from_py_object)]
 #[derive(Clone)]
+/// The motion of the body that was used in a time step: the pose, the total velocity of the body,
+/// the velocity of the reference frame, the motion consistency residual and the wing angle rates.
+pub struct AppliedMotion {
+    pub data: AppliedMotionRust
+}
+
+#[pymethods]
+impl AppliedMotion {
+    #[getter]
+    /// The translation of the pose, i.e., the position of the body origin relative to the
+    /// reference frame, in world axes
+    pub fn translation(&self) -> [f64; 3] {
+        self.data.pose.translation().raw().0
+    }
+
+    #[getter]
+    /// The rotation of the pose, as a unit quaternion `[w, x, y, z]`, from body axes to world axes
+    pub fn rotation(&self) -> [f64; 4] {
+        self.data.pose.rotation().components()
+    }
+
+    #[getter]
+    /// The Euler angles of the pose, with the rotation type of the model. They are computed from
+    /// the rotation, so angles outside the standard ranges come back in an equivalent form.
+    pub fn euler_angles(&self) -> [f64; 3] {
+        self.data.euler_angles.0
+    }
+
+    #[getter]
+    /// The rotation type of the Euler angles, e.g., `"XYZ"`
+    pub fn rotation_type(&self) -> String {
+        format!("{:?}", self.data.rotation_type)
+    }
+
+    #[getter]
+    /// The total linear velocity of the body origin, relative to the ground, in body axes, i.e.,
+    /// (u, v, w)
+    pub fn velocity_linear(&self) -> [f64; 3] {
+        self.data.body_velocity.linear.raw().0
+    }
+
+    #[getter]
+    /// The angular velocity of the body, in body axes, i.e., (p, q, r)
+    pub fn velocity_angular(&self) -> [f64; 3] {
+        self.data.body_velocity.angular.raw().0
+    }
+
+    #[getter]
+    /// The velocity of the reference frame relative to the ground, in world axes
+    pub fn reference_frame_velocity(&self) -> [f64; 3] {
+        self.data.reference_frame_velocity.raw().0
+    }
+
+    #[getter]
+    /// The linear part of the motion consistency residual, in body axes (m/s). Zero unless the
+    /// velocities are given directly.
+    pub fn consistency_residual_linear(&self) -> [f64; 3] {
+        self.data.consistency_residual.linear.raw().0
+    }
+
+    #[getter]
+    /// The angular part of the motion consistency residual, in body axes (rad/s). Zero unless the
+    /// velocities are given directly.
+    pub fn consistency_residual_angular(&self) -> [f64; 3] {
+        self.data.consistency_residual.angular.raw().0
+    }
+
+    #[getter]
+    /// The rate of change of the local wing angle of each wing (rad/s)
+    pub fn wing_angle_rates(&self) -> Vec<f64> {
+        self.data.wing_angle_rates.clone()
+    }
+
+    /// The total linear velocity of the body origin, relative to the ground, in world axes
+    pub fn velocity_linear_world(&self) -> [f64; 3] {
+        self.data.linear_velocity_world().raw().0
+    }
+
+    /// The angular velocity of the body, in world axes
+    pub fn velocity_angular_world(&self) -> [f64; 3] {
+        self.data.angular_velocity_world().raw().0
+    }
+
+    fn __str__(&self) -> String {
+        format!("{:?}", self.data)
+    }
+}
+
+#[pyclass(from_py_object)]
+#[derive(Clone)]
 pub struct SimulationResult {
     pub data: SimulationResultRust
 }
@@ -154,6 +245,18 @@ impl SimulationResult {
         })?;
 
         Ok(rust_vector.iter().map(|v| SimulationResult { data: v.clone() }).collect())
+    }
+
+    #[getter]
+    /// The time of the result. Zero for a steady result.
+    pub fn time(&self) -> f64 {
+        self.data.time
+    }
+
+    #[getter]
+    /// The motion of the body that was used in the time step
+    pub fn motion(&self) -> AppliedMotion {
+        AppliedMotion { data: self.data.motion.clone() }
     }
 
     #[getter]

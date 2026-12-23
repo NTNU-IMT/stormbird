@@ -134,6 +134,15 @@ pub use results::{
     simulation_result_force_input_amount_of_stall,
     simulation_result_force_input_acceleration,
     simulation_result_force_input_rotation_velocity,
+    simulation_result_motion_translation,
+    simulation_result_motion_rotation,
+    simulation_result_motion_euler_angles,
+    simulation_result_motion_velocity_linear,
+    simulation_result_motion_velocity_angular,
+    simulation_result_motion_reference_frame_velocity,
+    simulation_result_motion_consistency_residual_linear,
+    simulation_result_motion_consistency_residual_angular,
+    simulation_result_motion_wing_angle_rates,
 };
 
 pub use wind::{

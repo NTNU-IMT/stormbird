@@ -1001,3 +1001,98 @@ fn a_restart_repeats_the_first_time_step() {
 
     lifting_line_simulation_dynamic_drop(simulation);
 }
+
+/// The motion in the result is the motion given to `set_motion`, and the accessors check their
+/// pointers.
+#[test]
+fn result_contains_the_applied_motion() {
+    let simulation = new_simulation(QUASI_STEADY_SETUP);
+
+    let yaw: f64 = 0.3;
+    let translation = [1.0, 2.0, 3.0];
+    let rotation = [0.0, 0.0, yaw];
+    let linear_velocity = [1.0, 0.0, 0.0];
+    let angular_velocity = [0.0, 0.0, 0.1];
+    let reference_frame_velocity = [0.5, 0.0, 0.0];
+
+    assert_eq!(
+        lifting_line_simulation_dynamic_set_motion(
+            simulation,
+            translation.as_ptr(),
+            rotation.as_ptr(),
+            STORMBIRD_BODY_VELOCITY_GIVEN,
+            linear_velocity.as_ptr(),
+            angular_velocity.as_ptr(),
+            true,
+            true,
+            reference_frame_velocity.as_ptr(),
+        ),
+        0
+    );
+
+    let freestream = uniform_freestream(simulation, [10.0, 0.0, 0.0]);
+    let nr_points = freestream.len() / 3;
+
+    let result = lifting_line_simulation_dynamic_do_step(
+        simulation, 0.7, 0.1, freestream.as_ptr(), nr_points
+    );
+
+    assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
+
+    let assert_close = |name: &str, actual: &[f64], expected: &[f64]| {
+        for (a, e) in actual.iter().zip(expected) {
+            assert!((a - e).abs() < 1e-12, "{}: got {:?}, expected {:?}", name, actual, expected);
+        }
+    };
+
+    let mut values = [0.0; 3];
+
+    assert_eq!(simulation_result_motion_translation(result, values.as_mut_ptr()), 0);
+    assert_close("translation", &values, &translation);
+
+    let mut quaternion = [0.0; 4];
+    assert_eq!(simulation_result_motion_rotation(result, quaternion.as_mut_ptr()), 0);
+    assert_close(
+        "rotation", &quaternion, &[(0.5 * yaw).cos(), 0.0, 0.0, (0.5 * yaw).sin()]
+    );
+
+    assert_eq!(simulation_result_motion_euler_angles(result, values.as_mut_ptr()), 0);
+    assert_close("euler angles", &values, &rotation);
+
+    assert_eq!(simulation_result_motion_velocity_linear(result, values.as_mut_ptr()), 0);
+    assert_close("linear velocity", &values, &linear_velocity);
+
+    assert_eq!(simulation_result_motion_velocity_angular(result, values.as_mut_ptr()), 0);
+    assert_close("angular velocity", &values, &angular_velocity);
+
+    assert_eq!(simulation_result_motion_reference_frame_velocity(result, values.as_mut_ptr()), 0);
+    assert_close("reference frame velocity", &values, &reference_frame_velocity);
+
+    // The first step starts from the identity pose, so the residuals are not zero. They are only
+    // checked to be finite here.
+    assert_eq!(simulation_result_motion_consistency_residual_linear(result, values.as_mut_ptr()), 0);
+    assert!(values.iter().all(|v| v.is_finite()));
+
+    assert_eq!(simulation_result_motion_consistency_residual_angular(result, values.as_mut_ptr()), 0);
+    assert!(values.iter().all(|v| v.is_finite()));
+
+    let mut rates = [f64::NAN; 2];
+    assert_eq!(simulation_result_motion_wing_angle_rates(result, rates.as_mut_ptr(), 2), 1);
+    assert_eq!(rates[0], 0.0);
+
+    assert_eq!(
+        simulation_result_motion_translation(std::ptr::null(), values.as_mut_ptr()),
+        -STORMBIRD_ERROR_NULL_POINTER
+    );
+    assert_eq!(
+        simulation_result_motion_rotation(result, std::ptr::null_mut()),
+        -STORMBIRD_ERROR_NULL_POINTER
+    );
+    assert_eq!(
+        simulation_result_motion_wing_angle_rates(result, rates.as_mut_ptr(), 0),
+        -STORMBIRD_ERROR_INVALID_INPUT
+    );
+
+    simulation_result_drop(result);
+    lifting_line_simulation_dynamic_drop(simulation);
+}

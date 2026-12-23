@@ -7,6 +7,7 @@ use crate::ffi_utils::{write_floats, write_vectors};
 use stormbird::common_utils::results::simplfied::SingleSailResult as SingleSailResultImpl;
 use stormbird::common_utils::results::simulation::SimulationResult as SimulationResultImpl;
 use stormbird::common_utils::forces_and_moments::IntegratedValues as IntegratedValuesImpl;
+use stormbird::common_utils::motion::AppliedMotion;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
@@ -724,4 +725,192 @@ pub extern "C" fn simulation_result_force_input_rotation_velocity(
     );
 
     0
+}
+
+/// Writes a fixed-size value of the motion in a result to a caller owned array, and returns 0, or
+/// -20 if a pointer is null.
+fn write_motion_values(
+    function_name: &str,
+    result: *const SimulationResult,
+    values_out: *mut f64,
+    values: impl FnOnce(&AppliedMotion) -> Vec<f64>,
+) -> i32 {
+    if let Some(code) = check_output(function_name, result, values_out.is_null(), 1) {
+        return code;
+    }
+
+    let values = values(&unsafe { result_ref(result) }.motion);
+
+    write_floats(&values, values_out, values.len());
+
+    0
+}
+
+/// The translation of the pose used in the time step, i.e., the position of the body origin
+/// relative to the reference frame, in world axes, written as 3 doubles to `translation_out`.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `translation_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_translation(
+    result: *const SimulationResult,
+    translation_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_translation", result, translation_out,
+        |motion| motion.pose.translation().raw().0.to_vec()
+    )
+}
+
+/// The rotation of the pose used in the time step, as a unit quaternion from body axes to world
+/// axes, written as 4 doubles to `rotation_out` in the order w, x, y, z.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `rotation_out` must point to an array with room for at least 4 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_rotation(
+    result: *const SimulationResult,
+    rotation_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_rotation", result, rotation_out,
+        |motion| motion.pose.rotation().components().to_vec()
+    )
+}
+
+/// The Euler angles of the pose used in the time step, in radians, with the rotation type of the
+/// line force model, written as 3 doubles to `euler_angles_out`. The angles are computed from the
+/// rotation, so angles outside the standard ranges come back in an equivalent form.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `euler_angles_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_euler_angles(
+    result: *const SimulationResult,
+    euler_angles_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_euler_angles", result, euler_angles_out,
+        |motion| motion.euler_angles.0.to_vec()
+    )
+}
+
+/// The total linear velocity of the body origin relative to the ground, in body axes, i.e.,
+/// (u, v, w), written as 3 doubles to `velocity_out`.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `velocity_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_velocity_linear(
+    result: *const SimulationResult,
+    velocity_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_velocity_linear", result, velocity_out,
+        |motion| motion.body_velocity.linear.raw().0.to_vec()
+    )
+}
+
+/// The angular velocity of the body, in body axes, i.e., (p, q, r), written as 3 doubles to
+/// `velocity_out`.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `velocity_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_velocity_angular(
+    result: *const SimulationResult,
+    velocity_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_velocity_angular", result, velocity_out,
+        |motion| motion.body_velocity.angular.raw().0.to_vec()
+    )
+}
+
+/// The velocity of the reference frame relative to the ground, in world axes, written as 3 doubles
+/// to `velocity_out`.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `velocity_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_reference_frame_velocity(
+    result: *const SimulationResult,
+    velocity_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_reference_frame_velocity", result, velocity_out,
+        |motion| motion.reference_frame_velocity.raw().0.to_vec()
+    )
+}
+
+/// The linear part of the motion consistency residual, in body axes (m/s), written as 3 doubles to
+/// `residual_out`. Zero unless the velocities are given directly.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `residual_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_consistency_residual_linear(
+    result: *const SimulationResult,
+    residual_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_consistency_residual_linear", result, residual_out,
+        |motion| motion.consistency_residual.linear.raw().0.to_vec()
+    )
+}
+
+/// The angular part of the motion consistency residual, in body axes (rad/s), written as 3 doubles
+/// to `residual_out`. Zero unless the velocities are given directly.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `residual_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_consistency_residual_angular(
+    result: *const SimulationResult,
+    residual_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_consistency_residual_angular", result, residual_out,
+        |motion| motion.consistency_residual.angular.raw().0.to_vec()
+    )
+}
+
+/// The rate of change of the local wing angle of each sail (rad/s).
+///
+/// Returns the number of values written, or a negative error code: -20 if a pointer is null, -3 if
+/// `nr_wings` is zero.
+///
+/// # Safety
+/// - `wing_angle_rates_out` must point to an array with room for at least `nr_wings` doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_wing_angle_rates(
+    result: *const SimulationResult,
+    wing_angle_rates_out: *mut f64,
+    nr_wings: usize,
+) -> i32 {
+    if let Some(code) = check_output(
+        "simulation_result_motion_wing_angle_rates", result, wing_angle_rates_out.is_null(), nr_wings
+    ) {
+        return code;
+    }
+
+    write_floats(
+        &unsafe { result_ref(result) }.motion.wing_angle_rates, wing_angle_rates_out, nr_wings
+    )
 }

@@ -12,6 +12,7 @@ sys.modules['pystormbird._native.smoothing'] = _native.smoothing
 
 # Re-export top-level classes
 from pystormbird._native import (
+    AppliedMotion,
     SimulationResult,
     SingleSailResult,
     SectionalForcesInput,
@@ -27,6 +28,7 @@ from pystormbird import wind
 from pystormbird import smoothing
 
 __all__ = [
+    "AppliedMotion",
     "SimulationResult",
     "SingleSailResult",
     "SectionalForcesInput",
