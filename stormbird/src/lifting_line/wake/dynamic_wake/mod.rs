@@ -80,8 +80,15 @@ pub struct DynamicWake {
     pub wing_indices: Vec<Range<usize>>,
     /// Counter to keep track of the number of time steps that have been completed
     pub number_of_time_steps_completed: usize,
-    /// Panel geometry data
+    /// Panel geometry data, with everything needed to compute the induced velocities from the
+    /// panels, both close to the panels and in the far field
     pub panels: Vec<Panel>,
+    /// The part of the panel data that is needed in the far field, where the panels are
+    /// represented as point doublets, stored contiguously. A copy of the
+    /// [`point_doublet`](Panel::point_doublet) of each panel in [`panels`](DynamicWake::panels),
+    /// used to loop over all panels with as little memory traffic as possible when computing the
+    /// induced velocities at many points.
+    pub panels_as_point_doublets: Vec<PanelPointDoublet>,
     /// Representative chord length
     pub representative_chord_length: Float,
 }

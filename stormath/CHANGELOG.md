@@ -25,6 +25,9 @@ This file contains an overview of the changes made to Stormath, the mathematical
   - `RigidBodyVelocity<F>`, with the linear and angular velocity and the velocity at a point.
 - New `first_derivative_second_order_backward_non_uniform` in `finite_difference`: the second order backward difference for data points that are not equally spaced.
 
+### Changes
+- The arithmetic and indexing operators, `From`, `Default` and the constructors of `SpatialVector` are marked with `#[inline]`. Without it, they could not be inlined in other crates unless link-time optimization was used, and every operator was a function call. In Stormbird, this made the lifting line simulations about 3.5–4 times slower in builds without link-time optimization, such as the FMUs and the C and OpenFOAM interfaces. The results are unchanged.
+
 ## 0.5.1 - 2026-11-27
 ### Bug fixes
 - `area_of_quadrilateral` used Brahmagupta's formula, which is only exact for quadrilaterals with all corners on a circle, e.g., rectangles. Skewed shapes got a too large area, e.g., a parallelogram with unit sides and an angle of 30 degrees got the area 1.0 instead of 0.5. The area is now half the length of the cross product of the diagonals, which is exact for all planar quadrilaterals. In Stormbird, the area is used in the far field model of the vortex panels in the dynamic wake, where skewed panels therefore induced too large velocities far from the panels, e.g., behind sails on a heeled ship.

@@ -200,6 +200,7 @@ impl DynamicWakeBuilder {
         );
 
         let panels = vec![Panel::default(); nr_panels];
+        let panels_as_point_doublets = vec![PanelPointDoublet::default(); nr_panels];
 
         let velocity_at_points = vec![SpatialVector::default(); indices.nr_points()];
 
@@ -219,6 +220,7 @@ impl DynamicWakeBuilder {
             wing_indices: line_force_model.wing_indices.clone(),
             number_of_time_steps_completed: 0,
             panels,
+            panels_as_point_doublets,
             representative_chord_length,
         };
 

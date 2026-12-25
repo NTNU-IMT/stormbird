@@ -10,6 +10,12 @@
 //! cargo test --release induced_velocity_benchmark -- --ignored --nocapture
 //! cargo test --release --features parallel induced_velocity_benchmark -- --ignored --nocapture
 //! ```
+//!
+//! Each timing is the minimum over a few repetitions, as the minimum is the least sensitive to
+//! noise from other processes. A checksum of each result is printed next to the timing, so that
+//! changes that are meant to only affect the speed can be checked for unchanged results. The
+//! checksums are sums of many terms, so a change of the summation order may change the last few
+//! digits, but not more.
 
 use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
@@ -19,6 +25,8 @@ use crate::lifting_line::solvers::{
     iterative::IterativeBuilder,
 };
 use crate::lifting_line::simulation::Simulation;
+use crate::lifting_line::wake::dynamic_wake::DynamicWake;
+use crate::lifting_line::wake::dynamic_wake::settings::points_with_induced_velocities;
 use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
@@ -29,6 +37,7 @@ use crate::lifting_line::simulation_builder::{
 
 use stormath::type_aliases::Float;
 
+use std::hint::black_box;
 use std::time::Instant;
 
 const NR_WINGS: usize = 3;
@@ -95,6 +104,47 @@ fn run_time_steps(sim: &mut Simulation<Dynamic>, nr_time_steps: usize, time_step
     }
 }
 
+fn sum(vectors: &[SpatialVector]) -> SpatialVector {
+    vectors.iter().copied().sum()
+}
+
+fn print_line(label: &str, time_us: Float, checksum: Option<SpatialVector>) {
+    let checksum = match checksum {
+        Some(c) => format!("   checksum [{:>+.9e}, {:>+.9e}, {:>+.9e}]", c[0], c[1], c[2]),
+        None => String::new(),
+    };
+
+    println!("  {:<52} {:>14.3} us{}", label, time_us, checksum);
+}
+
+/// The wake points that get induced velocities when the whole free wake is affected by the
+/// induced velocities, i.e., with `ratio_of_wake_affected_by_induced_velocities = 1.0`
+fn free_wake_points(wake: &DynamicWake) -> Vec<SpatialVector> {
+    let range = points_with_induced_velocities(
+        &wake.indices,
+        1.0,
+        wake.settings.first_wake_points_direction
+    );
+
+    wake.points[range].to_vec()
+}
+
+/// The fraction of the point-panel pairs where the full panel must be used, rather than the
+/// far-field model, counting only panels with non-zero strength
+fn near_field_fraction(wake: &DynamicWake, points: &[SpatialVector]) -> Float {
+    let active_panels: Vec<usize> = (0..wake.strengths.len())
+        .filter(|&i| wake.strengths[i] != 0.0)
+        .collect();
+
+    let nr_near: usize = points.iter().map(|&point| {
+        active_panels.iter()
+            .filter(|&&i| wake.panels[i].necessary_with_full_vortex_line_computation(point))
+            .count()
+    }).sum();
+
+    nr_near as Float / (points.len() * active_panels.len()) as Float
+}
+
 #[test]
 #[ignore]
 /// Times the parts of the lifting line simulation that depend on the induced velocity calculations
@@ -119,18 +169,45 @@ fn induced_velocity_benchmark() {
 
     let mut frozen_wake = sim.frozen_wake.clone();
 
+    // --- Frozen wake, i.e., induced velocities at the control points ---
     let t_matvec = min_time_per_call_us(5, 20_000, || {
-        frozen_wake.update_induced_velocities_at_control_points(&strengths);
+        frozen_wake.update_induced_velocities_at_control_points(black_box(&strengths));
     });
+    let checksum_matvec = sum(&frozen_wake.induced_velocities_at_control_points.total());
 
     let t_fixed = min_time_per_call_us(5, 20, || {
-        frozen_wake.update_fixed_velocities(&ctrl_points, &wake);
+        frozen_wake.update_fixed_velocities(black_box(&ctrl_points), &wake);
     });
+    let checksum_fixed = sum(&frozen_wake.fixed_velocities.total());
 
     let t_variable = min_time_per_call_us(5, 20, || {
-        frozen_wake.update_variable_velocity_factors(&ctrl_points, &wake);
+        frozen_wake.update_variable_velocity_factors(black_box(&ctrl_points), &wake);
     });
+    let checksum_variable = sum(&frozen_wake.variable_velocity_factors.data);
 
+    // --- Free wake, i.e., induced velocities at the wake points ---
+    //
+    // The warmed-up wake above is moved without induced velocities, which is the default. The
+    // induced velocities at the points are computed from the panels in the same way, independent
+    // of the ratio of the wake that is affected by them, so the cost is representative for a free
+    // wake, without having to warm up a free wake simulation.
+    let points = free_wake_points(&wake);
+
+    let mut u_i_points = Vec::new();
+    let t_points = min_time_per_call_us(3, 1, || {
+        u_i_points = wake.induced_velocities(black_box(&points));
+    });
+    let checksum_points = sum(&u_i_points);
+
+    let mut wake_symmetry = wake.clone();
+    wake_symmetry.potential_theory_settings.symmetry_condition = SymmetryCondition::Z;
+
+    let t_points_symmetry = min_time_per_call_us(3, 1, || {
+        u_i_points = wake_symmetry.induced_velocities(black_box(&points));
+    });
+    let checksum_points_symmetry = sum(&u_i_points);
+
+    // --- Full time steps ---
     let t_dynamic_step = min_time_per_call_us(5, 1, || {
         run_time_steps(&mut sim, 10, time_step);
     }) / 10.0;
@@ -153,13 +230,22 @@ fn induced_velocity_benchmark() {
     });
 
     println!();
-    println!("Induced velocity benchmark: {} wings x {} strips, {} wake panels",
-        NR_WINGS, NR_STRIPS, wake.strengths.len()
+    println!(
+        "Induced velocity benchmark: {} wings x {} strips, {} wake panels, {} free wake points, \
+        parallel: {}",
+        NR_WINGS, NR_STRIPS, wake.strengths.len(), points.len(), cfg!(feature = "parallel")
     );
-    println!("  Frozen wake, induced velocities (per solver iteration): {:>12.3} us", t_matvec);
-    println!("  Frozen wake, fixed velocities (per time step):         {:>12.3} us", t_fixed);
-    println!("  Frozen wake, variable factors (per time step):         {:>12.3} us", t_variable);
-    println!("  Dynamic simulation, full time step:                    {:>12.3} us", t_dynamic_step);
-    println!("  Quasi-steady iterative simulation, full time step:     {:>12.3} us", t_quasi_steady_step);
+    print_line("Frozen wake, induced velocities (per solver iteration)", t_matvec, Some(checksum_matvec));
+    print_line("Frozen wake, fixed velocities (per time step)", t_fixed, Some(checksum_fixed));
+    print_line("Frozen wake, variable factors (per time step)", t_variable, Some(checksum_variable));
+    print_line("Wake points, induced velocities (per time step)", t_points, Some(checksum_points));
+    print_line("Wake points, induced velocities, z-symmetry", t_points_symmetry, Some(checksum_points_symmetry));
+    println!(
+        "  Near-field fraction of point-panel pairs: control points {:.3} %, wake points {:.3} %",
+        100.0 * near_field_fraction(&wake, &ctrl_points),
+        100.0 * near_field_fraction(&wake, &points)
+    );
+    print_line("Dynamic simulation, full time step", t_dynamic_step, None);
+    print_line("Quasi-steady iterative simulation, full time step", t_quasi_steady_step, None);
     println!();
 }

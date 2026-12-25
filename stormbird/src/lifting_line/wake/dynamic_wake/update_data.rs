@@ -148,6 +148,8 @@ impl DynamicWake {
                 self.panels_viscous_core_length[i]
             );
 
+            self.panels_as_point_doublets[i] = self.panels[i].point_doublet();
+
         }
     }
 

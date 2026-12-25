@@ -10,6 +10,16 @@ use stormath::matrix::Matrix;
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
+/// Buffers that are reused for every point that the induced velocities are computed at, to avoid
+/// allocations in the loop over the points. In parallel, each thread has its own.
+#[derive(Default)]
+struct PointBuffers {
+    /// Flat indices of the panels that are too close to the point for the far-field model
+    near_panels: Vec<usize>,
+    /// Velocities at the mirrored point, per line element. Only used with a symmetry condition.
+    mirrored_row: Vec<SpatialVector>,
+}
+
 /// This code block contains the logic for calculating the induced velocities from the wake panels.
 ///
 /// The wake does not know which wing a point belongs to. Splitting the induced velocities into
@@ -17,6 +27,15 @@ use rayon::prelude::*;
 /// [`FrozenWake`](crate::lifting_line::wake::frozen_wake::FrozenWake), based on the velocities from
 /// the panels shed from each line element, see
 /// [`induced_velocities_from_free_wake_per_line_element`](Self::induced_velocities_from_free_wake_per_line_element).
+///
+/// The functions that compute the velocities from many panels at many points loop over the points
+/// in the outer loop, which is the loop that is parallelized. For each point, all panels are first
+/// visited with only the compact far-field data in
+/// [`panels_as_point_doublets`](DynamicWake::panels_as_point_doublets), and the few panels that are
+/// too close to the point for the far-field model are computed from the full
+/// [`panels`](DynamicWake::panels) afterwards. The result is the same as summing
+/// [`unit_strength_induced_velocity_from_panel_flat_index`](Self::unit_strength_induced_velocity_from_panel_flat_index)
+/// over the panels, except for the order of the summation.
 impl DynamicWake {
     /// Calculates the total induced velocities from all the panels in the wake
     ///
@@ -26,11 +45,21 @@ impl DynamicWake {
         &self,
         points: &[SpatialVector],
     ) -> Vec<SpatialVector> {
-        self.induced_velocities_from_panel_range(
-            points,
-            0,
-            self.strengths.len(),
-        )
+        let induced_velocity = |near_panels: &mut Vec<usize>, point: &SpatialVector| {
+            self.total_induced_velocity_at_point(*point, near_panels)
+        };
+
+        #[cfg(feature = "parallel")]
+        let result = points.par_iter().map_init(Vec::new, induced_velocity).collect();
+
+        #[cfg(not(feature = "parallel"))]
+        let result = {
+            let mut near_panels = Vec::new();
+
+            points.iter().map(|point| induced_velocity(&mut near_panels, point)).collect()
+        };
+
+        result
     }
 
     /// Calculates the velocities induced by the free wake, i.e., all panels except the first row
@@ -56,114 +85,134 @@ impl DynamicWake {
             "The output matrix must have one row per point and one column per line element"
         );
 
-        self.free_wake_per_line_element(points, out);
-    }
+        let fill_row = |buffers: &mut PointBuffers, (row, point): (&mut [SpatialVector], &SpatialVector)| {
+            self.free_wake_per_line_element_at_point(*point, row, buffers)
+        };
 
-    #[cfg(not(feature = "parallel"))]
-    /// Serial version. The panels are the outer loop, to reuse the panel data for all points.
-    fn free_wake_per_line_element(&self, points: &[SpatialVector], out: &mut Matrix<SpatialVector>) {
-        let nr_cols = self.indices.nr_panels_along_span;
+        #[cfg(feature = "parallel")]
+        out.data.par_chunks_mut(nr_cols)
+            .zip(points.par_iter())
+            .for_each_init(PointBuffers::default, fill_row);
 
-        out.data.fill(SpatialVector::default());
+        #[cfg(not(feature = "parallel"))]
+        {
+            let mut buffers = PointBuffers::default();
 
-        for stream_index in 1..self.indices.nr_panels_per_line_element {
-            for span_index in 0..nr_cols {
-                let panel_index = self.indices.panel_index(stream_index, span_index);
-                let strength = self.strengths[panel_index];
-
-                if strength != 0.0 {
-                    for (point_index, &point) in points.iter().enumerate() {
-                        out.data[point_index * nr_cols + span_index] += strength *
-                            self.unit_strength_induced_velocity_from_panel_flat_index(panel_index, point);
-                    }
-                }
+            for row_and_point in out.data.chunks_mut(nr_cols).zip(points) {
+                fill_row(&mut buffers, row_and_point);
             }
         }
     }
 
-    #[cfg(feature = "parallel")]
-    /// Parallel version. Each point, i.e., each row in the output, is computed in parallel.
+    /// The total induced velocity at a single point from all the panels, including the symmetry
+    /// condition
+    fn total_induced_velocity_at_point(
+        &self,
+        point: SpatialVector,
+        near_panels: &mut Vec<usize>,
+    ) -> SpatialVector {
+        let symmetry_condition = self.potential_theory_settings.symmetry_condition;
+
+        let mut u_i = SpatialVector::default();
+
+        self.add_induced_velocities_at_point(point, 0, near_panels, |_, velocity| u_i += velocity);
+
+        // The symmetry correction is linear, so it can be applied to the sums rather than to the
+        // velocity from each panel
+        if let Some(point_mirrored) = symmetry_condition.mirrored_point(point) {
+            let mut u_i_m = SpatialVector::default();
+
+            self.add_induced_velocities_at_point(
+                point_mirrored, 0, near_panels, |_, velocity| u_i_m += velocity
+            );
+
+            symmetry_condition.corrected_velocity(u_i, u_i_m)
+        } else {
+            u_i
+        }
+    }
+
+    /// The velocities induced at a single point by the free panels, per line element, including the
+    /// symmetry condition. The result is written to `row`, which has one value per line element.
+    fn free_wake_per_line_element_at_point(
+        &self,
+        point: SpatialVector,
+        row: &mut [SpatialVector],
+        buffers: &mut PointBuffers,
+    ) {
+        let symmetry_condition = self.potential_theory_settings.symmetry_condition;
+
+        row.fill(SpatialVector::default());
+
+        self.add_induced_velocities_at_point(
+            point, 1, &mut buffers.near_panels, |span_index, velocity| row[span_index] += velocity
+        );
+
+        // The symmetry correction is linear, so it can be applied to the sums for each line element
+        // rather than to the velocity from each panel
+        if let Some(point_mirrored) = symmetry_condition.mirrored_point(point) {
+            let mirrored_row = &mut buffers.mirrored_row;
+
+            mirrored_row.clear();
+            mirrored_row.resize(row.len(), SpatialVector::default());
+
+            self.add_induced_velocities_at_point(
+                point_mirrored,
+                1,
+                &mut buffers.near_panels,
+                |span_index, velocity| mirrored_row[span_index] += velocity
+            );
+
+            for (value, &mirrored_value) in row.iter_mut().zip(mirrored_row.iter()) {
+                *value = symmetry_condition.corrected_velocity(*value, mirrored_value);
+            }
+        }
+    }
+
+    #[inline(always)]
+    /// Computes the velocity induced at the point by each panel from the given streamwise row and
+    /// downstream, multiplied with the strength of the panel, and passes it to `add` together with
+    /// the span index of the panel. The symmetry condition is not included.
     ///
-    /// The panels are visited in the order they are stored, which is important for the
-    /// performance, as the panel data is then read sequentially from memory.
-    fn free_wake_per_line_element(&self, points: &[SpatialVector], out: &mut Matrix<SpatialVector>) {
+    /// All panels are first visited with only the point doublet data, which is stored contiguously
+    /// and is enough for most panels. The panels that are too close to the point for the far-field
+    /// model are collected in `near_panels`, and their velocity is computed from the full panel
+    /// afterwards. Panels with zero strength are skipped.
+    fn add_induced_velocities_at_point<F: FnMut(usize, SpatialVector)>(
+        &self,
+        point: SpatialVector,
+        first_stream_index: usize,
+        near_panels: &mut Vec<usize>,
+        mut add: F,
+    ) {
         let nr_cols = self.indices.nr_panels_along_span;
         let nr_panels = self.strengths.len();
 
-        out.data.par_chunks_mut(nr_cols)
-            .zip(points.par_iter())
-            .for_each(|(row, &point)| {
-                row.fill(SpatialVector::default());
+        near_panels.clear();
 
-                for row_start in (nr_cols..nr_panels).step_by(nr_cols) {
-                    let strengths = &self.strengths[row_start..row_start + nr_cols];
+        for row_start in (first_stream_index * nr_cols..nr_panels).step_by(nr_cols) {
+            let row_end = row_start + nr_cols;
 
-                    for (span_index, (value, &strength)) in row.iter_mut().zip(strengths).enumerate() {
-                        if strength != 0.0 {
-                            *value += strength * self.unit_strength_induced_velocity_from_panel_flat_index(
-                                row_start + span_index,
-                                point
-                            );
-                        }
+            let point_doublets = &self.panels_as_point_doublets[row_start..row_end];
+            let strengths = &self.strengths[row_start..row_end];
+
+            for (span_index, (point_doublet, &strength)) in point_doublets.iter().zip(strengths).enumerate() {
+                if strength != 0.0 {
+                    match point_doublet.far_field_induced_velocity_with_unit_strength(point) {
+                        Some(velocity) => add(span_index, strength * velocity),
+                        None => near_panels.push(row_start + span_index),
                     }
-                }
-            });
-    }
-
-    #[cfg(not(feature = "parallel"))]
-    /// Calculates the induced velocities from the panels starting at start_index and ending at
-    /// end_index
-    fn induced_velocities_from_panel_range(
-        &self,
-        points: &[SpatialVector],
-        start_index: usize,
-        end_index: usize
-    ) -> Vec<SpatialVector> {
-        let mut results = vec![SpatialVector::default(); points.len()];
-
-        for panel_index in start_index..end_index {
-            let strength = self.strengths[panel_index];
-
-            if strength != 0.0 {
-                for (point_index, &point) in points.iter().enumerate() {
-                    results[point_index] += strength * self.unit_strength_induced_velocity_from_panel_flat_index(panel_index, point);
                 }
             }
         }
 
-        results
-    }
-
-    #[cfg(feature = "parallel")]
-    /// Calculates the induced velocities from the panels starting at start_index and ending at
-    /// end_index
-    fn induced_velocities_from_panel_range(
-        &self,
-        points: &[SpatialVector],
-        start_index: usize,
-        end_index: usize
-    ) -> Vec<SpatialVector> {
-        // Pre-collect active panels once (avoids repeated zero-checks per point)
-        let active_panels: Vec<(usize, Float)> = (start_index..end_index)
-            .filter_map(|i| {
-                let s = self.strengths[i];
-                if s != 0.0 { Some((i, s)) } else { None }
-            })
-            .collect();
-
-        points.par_iter()
-            .map(|&point| {
-                active_panels.iter()
-                    .map(|&(panel_index, strength)| {
-                        strength *
-                        self.unit_strength_induced_velocity_from_panel_flat_index(
-                            panel_index,
-                            point
-                        )
-                    })
-                    .fold(SpatialVector::default(), |acc, v| acc + v)
-            })
-            .collect()
+        for &panel_index in near_panels.iter() {
+            add(
+                panel_index % nr_cols,
+                self.strengths[panel_index] *
+                self.panels[panel_index].induced_velocity_as_vortex_lines_with_unit_strength(point)
+            );
+        }
     }
 
     #[inline(always)]
