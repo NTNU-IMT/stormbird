@@ -200,7 +200,7 @@ impl DynamicWakeBuilder {
         );
 
         let panels = vec![Panel::default(); nr_panels];
-        let panels_as_point_doublets = vec![PanelPointDoublet::default(); nr_panels];
+        let panels_as_point_doublets = PointDoubletArrays::new(nr_panels);
 
         let velocity_at_points = vec![SpatialVector::default(); indices.nr_points()];
 

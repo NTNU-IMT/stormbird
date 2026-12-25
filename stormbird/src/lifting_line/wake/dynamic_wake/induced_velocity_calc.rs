@@ -7,17 +7,88 @@ use super::*;
 
 use stormath::matrix::Matrix;
 
+use crate::lifting_line::singularity_elements::panel::{PointDoubletArrays, far_field_velocity_or_near};
+
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
+
+/// The number of panels that are processed together in the far-field loops. The loop over the
+/// lanes has a fixed length, so that the compiler can unroll and vectorize it. Eight lanes fill two
+/// AVX2 registers, or four SSE2 registers, with double precision values, which also gives the CPU
+/// several independent chains of operations to execute at the same time.
+const LANES: usize = 8;
 
 /// Buffers that are reused for every point that the induced velocities are computed at, to avoid
 /// allocations in the loop over the points. In parallel, each thread has its own.
 #[derive(Default)]
 struct PointBuffers {
-    /// Flat indices of the panels that are too close to the point for the far-field model
-    near_panels: Vec<usize>,
-    /// Velocities at the mirrored point, per line element. Only used with a symmetry condition.
-    mirrored_row: Vec<SpatialVector>,
+    /// Ranges of flat panel indices that contain at least one panel that must be computed as a full
+    /// panel, as it is too close to the point for the far-field model
+    near_chunks: Vec<Range<usize>>,
+    /// The x, y and z components of the velocity at the point, per line element
+    per_line_element: [Vec<Float>; 3],
+}
+
+#[inline(always)]
+/// The far-field velocities, multiplied with the strength, from the [`LANES`] panels starting at
+/// the flat index `start`, as one array per component, and whether any of the panels must be
+/// computed as a full panel. See
+/// [`far_field_velocity_or_near`](crate::lifting_line::singularity_elements::panel::far_field_velocity_or_near).
+///
+/// The arrays are sliced to the length of the chunk before the loop over the lanes, so that there
+/// are no bounds checks, and no branches, in the loop.
+fn far_field_chunk(
+    point_doublets: &PointDoubletArrays,
+    strengths: &[Float],
+    start: usize,
+    point: [Float; 3],
+) -> ([[Float; LANES]; 3], bool) {
+    let range = start..start + LANES;
+
+    let chunk = |values: &[Float]| -> [Float; LANES] {
+        values[range.clone()].try_into().unwrap()
+    };
+
+    let center = [
+        chunk(&point_doublets.center[0]),
+        chunk(&point_doublets.center[1]),
+        chunk(&point_doublets.center[2]),
+    ];
+    let normal = [
+        chunk(&point_doublets.normal[0]),
+        chunk(&point_doublets.normal[1]),
+        chunk(&point_doublets.normal[2]),
+    ];
+    let far_field_length_squared = chunk(&point_doublets.far_field_length_squared);
+    let area_term = chunk(&point_doublets.area_term);
+    let strengths = chunk(strengths);
+
+    let mut velocity = [[0.0; LANES]; 3];
+    let mut any_near = false;
+
+    for lane in 0..LANES {
+        let (lane_velocity, near) = far_field_velocity_or_near(
+            point,
+            [center[0][lane], center[1][lane], center[2][lane]],
+            [normal[0][lane], normal[1][lane], normal[2][lane]],
+            far_field_length_squared[lane],
+            area_term[lane],
+            strengths[lane],
+        );
+
+        for i in 0..3 {
+            velocity[i][lane] = lane_velocity[i];
+        }
+
+        any_near |= near;
+    }
+
+    (velocity, any_near)
+}
+
+#[inline(always)]
+fn to_array(vector: SpatialVector) -> [Float; 3] {
+    [vector[0], vector[1], vector[2]]
 }
 
 /// This code block contains the logic for calculating the induced velocities from the wake panels.
@@ -29,11 +100,17 @@ struct PointBuffers {
 /// [`induced_velocities_from_free_wake_per_line_element`](Self::induced_velocities_from_free_wake_per_line_element).
 ///
 /// The functions that compute the velocities from many panels at many points loop over the points
-/// in the outer loop, which is the loop that is parallelized. For each point, all panels are first
-/// visited with only the compact far-field data in
-/// [`panels_as_point_doublets`](DynamicWake::panels_as_point_doublets), and the few panels that are
-/// too close to the point for the far-field model are computed from the full
-/// [`panels`](DynamicWake::panels) afterwards. The result is the same as summing
+/// in the outer loop, which is the loop that is parallelized. For each point, the panels are visited
+/// in two passes:
+/// 1. All panels are visited with only the far-field data in
+///    [`panels_as_point_doublets`](DynamicWake::panels_as_point_doublets), in chunks of [`LANES`]
+///    panels. The loop over a chunk has no branches, so that it can be vectorized: the far-field
+///    velocity is computed for all panels, and replaced with zero for the panels that are too close
+///    to the point. The chunks that contain such panels are stored.
+/// 2. The panels in the stored chunks that are too close to the point are computed from the full
+///    [`panels`](DynamicWake::panels).
+///
+/// The result is the same as summing
 /// [`unit_strength_induced_velocity_from_panel_flat_index`](Self::unit_strength_induced_velocity_from_panel_flat_index)
 /// over the panels, except for the order of the summation.
 impl DynamicWake {
@@ -45,18 +122,18 @@ impl DynamicWake {
         &self,
         points: &[SpatialVector],
     ) -> Vec<SpatialVector> {
-        let induced_velocity = |near_panels: &mut Vec<usize>, point: &SpatialVector| {
-            self.total_induced_velocity_at_point(*point, near_panels)
+        let induced_velocity = |buffers: &mut PointBuffers, point: &SpatialVector| {
+            self.total_induced_velocity_at_point(*point, buffers)
         };
 
         #[cfg(feature = "parallel")]
-        let result = points.par_iter().map_init(Vec::new, induced_velocity).collect();
+        let result = points.par_iter().map_init(PointBuffers::default, induced_velocity).collect();
 
         #[cfg(not(feature = "parallel"))]
         let result = {
-            let mut near_panels = Vec::new();
+            let mut buffers = PointBuffers::default();
 
-            points.iter().map(|point| induced_velocity(&mut near_panels, point)).collect()
+            points.iter().map(|point| induced_velocity(&mut buffers, point)).collect()
         };
 
         result
@@ -109,22 +186,16 @@ impl DynamicWake {
     fn total_induced_velocity_at_point(
         &self,
         point: SpatialVector,
-        near_panels: &mut Vec<usize>,
+        buffers: &mut PointBuffers,
     ) -> SpatialVector {
         let symmetry_condition = self.potential_theory_settings.symmetry_condition;
 
-        let mut u_i = SpatialVector::default();
-
-        self.add_induced_velocities_at_point(point, 0, near_panels, |_, velocity| u_i += velocity);
+        let u_i = self.total_induced_velocity_without_symmetry(point, buffers);
 
         // The symmetry correction is linear, so it can be applied to the sums rather than to the
         // velocity from each panel
         if let Some(point_mirrored) = symmetry_condition.mirrored_point(point) {
-            let mut u_i_m = SpatialVector::default();
-
-            self.add_induced_velocities_at_point(
-                point_mirrored, 0, near_panels, |_, velocity| u_i_m += velocity
-            );
+            let u_i_m = self.total_induced_velocity_without_symmetry(point_mirrored, buffers);
 
             symmetry_condition.corrected_velocity(u_i, u_i_m)
         } else {
@@ -142,76 +213,208 @@ impl DynamicWake {
     ) {
         let symmetry_condition = self.potential_theory_settings.symmetry_condition;
 
-        row.fill(SpatialVector::default());
+        self.free_wake_per_line_element_without_symmetry(point, buffers);
 
-        self.add_induced_velocities_at_point(
-            point, 1, &mut buffers.near_panels, |span_index, velocity| row[span_index] += velocity
-        );
+        let [u_x, u_y, u_z] = &buffers.per_line_element;
+
+        for (span_index, value) in row.iter_mut().enumerate() {
+            *value = SpatialVector::new(u_x[span_index], u_y[span_index], u_z[span_index]);
+        }
 
         // The symmetry correction is linear, so it can be applied to the sums for each line element
         // rather than to the velocity from each panel
         if let Some(point_mirrored) = symmetry_condition.mirrored_point(point) {
-            let mirrored_row = &mut buffers.mirrored_row;
+            self.free_wake_per_line_element_without_symmetry(point_mirrored, buffers);
 
-            mirrored_row.clear();
-            mirrored_row.resize(row.len(), SpatialVector::default());
+            let [u_x, u_y, u_z] = &buffers.per_line_element;
 
-            self.add_induced_velocities_at_point(
-                point_mirrored,
-                1,
-                &mut buffers.near_panels,
-                |span_index, velocity| mirrored_row[span_index] += velocity
-            );
+            for (span_index, value) in row.iter_mut().enumerate() {
+                let mirrored_value = SpatialVector::new(
+                    u_x[span_index], u_y[span_index], u_z[span_index]
+                );
 
-            for (value, &mirrored_value) in row.iter_mut().zip(mirrored_row.iter()) {
                 *value = symmetry_condition.corrected_velocity(*value, mirrored_value);
             }
         }
     }
 
-    #[inline(always)]
-    /// Computes the velocity induced at the point by each panel from the given streamwise row and
-    /// downstream, multiplied with the strength of the panel, and passes it to `add` together with
-    /// the span index of the panel. The symmetry condition is not included.
+    /// The total velocity induced at the point by all panels, without the symmetry condition.
     ///
-    /// All panels are first visited with only the point doublet data, which is stored contiguously
-    /// and is enough for most panels. The panels that are too close to the point for the far-field
-    /// model are collected in `near_panels`, and their velocity is computed from the full panel
-    /// afterwards. Panels with zero strength are skipped.
-    fn add_induced_velocities_at_point<F: FnMut(usize, SpatialVector)>(
+    /// The far-field velocities are summed in [`LANES`] separate partial sums, one for each lane,
+    /// which are added together at the end. This allows the compiler to vectorize the sum.
+    fn total_induced_velocity_without_symmetry(
         &self,
         point: SpatialVector,
-        first_stream_index: usize,
-        near_panels: &mut Vec<usize>,
-        mut add: F,
-    ) {
-        let nr_cols = self.indices.nr_panels_along_span;
+        buffers: &mut PointBuffers,
+    ) -> SpatialVector {
+        let point_array = to_array(point);
+        let point_doublets = &self.panels_as_point_doublets;
+        let near_chunks = &mut buffers.near_chunks;
+
         let nr_panels = self.strengths.len();
+        let nr_full_chunks = nr_panels / LANES;
 
-        near_panels.clear();
+        near_chunks.clear();
 
-        for row_start in (first_stream_index * nr_cols..nr_panels).step_by(nr_cols) {
-            let row_end = row_start + nr_cols;
+        let mut partial_sums = [[0.0; LANES]; 3];
 
-            let point_doublets = &self.panels_as_point_doublets[row_start..row_end];
-            let strengths = &self.strengths[row_start..row_end];
+        for chunk_index in 0..nr_full_chunks {
+            let start = chunk_index * LANES;
 
-            for (span_index, (point_doublet, &strength)) in point_doublets.iter().zip(strengths).enumerate() {
-                if strength != 0.0 {
-                    match point_doublet.far_field_induced_velocity_with_unit_strength(point) {
-                        Some(velocity) => add(span_index, strength * velocity),
-                        None => near_panels.push(row_start + span_index),
-                    }
+            let (velocity, any_near) = far_field_chunk(
+                point_doublets, &self.strengths, start, point_array
+            );
+
+            for i in 0..3 {
+                for lane in 0..LANES {
+                    partial_sums[i][lane] += velocity[i][lane];
                 }
+            }
+
+            if any_near {
+                near_chunks.push(start..start + LANES);
             }
         }
 
-        for &panel_index in near_panels.iter() {
-            add(
-                panel_index % nr_cols,
-                self.strengths[panel_index] *
-                self.panels[panel_index].induced_velocity_as_vortex_lines_with_unit_strength(point)
+        let remainder = nr_full_chunks * LANES..nr_panels;
+        let mut remainder_has_near = false;
+
+        for (lane, panel_index) in remainder.clone().enumerate() {
+            let (velocity, near) = point_doublets.far_field_velocity_or_near(
+                panel_index, point_array, self.strengths[panel_index]
             );
+
+            for i in 0..3 {
+                partial_sums[i][lane] += velocity[i];
+            }
+
+            remainder_has_near |= near;
+        }
+
+        if remainder_has_near {
+            near_chunks.push(remainder);
+        }
+
+        let mut u_i = SpatialVector::new(
+            partial_sums[0].iter().sum(),
+            partial_sums[1].iter().sum(),
+            partial_sums[2].iter().sum(),
+        );
+
+        self.for_each_near_panel(point, near_chunks, |_, velocity| u_i += velocity);
+
+        u_i
+    }
+
+    /// The velocity induced at the point by the free panels, i.e., all rows except the first,
+    /// separately for each line element, without the symmetry condition. The result is written to
+    /// `buffers.per_line_element`.
+    ///
+    /// Each line element has its own sum, so the far-field loop is vectorized across the line
+    /// elements of a row, without any change to the order of the summation.
+    fn free_wake_per_line_element_without_symmetry(
+        &self,
+        point: SpatialVector,
+        buffers: &mut PointBuffers,
+    ) {
+        let point_array = to_array(point);
+        let point_doublets = &self.panels_as_point_doublets;
+
+        let nr_cols = self.indices.nr_panels_along_span;
+        let nr_panels = self.strengths.len();
+        let nr_full_chunks = nr_cols / LANES;
+
+        let PointBuffers { near_chunks, per_line_element } = buffers;
+
+        near_chunks.clear();
+
+        for values in per_line_element.iter_mut() {
+            values.clear();
+            values.resize(nr_cols, 0.0);
+        }
+
+        for row_start in (nr_cols..nr_panels).step_by(nr_cols) {
+            for chunk_index in 0..nr_full_chunks {
+                let first_col = chunk_index * LANES;
+                let start = row_start + first_col;
+
+                let (velocity, any_near) = far_field_chunk(
+                    point_doublets, &self.strengths, start, point_array
+                );
+
+                for i in 0..3 {
+                    let sums: &mut [Float; LANES] = (&mut per_line_element[i][first_col..first_col + LANES])
+                        .try_into()
+                        .unwrap();
+
+                    for lane in 0..LANES {
+                        sums[lane] += velocity[i][lane];
+                    }
+                }
+
+                if any_near {
+                    near_chunks.push(start..start + LANES);
+                }
+            }
+
+            let remainder = row_start + nr_full_chunks * LANES..row_start + nr_cols;
+            let mut remainder_has_near = false;
+
+            for panel_index in remainder.clone() {
+                let (velocity, near) = point_doublets.far_field_velocity_or_near(
+                    panel_index, point_array, self.strengths[panel_index]
+                );
+
+                let span_index = panel_index - row_start;
+
+                for i in 0..3 {
+                    per_line_element[i][span_index] += velocity[i];
+                }
+
+                remainder_has_near |= near;
+            }
+
+            if remainder_has_near {
+                near_chunks.push(remainder);
+            }
+        }
+
+        self.for_each_near_panel(point, near_chunks, |panel_index, velocity| {
+            let span_index = panel_index % nr_cols;
+
+            for i in 0..3 {
+                per_line_element[i][span_index] += velocity[i];
+            }
+        });
+    }
+
+    /// Computes the velocity, multiplied with the strength, from each panel in the given chunks
+    /// that must be computed as a full panel, and passes it to `add` together with the flat index
+    /// of the panel. The panels are found with the same test as in the far-field loop.
+    fn for_each_near_panel<F: FnMut(usize, SpatialVector)>(
+        &self,
+        point: SpatialVector,
+        near_chunks: &[Range<usize>],
+        mut add: F,
+    ) {
+        let point_array = to_array(point);
+
+        for chunk in near_chunks {
+            for panel_index in chunk.clone() {
+                let strength = self.strengths[panel_index];
+
+                let (_, near) = self.panels_as_point_doublets.far_field_velocity_or_near(
+                    panel_index, point_array, strength
+                );
+
+                if near {
+                    add(
+                        panel_index,
+                        strength *
+                        self.panels[panel_index].induced_velocity_as_vortex_lines_with_unit_strength(point)
+                    );
+                }
+            }
         }
     }
 

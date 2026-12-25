@@ -84,11 +84,11 @@ pub struct DynamicWake {
     /// panels, both close to the panels and in the far field
     pub panels: Vec<Panel>,
     /// The part of the panel data that is needed in the far field, where the panels are
-    /// represented as point doublets, stored contiguously. A copy of the
+    /// represented as point doublets, stored as a structure of arrays. A copy of the
     /// [`point_doublet`](Panel::point_doublet) of each panel in [`panels`](DynamicWake::panels),
-    /// used to loop over all panels with as little memory traffic as possible when computing the
-    /// induced velocities at many points.
-    pub panels_as_point_doublets: Vec<PanelPointDoublet>,
+    /// used to loop over all panels with as little memory traffic as possible, and in a way that the
+    /// compiler can vectorize, when computing the induced velocities at many points.
+    pub panels_as_point_doublets: PointDoubletArrays,
     /// Representative chord length
     pub representative_chord_length: Float,
 }

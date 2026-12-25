@@ -21,8 +21,15 @@ use crate::test_utils::tolerance;
 /// Two wings, with a wake where the induced velocities move the wake points, so that the wake is
 /// not a flat sheet. The wings are close to the symmetry planes at y = 0 and z = 0, so that the
 /// mirrored points are also close to some of the panels.
-fn wake_and_ctrl_points(symmetry_condition: SymmetryCondition) -> (DynamicWake, Vec<SpatialVector>) {
-    let mut line_force_model_builder = LineForceModelBuilder::new(8);
+///
+/// The panels are processed in chunks in the induced velocity calculations, so the number of
+/// sections per wing is varied, to test both the case where the number of panels is a multiple of
+/// the chunk size, and the case where there is a remainder.
+fn wake_and_ctrl_points(
+    symmetry_condition: SymmetryCondition,
+    nr_sections: usize,
+) -> (DynamicWake, Vec<SpatialVector>) {
+    let mut line_force_model_builder = LineForceModelBuilder::new(nr_sections);
 
     for (x, y) in [(0.0, 0.5), (3.0, 2.0)] {
         line_force_model_builder.add_wing(WingBuilder {
@@ -90,7 +97,15 @@ fn sum_tolerance(terms: &[SpatialVector]) -> Float {
 }
 
 fn check_wake(symmetry_condition: SymmetryCondition) {
-    let (wake, ctrl_points) = wake_and_ctrl_points(symmetry_condition);
+    // 2 x 8 line elements and 240 panels, which are multiples of the chunk size, and 2 x 7 line
+    // elements and 210 panels, which are not
+    for nr_sections in [8, 7] {
+        check_wake_with_sections(symmetry_condition, nr_sections);
+    }
+}
+
+fn check_wake_with_sections(symmetry_condition: SymmetryCondition, nr_sections: usize) {
+    let (wake, ctrl_points) = wake_and_ctrl_points(symmetry_condition, nr_sections);
 
     let nr_cols = wake.indices.nr_panels_along_span;
 

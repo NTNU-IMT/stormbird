@@ -44,7 +44,7 @@ impl PotentialTheorySettings {
 pub mod prelude {
     pub use super::PotentialTheorySettings;
     pub use super::symmetry_condition::*;
-    pub use super::panel::{Panel, PanelPointDoublet};
+    pub use super::panel::{Panel, PanelPointDoublet, PointDoubletArrays};
 }
 
 #[cfg(test)]
