@@ -10,6 +10,7 @@
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::wake::dynamic_wake::DynamicWake;
 use crate::lifting_line::wake::dynamic_wake::builder::DynamicWakeBuilder;
+use crate::lifting_line::wake::dynamic_wake::induced_velocity_calc::PointBuffers;
 use crate::common_utils::frames::World;
 
 use stormath::frame::{FramePoint, FrameVector};
@@ -176,4 +177,36 @@ fn induced_velocity_sums_with_symmetry() {
     check_wake(SymmetryCondition::X);
     check_wake(SymmetryCondition::Y);
     check_wake(SymmetryCondition::Z);
+}
+
+#[test]
+/// The kernels are compiled both for the default target and with AVX2 and FMA instructions, which
+/// are used when the CPU supports them. The results must be the same, bit for bit, as the order of
+/// the operations is the same in both versions. On CPUs without AVX2 and FMA, both calls use the
+/// default version, and the test is trivially true.
+fn simd_versions_give_identical_results() {
+    for nr_sections in [8, 7] {
+        let (wake, ctrl_points) = wake_and_ctrl_points(SymmetryCondition::NoSymmetry, nr_sections);
+
+        let points: Vec<SpatialVector> = wake.points.iter().chain(&ctrl_points).copied().collect();
+
+        let mut buffers = PointBuffers::default();
+
+        for &point in &points {
+            // Dispatched, i.e., with AVX2 and FMA if available
+            let total_dispatched = wake.total_induced_velocity_without_symmetry(point, &mut buffers);
+
+            wake.free_wake_per_line_element_without_symmetry(point, &mut buffers);
+            let per_line_element_dispatched = buffers.per_line_element.clone();
+
+            // The kernel compiled for the default target
+            let total_default = wake.total_induced_velocity_kernel(point, &mut buffers);
+
+            wake.free_wake_per_line_element_kernel(point, &mut buffers);
+            let per_line_element_default = buffers.per_line_element.clone();
+
+            assert_eq!(total_dispatched, total_default, "Point {point:?}");
+            assert_eq!(per_line_element_dispatched, per_line_element_default, "Point {point:?}");
+        }
+    }
 }

@@ -21,12 +21,12 @@ const LANES: usize = 8;
 /// Buffers that are reused for every point that the induced velocities are computed at, to avoid
 /// allocations in the loop over the points. In parallel, each thread has its own.
 #[derive(Default)]
-struct PointBuffers {
+pub(super) struct PointBuffers {
     /// Ranges of flat panel indices that contain at least one panel that must be computed as a full
     /// panel, as it is too close to the point for the far-field model
-    near_chunks: Vec<Range<usize>>,
+    pub(super) near_chunks: Vec<Range<usize>>,
     /// The x, y and z components of the velocity at the point, per line element
-    per_line_element: [Vec<Float>; 3],
+    pub(super) per_line_element: [Vec<Float>; 3],
 }
 
 #[inline(always)]
@@ -84,6 +84,19 @@ fn far_field_chunk(
     }
 
     (velocity, any_near)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+/// Returns true if the CPU supports AVX2 and FMA instructions, in which case the far-field loops
+/// use a version of the kernels compiled for them. The result of the check is cached by the
+/// standard library, so the check is cheap.
+///
+/// The results are the same, bit for bit, with and without these instructions: the order of the
+/// summation is given by the code, and not by the width of the SIMD registers, and floating point
+/// multiplications and additions are never fused automatically in Rust.
+fn avx2_and_fma_are_available() -> bool {
+    is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")
 }
 
 #[inline(always)]
@@ -238,11 +251,47 @@ impl DynamicWake {
         }
     }
 
+    /// The total velocity induced at the point by all panels, without the symmetry condition,
+    /// using AVX2 and FMA instructions if the CPU supports them. See
+    /// [`total_induced_velocity_kernel`](Self::total_induced_velocity_kernel).
+    pub(super) fn total_induced_velocity_without_symmetry(
+        &self,
+        point: SpatialVector,
+        buffers: &mut PointBuffers,
+    ) -> SpatialVector {
+        #[cfg(target_arch = "x86_64")]
+        if avx2_and_fma_are_available() {
+            // SAFETY: the CPU supports the target features of the function, as checked above
+            return unsafe { self.total_induced_velocity_avx2(point, buffers) };
+        }
+
+        self.total_induced_velocity_kernel(point, buffers)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2,fma")]
+    /// The same as [`total_induced_velocity_kernel`](Self::total_induced_velocity_kernel), compiled
+    /// with AVX2 and FMA instructions.
+    ///
+    /// # Safety
+    /// The CPU must support AVX2 and FMA.
+    unsafe fn total_induced_velocity_avx2(
+        &self,
+        point: SpatialVector,
+        buffers: &mut PointBuffers,
+    ) -> SpatialVector {
+        self.total_induced_velocity_kernel(point, buffers)
+    }
+
+    #[inline(always)]
     /// The total velocity induced at the point by all panels, without the symmetry condition.
     ///
     /// The far-field velocities are summed in [`LANES`] separate partial sums, one for each lane,
     /// which are added together at the end. This allows the compiler to vectorize the sum.
-    fn total_induced_velocity_without_symmetry(
+    ///
+    /// Always inlined, so that it is compiled with the target features of the function it is
+    /// called from.
+    pub(super) fn total_induced_velocity_kernel(
         &self,
         point: SpatialVector,
         buffers: &mut PointBuffers,
@@ -312,7 +361,45 @@ impl DynamicWake {
     ///
     /// Each line element has its own sum, so the far-field loop is vectorized across the line
     /// elements of a row, without any change to the order of the summation.
-    fn free_wake_per_line_element_without_symmetry(
+    ///
+    /// Uses AVX2 and FMA instructions if the CPU supports them. See
+    /// [`free_wake_per_line_element_kernel`](Self::free_wake_per_line_element_kernel).
+    pub(super) fn free_wake_per_line_element_without_symmetry(
+        &self,
+        point: SpatialVector,
+        buffers: &mut PointBuffers,
+    ) {
+        #[cfg(target_arch = "x86_64")]
+        if avx2_and_fma_are_available() {
+            // SAFETY: the CPU supports the target features of the function, as checked above
+            return unsafe { self.free_wake_per_line_element_avx2(point, buffers) };
+        }
+
+        self.free_wake_per_line_element_kernel(point, buffers)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2,fma")]
+    /// The same as
+    /// [`free_wake_per_line_element_kernel`](Self::free_wake_per_line_element_kernel), compiled
+    /// with AVX2 and FMA instructions.
+    ///
+    /// # Safety
+    /// The CPU must support AVX2 and FMA.
+    unsafe fn free_wake_per_line_element_avx2(
+        &self,
+        point: SpatialVector,
+        buffers: &mut PointBuffers,
+    ) {
+        self.free_wake_per_line_element_kernel(point, buffers)
+    }
+
+    #[inline(always)]
+    /// The kernel of
+    /// [`free_wake_per_line_element_without_symmetry`](Self::free_wake_per_line_element_without_symmetry).
+    /// Always inlined, so that it is compiled with the target features of the function it is
+    /// called from.
+    pub(super) fn free_wake_per_line_element_kernel(
         &self,
         point: SpatialVector,
         buffers: &mut PointBuffers,
@@ -391,6 +478,10 @@ impl DynamicWake {
     /// Computes the velocity, multiplied with the strength, from each panel in the given chunks
     /// that must be computed as a full panel, and passes it to `add` together with the flat index
     /// of the panel. The panels are found with the same test as in the far-field loop.
+    ///
+    /// Always inlined, so that it is compiled with the target features of the kernel it is called
+    /// from.
+    #[inline(always)]
     fn for_each_near_panel<F: FnMut(usize, SpatialVector)>(
         &self,
         point: SpatialVector,
