@@ -10,7 +10,7 @@ use stormath::consts::PI;
 
 const FOUR_PI_INVERSE: Float = 1.0/ (4.0 * PI);
 
-use super::vortex_line::VortexLine;
+use super::vortex_line::{VortexLine, CLOSENESS_ERROR};
 
 #[inline(always)]
 /// The velocity induced by a point doublet with unit strength, i.e., the far-field model of a
@@ -234,10 +234,109 @@ impl PointDoubletArrays {
     }
 }
 
+/// The number of edges of a panel
+const NR_EDGES: usize = 4;
+
+#[derive(Clone, Debug, Default)]
+/// The four edges of a panel as vortex lines, stored as a structure of arrays with one lane per
+/// edge, so that the velocity from all four edges can be computed in one vectorized operation.
+///
+/// The data and the arithmetic are the same as for [`VortexLine`], one edge at the time.
+struct PanelEdges {
+    start: [[Float; NR_EDGES]; 3],
+    end: [[Float; NR_EDGES]; 3],
+    direction: [[Float; NR_EDGES]; 3],
+    length: [Float; NR_EDGES],
+}
+
+impl PanelEdges {
+    /// Creates the edges from the four corner points, where edge `i` goes from point `i` to the
+    /// next point
+    fn new(points: [SpatialVector; 4]) -> Self {
+        let mut edges = Self::default();
+
+        for i_edge in 0..NR_EDGES {
+            let line = VortexLine::new([points[i_edge], points[(i_edge + 1) % NR_EDGES]]);
+
+            for i in 0..3 {
+                edges.start[i][i_edge] = line.points[0][i];
+                edges.end[i][i_edge] = line.points[1][i];
+                edges.direction[i][i_edge] = line.direction[i];
+            }
+
+            edges.length[i_edge] = line.length;
+        }
+
+        edges
+    }
+
+    #[inline(always)]
+    /// The velocity induced by the four edges with unit strength, i.e., the same as
+    /// [`VortexLine::induced_velocity_from_line_with_unit_strength`] for each edge, summed in the
+    /// order of the edges.
+    // The edge index is used for several arrays, so a loop over a range is clearer than iterators
+    #[allow(clippy::needless_range_loop)]
+    fn induced_velocity_with_unit_strength(
+        &self,
+        point: [Float; 3],
+        viscous_core_length: Float,
+    ) -> [Float; 3] {
+        let viscous_core_length_4 = viscous_core_length.powi(4);
+
+        let mut velocity = [[0.0; NR_EDGES]; 3];
+
+        for e in 0..NR_EDGES {
+            let r_1: [Float; 3] = std::array::from_fn(|i| point[i] - self.start[i][e]);
+            let r_2: [Float; 3] = std::array::from_fn(|i| point[i] - self.end[i][e]);
+
+            let r_1_length_sq = r_1[0] * r_1[0] + r_1[1] * r_1[1] + r_1[2] * r_1[2];
+            let r_1_length = r_1_length_sq.sqrt();
+            let r_2_length = (r_2[0] * r_2[0] + r_2[1] * r_2[1] + r_2[2] * r_2[2]).sqrt();
+
+            let r_1_r_2 = r_1_length * r_2_length;
+            let r_1_dot_r_2 = r_1[0] * r_2[0] + r_1[1] * r_2[1] + r_1[2] * r_2[2];
+
+            let denominator = (r_1_r_2 * (r_1_r_2 + r_1_dot_r_2)).max(CLOSENESS_ERROR);
+
+            // Viscous core term, from the squared normal distance between the point and the line.
+            // The clamping is written with max and min, rather than clamp, as clamp has a check
+            // of the limits that stops the vectorization.
+            let t = r_1[0] * self.direction[0][e] +
+                r_1[1] * self.direction[1][e] +
+                r_1[2] * self.direction[2][e];
+            let t_clamped = t.max(0.0).min(self.length[e]);
+
+            let distance_squared = t_clamped.mul_add(t_clamped - 2.0 * t, r_1_length_sq);
+
+            let core_denominator = distance_squared.mul_add(
+                distance_squared,
+                viscous_core_length_4
+            ).sqrt().max(CLOSENESS_ERROR);
+
+            let viscous_core_term = distance_squared / core_denominator;
+
+            let k = (r_1_length + r_2_length) / denominator;
+            let scale = k * FOUR_PI_INVERSE;
+
+            let cross = [
+                r_1[1] * r_2[2] - r_1[2] * r_2[1],
+                r_1[2] * r_2[0] - r_1[0] * r_2[2],
+                r_1[0] * r_2[1] - r_1[1] * r_2[0],
+            ];
+
+            for i in 0..3 {
+                velocity[i][e] = (viscous_core_term * cross[i]) * scale;
+            }
+        }
+
+        velocity.map(|v| ((v[0] + v[1]) + v[2]) + v[3])
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 /// A quadrilateral vortex panel, made of four vortex lines along the edges
 pub struct Panel {
-    vortex_lines: [VortexLine; 4],
+    edges: PanelEdges,
     viscous_core_length: Float,
     point_doublet: PanelPointDoublet,
 }
@@ -263,20 +362,8 @@ impl Panel {
 
         let far_field_length_squared = (representative_length * far_field_ratio).powi(2);
 
-        let vortex_lines: [VortexLine; 4] = std::array::from_fn(
-            |i_point| {
-                let line_points = if i_point == points.len() - 1 {
-                    [points[i_point], points[0]]
-                } else {
-                    [points[i_point], points[i_point + 1]]
-                };
-
-                VortexLine::new(line_points)
-            }
-        );
-
         Self {
-            vortex_lines,
+            edges: PanelEdges::new(points),
             viscous_core_length,
             point_doublet: PanelPointDoublet {
                 center,
@@ -328,11 +415,11 @@ impl Panel {
         &self, 
         ctrl_point: SpatialVector,
     ) -> SpatialVector {
-        self.vortex_lines.iter().map(
-            |line| line.induced_velocity_from_line_with_unit_strength(
-                ctrl_point, 
+        SpatialVector::from(
+            self.edges.induced_velocity_with_unit_strength(
+                [ctrl_point[0], ctrl_point[1], ctrl_point[2]],
                 self.viscous_core_length
             )
-        ).sum::<SpatialVector>()
+        )
     }
 }

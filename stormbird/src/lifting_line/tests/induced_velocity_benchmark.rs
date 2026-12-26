@@ -43,6 +43,9 @@ use std::time::Instant;
 const NR_WINGS: usize = 3;
 const NR_STRIPS: usize = 40;
 
+/// The factor on the far-field ratio for the case with an entangled wake
+const ENTANGLED_FAR_FIELD_RATIO_FACTOR: Float = 4.0;
+
 /// Three wing sails after each other, with enough distance between them to be a realistic case
 fn line_force_model_builder() -> LineForceModelBuilder {
     let x_positions = [-5.0, 0.0, 5.0];
@@ -207,6 +210,17 @@ fn induced_velocity_benchmark() {
     });
     let checksum_points_symmetry = sum(&u_i_points);
 
+    // An entangled wake, where the near field takes a much larger part of the time. It is modelled
+    // by a larger far-field ratio, so that many more point-panel pairs use the full panels.
+    let mut wake_entangled = wake.clone();
+    wake_entangled.potential_theory_settings.far_field_ratio *= ENTANGLED_FAR_FIELD_RATIO_FACTOR;
+    wake_entangled.update_panel_data();
+
+    let t_points_entangled = min_time_per_call_us(3, 1, || {
+        u_i_points = wake_entangled.induced_velocities(black_box(&points));
+    });
+    let checksum_points_entangled = sum(&u_i_points);
+
     // --- Full time steps ---
     let t_dynamic_step = min_time_per_call_us(5, 1, || {
         run_time_steps(&mut sim, 10, time_step);
@@ -244,6 +258,16 @@ fn induced_velocity_benchmark() {
         "  Near-field fraction of point-panel pairs: control points {:.3} %, wake points {:.3} %",
         100.0 * near_field_fraction(&wake, &ctrl_points),
         100.0 * near_field_fraction(&wake, &points)
+    );
+    print_line(
+        &format!("Wake points, far-field ratio x {}", ENTANGLED_FAR_FIELD_RATIO_FACTOR),
+        t_points_entangled,
+        Some(checksum_points_entangled)
+    );
+    println!(
+        "  Near-field fraction of point-panel pairs, far-field ratio x {}: wake points {:.3} %",
+        ENTANGLED_FAR_FIELD_RATIO_FACTOR,
+        100.0 * near_field_fraction(&wake_entangled, &points)
     );
     print_line("Dynamic simulation, full time step", t_dynamic_step, None);
     print_line("Quasi-steady iterative simulation, full time step", t_quasi_steady_step, None);
