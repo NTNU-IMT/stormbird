@@ -7,6 +7,8 @@ use std::ops::Range;
 
 use stormath::type_aliases::Float;
 
+use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
+
 use serde::{Serialize, Deserialize};
 
 #[derive(Debug, Clone)]
@@ -90,6 +92,11 @@ pub struct WakeSettings {
     pub shape_damping_factor: Float,
     /// Switch to set the strength update to be "steady-state"
     pub steady_state_strength_update: bool,
+    /// Distance from a panel, relative to the size of the panel or the viscous core length,
+    /// whichever is larger, beyond which the far-field model is used for the induced velocity
+    pub far_field_ratio: Float,
+    /// Optional symmetry condition for the induced velocities
+    pub symmetry_condition: SymmetryCondition,
 }
 /// The flat indices of the wake points where the induced velocities must be included in the stored
 /// velocity at the points. The induced velocities are only computed where the stored velocity is

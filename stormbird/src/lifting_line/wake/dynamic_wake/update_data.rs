@@ -64,8 +64,6 @@ impl DynamicWake {
 
         self.freestream_velocity_at_points[..nr_points]
             .copy_from_slice(&wake_points_freestream[..nr_points]);
-
-        self.update_total_velocity_at_points();
     }
 
     /// Update the strength of the wake based on the final solution at a time step, and compute the
@@ -109,11 +107,7 @@ impl DynamicWake {
 
         self.stream_free_wake_points_based_on_stored_velocity(time_step);
 
-        if self.settings.shape_damping_factor > 0.0 {
-            self.move_first_free_wake_points_with_damping(line_force_model, felt_ctrl_points_velocity, motion);
-        } else {
-            self.move_first_free_wake_points_no_damping(line_force_model, felt_ctrl_points_velocity, motion);
-        }
+        self.move_first_free_wake_points(line_force_model, felt_ctrl_points_velocity, motion);
 
         self.move_last_wake_points();
     }
@@ -138,16 +132,14 @@ impl DynamicWake {
     /// Recalculates the panel data based on the current geometry of the wake.
     pub fn update_panel_data(&mut self) {
         for i in 0..self.indices.nr_panels() {
-            let (stream_index, span_index) = self.indices.reverse_panel_index(i);
-
-            let panel_points = self.panel_points(stream_index, span_index);
+            let panel_points = self.panel_points(i);
 
             self.panels_as_edges[i] = PanelEdges::new(panel_points);
 
             self.panels_as_point_doublets.set(
                 i,
                 panel_points,
-                self.potential_theory_settings.far_field_ratio,
+                self.settings.far_field_ratio,
                 self.panels_viscous_core_length[i]
             );
         }
@@ -167,22 +159,33 @@ impl DynamicWake {
 
         let range = self.settings.points_with_induced_velocities.clone();
 
-        if !range.is_empty() && self.number_of_time_steps_completed > 2 {
+        if !range.is_empty() && self.has_completed_initial_time_steps() {
             let u_i_calc: Vec<SpatialVector> = self.induced_velocities(&self.points[range.clone()]);
 
             self.induced_velocity_at_points[range].copy_from_slice(&u_i_calc);
         }
-
-        self.update_total_velocity_at_points();
     }
 
-    /// The velocity at the wake points is the sum of the freestream and the induced parts
-    fn update_total_velocity_at_points(&mut self) {
-        for ((velocity, freestream), induced) in self.velocity_at_points.iter_mut()
-            .zip(&self.freestream_velocity_at_points)
-            .zip(&self.induced_velocity_at_points)
-        {
-            *velocity = *freestream + *induced;
+    /// Returns true when the first three time steps are completed. Before that, the wake is still
+    /// short and close to its initial shape, so the induced velocities at the wake points are not
+    /// computed, and the [`ActualVelocity`](FirstWakePointsDirection::ActualVelocity) direction of
+    /// the first free wake points uses the freestream instead of the velocities at the wake points.
+    pub fn has_completed_initial_time_steps(&self) -> bool {
+        self.number_of_time_steps_completed > 2
+    }
+
+    #[inline(always)]
+    /// Returns the new position of a wake point, with the
+    /// [`shape_damping_factor`](WakeSettings::shape_damping_factor): the old position, weighted
+    /// with the damping factor, plus the undamped new position, weighted with one minus the damping
+    /// factor. Without damping, the undamped new position is returned directly.
+    fn damped_point_position(&self, old_point: SpatialVector, undamped_point: SpatialVector) -> SpatialVector {
+        let damping_factor = self.settings.shape_damping_factor;
+
+        if damping_factor > 0.0 {
+            old_point * damping_factor + undamped_point * (1.0 - damping_factor)
+        } else {
+            undamped_point
         }
     }
 
@@ -223,18 +226,6 @@ impl DynamicWake {
             .collect()
     }
 
-
-    fn first_free_wake_points_direction_freestream(
-        &self,
-        line_force_model: &LineForceModel,
-        felt_ctrl_points_velocity: &[FrameVector<World>]
-    ) -> Vec<SpatialVector> {
-        self.span_point_directions_from_ctrl_point_velocities(
-            line_force_model, 
-            felt_ctrl_points_velocity
-        )
-    }
-
     /// Calculates the direction of the first wake points from the average velocity along the first
     /// wake panels, as stored from the previous time step. The stored velocities are relative to
     /// the reference frame, so the reference frame velocity is added to get the air velocity
@@ -250,7 +241,7 @@ impl DynamicWake {
         // the wake. This is thought to be the most representative value
         let span_points_air_velocity: Vec<FrameVector<World>> = (0..nr_span_points).map(|i| {
             FrameVector::from_raw(
-                0.5 * (self.velocity_at_points[i] + self.velocity_at_points[nr_span_points + i])
+                0.5 * (self.velocity_at_point(i) + self.velocity_at_point(nr_span_points + i))
             ) + motion.reference_frame_velocity
         }).collect();
 
@@ -287,18 +278,18 @@ impl DynamicWake {
             },
             // Follow the freestream direction
             FirstWakePointsDirection::Freestream => {
-                self.first_free_wake_points_direction_freestream(
+                self.span_point_directions_from_ctrl_point_velocities(
                     line_force_model,
                     felt_ctrl_points_velocity
                 )
             },
             // Follow the freestream + induced velocity
             FirstWakePointsDirection::ActualVelocity => {
-                if self.number_of_time_steps_completed > 2 {
+                if self.has_completed_initial_time_steps() {
                     self.first_free_wake_points_direction_actual_velocity(line_force_model, motion)
                 } else {
-                    self.first_free_wake_points_direction_freestream(
-                        line_force_model, 
+                    self.span_point_directions_from_ctrl_point_velocities(
+                        line_force_model,
                         felt_ctrl_points_velocity
                     )
                 }
@@ -309,8 +300,9 @@ impl DynamicWake {
     /// Moves the first wake points after the wing geometry itself.
     ///
     /// In general, the principle is that the first free wake points are moved from the wing
-    /// geometry and then *either* in the direction of the chord vector or the velocity vector.
-    fn move_first_free_wake_points_no_damping(
+    /// geometry and then *either* in the direction of the chord vector or the velocity vector,
+    /// with the [`shape_damping_factor`](WakeSettings::shape_damping_factor).
+    fn move_first_free_wake_points(
         &mut self,
         line_force_model: &LineForceModel,
         felt_ctrl_points_velocity: &[FrameVector<World>],
@@ -327,43 +319,14 @@ impl DynamicWake {
         let nr_points_along_span = self.indices.nr_points_along_span;
 
         for (i, &direction) in direction_vectors.iter().enumerate().take(nr_points_along_span) {
-            let estimated_new_wake_point = self.points[i] + direction * first_panel_length;
+            let undamped_point = self.points[i] + direction * first_panel_length;
 
-            self.points[i + self.indices.nr_points_along_span] = estimated_new_wake_point;
-        }
-    }
+            let first_free_index = i + nr_points_along_span;
 
-    /// Moves the first wake points after the wing geometry itself.
-    ///
-    /// In general, the principle is that the first free wake points are moved from the wing
-    /// geometry and then *either* in the direction of the chord vector or the velocity vector.
-    fn move_first_free_wake_points_with_damping(
-        &mut self,
-        line_force_model: &LineForceModel,
-        felt_ctrl_points_velocity: &[FrameVector<World>],
-        motion: &AppliedMotion,
-    ) {
-        let old_start_index = self.indices.nr_points_along_span;
-        let old_end_index   = 2 * self.indices.nr_points_along_span;
-
-        let old_wake_points = self.points[old_start_index..old_end_index].to_vec();
-
-        let direction_vectors = self.first_free_wake_points_direction(
-            line_force_model, 
-            felt_ctrl_points_velocity,
-            motion,
-        );
-
-        let first_panel_length = self.representative_chord_length * self.settings.first_panel_relative_length;
-
-        let nr_points_along_span = self.indices.nr_points_along_span;
-
-        for (i, &direction) in direction_vectors.iter().enumerate().take(nr_points_along_span) {
-            let estimated_new_wake_point = self.points[i] + direction * first_panel_length;
-
-            self.points[i + self.indices.nr_points_along_span] =
-                old_wake_points[i] * self.settings.shape_damping_factor +
-                estimated_new_wake_point * (1.0 - self.settings.shape_damping_factor);
+            self.points[first_free_index] = self.damped_point_position(
+                self.points[first_free_index],
+                undamped_point
+            );
         }
     }
 
@@ -373,48 +336,39 @@ impl DynamicWake {
     /// parameter in the settings, plus the representative chord length. The direction of the last 
     /// panel is taken to be the same as the direction between the previous two points in the wake.
     pub fn move_last_wake_points(&mut self) {
-        let nr_points = self.points.len();
         let nr_points_along_span = self.indices.nr_points_along_span;
 
-        let start_index_last = nr_points - nr_points_along_span;
+        let start_index_last = self.points.len() - nr_points_along_span;
         let start_index_previous = start_index_last - nr_points_along_span;
+        let start_index_second_previous = start_index_previous - nr_points_along_span;
 
-        let change_directions: Vec<SpatialVector> = (0..self.indices.nr_points_along_span).map(|i| {
-            let previous_point        = self.points[start_index_previous + i];
-            let second_previous_point = self.points[start_index_previous - nr_points_along_span + i];
+        let last_panel_length = self.settings.last_panel_relative_length * self.representative_chord_length;
 
-            (previous_point - second_previous_point).normalize()
-        }).collect();
+        for i in 0..nr_points_along_span {
+            let previous_point = self.points[start_index_previous + i];
+            let second_previous_point = self.points[start_index_second_previous + i];
 
-        let nr_points_along_span = self.indices.nr_points_along_span;
+            let change_direction = (previous_point - second_previous_point).normalize();
 
-        for (i, &change_direction) in change_directions.iter().enumerate().take(nr_points_along_span) {
-            let change_vector = self.settings.last_panel_relative_length * self.representative_chord_length * change_direction;
-
-            self.points[start_index_last + i] = self.points[start_index_previous + i] + change_vector;
+            self.points[start_index_last + i] = previous_point + last_panel_length * change_direction;
         }
     }
 
-    /// Stream all free wake points based on the Euler method.
+    /// Stream all free wake points based on the Euler method, with the
+    /// [`shape_damping_factor`](WakeSettings::shape_damping_factor).
     fn stream_free_wake_points_based_on_stored_velocity(&mut self, time_step: Float) {
         for i_stream in (2..self.indices.nr_points_per_line_element).rev() {
             for i_span in 0..self.indices.nr_points_along_span {
                 let previous_flat_index = self.indices.point_index(i_stream - 1, i_span);
                 let current_flat_index  = self.indices.point_index(i_stream, i_span);
 
-                let previous_wake_point = self.points[previous_flat_index];
-                let previous_velocity = self.velocity_at_points[previous_flat_index];
+                let integrated_point = self.points[previous_flat_index] +
+                    time_step * self.velocity_at_point(previous_flat_index);
 
-                let integrated_point = previous_wake_point + time_step * previous_velocity;
-
-                if self.settings.shape_damping_factor > 0.0 {
-                    let current_wake_point = self.points[current_flat_index];
-
-                    self.points[current_flat_index] = current_wake_point * self.settings.shape_damping_factor +
-                        integrated_point * (1.0 - self.settings.shape_damping_factor);
-                } else {
-                    self.points[current_flat_index] = integrated_point;
-                }
+                self.points[current_flat_index] = self.damped_point_position(
+                    self.points[current_flat_index],
+                    integrated_point
+                );
             }
         }
     }

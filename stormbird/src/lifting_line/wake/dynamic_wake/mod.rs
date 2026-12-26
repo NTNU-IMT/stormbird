@@ -55,17 +55,14 @@ pub struct DynamicWake {
     pub indices: WakeIndices,
     /// The points making up the vortex wake
     pub points: Vec<SpatialVector>,
-    /// The velocity at each point in the wake, relative to the reference frame, which the points
-    /// are moved with. The sum of the
-    /// [`freestream_velocity_at_points`](DynamicWake::freestream_velocity_at_points) and the
-    /// [`induced_velocity_at_points`](DynamicWake::induced_velocity_at_points).
-    pub velocity_at_points: Vec<SpatialVector>,
-    /// The freestream part of the velocity at each point in the wake, i.e., the air velocity
+    /// The freestream part of the velocity at each point in the wake, see
+    /// [`velocity_at_point`](DynamicWake::velocity_at_point), i.e., the air velocity
     /// relative to the reference frame, sampled at the current position of the point. Set with
     /// [`set_freestream_velocity_at_points`](DynamicWake::set_freestream_velocity_at_points)
     /// before the points are moved.
     pub freestream_velocity_at_points: Vec<SpatialVector>,
-    /// The induced part of the velocity at each point in the wake, computed at the end of each
+    /// The induced part of the velocity at each point in the wake, see
+    /// [`velocity_at_point`](DynamicWake::velocity_at_point), computed at the end of each
     /// time step, at the points where the induced velocities are used. Zero at the other points.
     pub induced_velocity_at_points: Vec<SpatialVector>,
     /// The strengths of the panels
@@ -74,10 +71,8 @@ pub struct DynamicWake {
     /// [`panels_as_point_doublets`](DynamicWake::panels_as_point_doublets) depends on it, so
     /// [`update_panel_data`](DynamicWake::update_panel_data) must be called after it is changed.
     pub panels_viscous_core_length: Vec<Float>,
-    /// Settings for the wake behavior
+    /// Settings for the wake behavior and the induced velocity calculations
     pub settings: WakeSettings,
-    /// The model used to calculate induced velocities from vortex lines
-    pub potential_theory_settings: PotentialTheorySettings,
     /// To determine which wing the wake points belong to. Copied directly from the line force model
     pub wing_indices: Vec<Range<usize>>,
     /// Counter to keep track of the number of time steps that have been completed
@@ -97,6 +92,15 @@ pub struct DynamicWake {
 }
 
 impl DynamicWake {
+    #[inline(always)]
+    /// The velocity at the point with the given flat index, relative to the reference frame, which
+    /// the point is moved with. The sum of the
+    /// [`freestream_velocity_at_points`](DynamicWake::freestream_velocity_at_points) and the
+    /// [`induced_velocity_at_points`](DynamicWake::induced_velocity_at_points).
+    pub fn velocity_at_point(&self, point_index: usize) -> SpatialVector {
+        self.freestream_velocity_at_points[point_index] + self.induced_velocity_at_points[point_index]
+    }
+
     /// Returns the index of the wing that the span index belongs to
     pub fn wing_index(&self, span_index: usize) -> usize {
         for i in 0..self.wing_indices.len() {
@@ -123,9 +127,17 @@ impl DynamicWake {
         ]
     }
 
-    /// Returns the four points that make up a panel at the given indices
-    fn panel_points(&self, panel_stream_index: usize, panel_span_index: usize) -> [SpatialVector; 4] {
-        let point_indices = self.panel_point_indices(panel_stream_index, panel_span_index);
+    /// Returns the indices to the four points that make up the panel with the given flat index. See
+    /// [`panel_point_indices`](DynamicWake::panel_point_indices) for the order of the points.
+    pub fn panel_point_indices_from_flat_index(&self, panel_index: usize) -> [usize; 4] {
+        let (stream_index, span_index) = self.indices.reverse_panel_index(panel_index);
+
+        self.panel_point_indices(stream_index, span_index)
+    }
+
+    /// Returns the four points that make up the panel with the given flat index
+    fn panel_points(&self, panel_index: usize) -> [SpatialVector; 4] {
+        let point_indices = self.panel_point_indices_from_flat_index(panel_index);
 
         [
             self.points[point_indices[0]],

@@ -142,9 +142,7 @@ impl PanelWakePair {
         let indices = &self.reference.indices;
 
         let polygons: Vec<Vec<usize>> = (0..indices.nr_panels()).map(|panel_index| {
-            let (stream_index, span_index) = indices.reverse_panel_index(panel_index);
-
-            self.reference.panel_point_indices(stream_index, span_index).to_vec()
+            self.reference.panel_point_indices_from_flat_index(panel_index).to_vec()
         }).collect();
 
         let strengths = |wake: &DynamicWake, given_strength: &[Float]| -> Vec<Float> {
@@ -280,9 +278,7 @@ pub fn core_lengths_along_wake(
     }
 
     (0..indices.nr_panels()).map(|panel_index| {
-        let (i_stream, i_span) = indices.reverse_panel_index(panel_index);
-
-        let distance = wake.panel_point_indices(i_stream, i_span).iter()
+        let distance = wake.panel_point_indices_from_flat_index(panel_index).iter()
             .map(|&point_index| distances[point_index])
             .sum::<Float>() / 4.0;
 

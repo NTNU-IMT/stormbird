@@ -860,7 +860,7 @@ fn dynamic_wake_follows_the_sampled_wake_point_velocity() {
     // The velocity stored in the wakes is the sampled velocity, with no induced velocities from
     // the wakes themselves, also for the first row of points
     for wake in [&wakes.reference, &wakes.viscous] {
-        assert!(wake.velocity_at_points.iter().all(|velocity| *velocity == wake_point_velocity));
+        assert!((0..wake.points.len()).all(|i| wake.velocity_at_point(i) == wake_point_velocity));
     }
 }
 

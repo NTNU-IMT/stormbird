@@ -203,7 +203,7 @@ fn induced_velocity_benchmark() {
     let checksum_points = sum(&u_i_points);
 
     let mut wake_symmetry = wake.clone();
-    wake_symmetry.potential_theory_settings.symmetry_condition = SymmetryCondition::Z;
+    wake_symmetry.settings.symmetry_condition = SymmetryCondition::Z;
 
     let t_points_symmetry = min_time_per_call_us(3, 1, || {
         u_i_points = wake_symmetry.induced_velocities(black_box(&points));
@@ -213,7 +213,7 @@ fn induced_velocity_benchmark() {
     // An entangled wake, where the near field takes a much larger part of the time. It is modelled
     // by a larger far-field ratio, so that many more point-panel pairs use the full panels.
     let mut wake_entangled = wake.clone();
-    wake_entangled.potential_theory_settings.far_field_ratio *= ENTANGLED_FAR_FIELD_RATIO_FACTOR;
+    wake_entangled.settings.far_field_ratio *= ENTANGLED_FAR_FIELD_RATIO_FACTOR;
     wake_entangled.update_panel_data();
 
     let t_points_entangled = min_time_per_call_us(3, 1, || {

@@ -201,7 +201,7 @@ impl DynamicWake {
         point: SpatialVector,
         buffers: &mut PointBuffers,
     ) -> SpatialVector {
-        let symmetry_condition = self.potential_theory_settings.symmetry_condition;
+        let symmetry_condition = self.settings.symmetry_condition;
 
         let u_i = self.total_induced_velocity_without_symmetry(point, buffers);
 
@@ -224,7 +224,7 @@ impl DynamicWake {
         row: &mut [SpatialVector],
         buffers: &mut PointBuffers,
     ) {
-        let symmetry_condition = self.potential_theory_settings.symmetry_condition;
+        let symmetry_condition = self.settings.symmetry_condition;
 
         self.free_wake_per_line_element_without_symmetry(point, buffers);
 
@@ -532,12 +532,12 @@ impl DynamicWake {
     ) -> SpatialVector {
         let u_i = self.unit_strength_induced_velocity_without_symmetry(panel_index, point);
 
-        let point_mirrored = self.potential_theory_settings.symmetry_condition.mirrored_point(point);
+        let point_mirrored = self.settings.symmetry_condition.mirrored_point(point);
 
         if let Some(point_mirrored) = point_mirrored {
             let u_i_m = self.unit_strength_induced_velocity_without_symmetry(panel_index, point_mirrored);
 
-            self.potential_theory_settings.symmetry_condition.corrected_velocity(u_i, u_i_m)
+            self.settings.symmetry_condition.corrected_velocity(u_i, u_i_m)
         } else {
             u_i
         }

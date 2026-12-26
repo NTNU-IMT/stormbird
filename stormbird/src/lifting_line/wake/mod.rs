@@ -129,7 +129,7 @@ impl WakeModel for WakeData {
 
     fn symmetry_condition(&self) -> SymmetryCondition {
         match self {
-            Self::Dynamic(wake) => wake.potential_theory_settings.symmetry_condition,
+            Self::Dynamic(wake) => wake.settings.symmetry_condition,
             Self::QuasiSteady(wake) => wake.symmetry_condition(),
         }
     }

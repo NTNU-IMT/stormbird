@@ -101,7 +101,7 @@ pub struct DynamicWakeBuilder {
     /// velocities. A value of 1.0 means that all wake points are affected by the induced
     /// velocities.
     pub ratio_of_wake_affected_by_induced_velocities: Float,
-    #[serde(default="PotentialTheorySettings::default_far_field_ratio")]
+    #[serde(default="DynamicWakeBuilder::default_far_field_ratio")]
     /// Determines how far away from a panel it is necessary to be before the far field method is
     /// used to calculate the induced velocity, rather than the full method.
     pub far_field_ratio: Float,
@@ -122,6 +122,7 @@ impl DynamicWakeBuilder {
     fn default_initial_relative_wake_length() -> Float {50.0}
     fn default_first_panel_relative_length() -> Float {0.75}
     fn default_last_panel_relative_length() -> Float {1.0}
+    fn default_far_field_ratio() -> Float {5.0}
 
     /// Checks that the settings are valid for building a dynamic wake. All checks are executed, so
     /// that the returned error lists every problem with the settings, not just the first.
@@ -183,11 +184,8 @@ impl DynamicWakeBuilder {
             points_with_induced_velocities,
             shape_damping_factor: self.shape_damping_factor,
             steady_state_strength_update: self.steady_state_strength_update,
-        };
-
-        let potential_theory_settings = PotentialTheorySettings {
-            symmetry_condition: self.symmetry_condition,
             far_field_ratio: self.far_field_ratio,
+            symmetry_condition: self.symmetry_condition,
         };
 
         let nr_panels = indices.nr_panels();
@@ -202,7 +200,7 @@ impl DynamicWakeBuilder {
         let panels_as_edges = vec![PanelEdges::default(); nr_panels];
         let panels_as_point_doublets = PointDoubletArrays::new(nr_panels);
 
-        let velocity_at_points = vec![SpatialVector::default(); indices.nr_points()];
+        let zero_velocity_at_points = vec![SpatialVector::default(); indices.nr_points()];
 
         let representative_chord_length = line_force_model.chord_lengths.iter().copied()
             .sum::<Float>() / line_force_model.chord_lengths.len() as Float;
@@ -210,13 +208,11 @@ impl DynamicWakeBuilder {
         let mut wake = DynamicWake {
             indices,
             points,
-            freestream_velocity_at_points: velocity_at_points.clone(),
-            induced_velocity_at_points: velocity_at_points.clone(),
-            velocity_at_points,
+            freestream_velocity_at_points: zero_velocity_at_points.clone(),
+            induced_velocity_at_points: zero_velocity_at_points,
             strengths,
             panels_viscous_core_length,
             settings,
-            potential_theory_settings,
             wing_indices: line_force_model.wing_indices.clone(),
             number_of_time_steps_completed: 0,
             panels_as_edges,
@@ -328,7 +324,7 @@ impl Default for DynamicWakeBuilder {
             first_wake_points_direction: FirstWakePointsDirection::default(),
             symmetry_condition: Default::default(),
             ratio_of_wake_affected_by_induced_velocities: Default::default(),
-            far_field_ratio: PotentialTheorySettings::default_far_field_ratio(),
+            far_field_ratio: Self::default_far_field_ratio(),
             shape_damping_factor: 0.0,
             steady_state_strength_update: false,
             initial_relative_wake_length: Self::default_initial_relative_wake_length(),

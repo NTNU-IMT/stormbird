@@ -112,7 +112,9 @@ fn stored_velocity(
         wake.update_after_solving(&circulation_strength);
     }
 
-    (wake.velocity_at_points.clone(), freestream, wake.indices.nr_points_along_span)
+    let velocity_at_points = (0..wake.points.len()).map(|i| wake.velocity_at_point(i)).collect();
+
+    (velocity_at_points, freestream, wake.indices.nr_points_along_span)
 }
 
 #[test]
