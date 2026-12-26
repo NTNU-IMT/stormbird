@@ -125,7 +125,7 @@ fn check_wake_with_sections(symmetry_condition: SymmetryCondition, nr_sections: 
         let terms = velocity_from_each_panel(&wake, point);
 
         nr_near_pairs += (0..wake.strengths.len()).filter(|&panel_index| {
-            wake.panels[panel_index].necessary_with_full_vortex_line_computation(point)
+            wake.panels_as_point_doublets.necessary_with_full_vortex_line_computation(panel_index, point)
         }).count();
 
         let reference_total: SpatialVector = terms.iter().copied().sum();

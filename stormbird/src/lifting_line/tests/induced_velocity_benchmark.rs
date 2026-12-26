@@ -141,7 +141,7 @@ fn near_field_fraction(wake: &DynamicWake, points: &[SpatialVector]) -> Float {
 
     let nr_near: usize = points.iter().map(|&point| {
         active_panels.iter()
-            .filter(|&&i| wake.panels[i].necessary_with_full_vortex_line_computation(point))
+            .filter(|&&i| wake.panels_as_point_doublets.necessary_with_full_vortex_line_computation(i, point))
             .count()
     }).sum();
 

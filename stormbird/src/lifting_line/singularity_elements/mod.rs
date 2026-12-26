@@ -9,7 +9,6 @@ use symmetry_condition::SymmetryCondition;
 pub mod vortex_line;
 /// Symmetry planes for the induced velocity calculations
 pub mod symmetry_condition;
-/// Quadrilateral vortex panels
 pub mod panel;
 /// Horseshoe vortices
 pub mod horseshoe_vortex;
@@ -44,7 +43,7 @@ impl PotentialTheorySettings {
 pub mod prelude {
     pub use super::PotentialTheorySettings;
     pub use super::symmetry_condition::*;
-    pub use super::panel::{Panel, PanelPointDoublet, PointDoubletArrays};
+    pub use super::panel::{PanelEdges, PointDoubletArrays};
 }
 
 #[cfg(test)]

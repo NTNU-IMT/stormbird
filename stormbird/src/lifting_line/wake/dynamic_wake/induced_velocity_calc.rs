@@ -116,12 +116,12 @@ fn to_array(vector: SpatialVector) -> [Float; 3] {
 /// in the outer loop, which is the loop that is parallelized. For each point, the panels are visited
 /// in two passes:
 /// 1. All panels are visited with only the far-field data in
-///    [`panels_as_point_doublets`](DynamicWake::panels_as_point_doublets), in chunks of [`LANES`]
+///    [`panels_as_point_doublets`](DynamicWake::panels_as_point_doublets), in chunks of `LANES`
 ///    panels. The loop over a chunk has no branches, so that it can be vectorized: the far-field
 ///    velocity is computed for all panels, and replaced with zero for the panels that are too close
 ///    to the point. The chunks that contain such panels are stored.
-/// 2. The panels in the stored chunks that are too close to the point are computed from the full
-///    [`panels`](DynamicWake::panels).
+/// 2. The panels in the stored chunks that are too close to the point are computed from the
+///    vortex lines along their edges, in [`panels_as_edges`](DynamicWake::panels_as_edges).
 ///
 /// The result is the same as summing
 /// [`unit_strength_induced_velocity_from_panel_flat_index`](Self::unit_strength_induced_velocity_from_panel_flat_index)
@@ -499,11 +499,12 @@ impl DynamicWake {
                 );
 
                 if near {
-                    add(
-                        panel_index,
-                        strength *
-                        self.panels[panel_index].induced_velocity_as_vortex_lines_with_unit_strength(point)
+                    let velocity = self.panels_as_edges[panel_index].induced_velocity_with_unit_strength(
+                        point_array,
+                        self.panels_viscous_core_length[panel_index]
                     );
+
+                    add(panel_index, strength * SpatialVector::from(velocity));
                 }
             }
         }
@@ -529,16 +530,44 @@ impl DynamicWake {
         panel_index: usize,
         point: SpatialVector,
     ) -> SpatialVector {
-        let u_i = self.panels[panel_index].induced_velocity_with_unit_strength(point);
+        let u_i = self.unit_strength_induced_velocity_without_symmetry(panel_index, point);
 
         let point_mirrored = self.potential_theory_settings.symmetry_condition.mirrored_point(point);
 
         if let Some(point_mirrored) = point_mirrored {
-            let u_i_m = self.panels[panel_index].induced_velocity_with_unit_strength(point_mirrored);
+            let u_i_m = self.unit_strength_induced_velocity_without_symmetry(panel_index, point_mirrored);
 
             self.potential_theory_settings.symmetry_condition.corrected_velocity(u_i, u_i_m)
         } else {
             u_i
         }
+    }
+
+    #[inline(always)]
+    /// The velocity induced by a single panel with unit strength at the point, without the
+    /// symmetry condition. The far-field model is used if the point is far enough from the panel,
+    /// and the full panel otherwise, with the same test as in the loops over many panels.
+    fn unit_strength_induced_velocity_without_symmetry(
+        &self,
+        panel_index: usize,
+        point: SpatialVector,
+    ) -> SpatialVector {
+        let point_array = to_array(point);
+
+        // The test is done first, so that only one of the two models is computed
+        let velocity = if self.panels_as_point_doublets.necessary_with_full_vortex_line_computation(
+            panel_index, point
+        ) {
+            self.panels_as_edges[panel_index].induced_velocity_with_unit_strength(
+                point_array,
+                self.panels_viscous_core_length[panel_index]
+            )
+        } else {
+            self.panels_as_point_doublets.far_field_velocity_or_near(
+                panel_index, point_array, 1.0
+            ).0
+        };
+
+        SpatialVector::from(velocity)
     }
 }

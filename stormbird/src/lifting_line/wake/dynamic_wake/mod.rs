@@ -70,7 +70,9 @@ pub struct DynamicWake {
     pub induced_velocity_at_points: Vec<SpatialVector>,
     /// The strengths of the panels
     pub strengths: Vec<Float>,
-    /// The viscous core length of each panel
+    /// The viscous core length of each panel. The far-field data in
+    /// [`panels_as_point_doublets`](DynamicWake::panels_as_point_doublets) depends on it, so
+    /// [`update_panel_data`](DynamicWake::update_panel_data) must be called after it is changed.
     pub panels_viscous_core_length: Vec<Float>,
     /// Settings for the wake behavior
     pub settings: WakeSettings,
@@ -80,14 +82,15 @@ pub struct DynamicWake {
     pub wing_indices: Vec<Range<usize>>,
     /// Counter to keep track of the number of time steps that have been completed
     pub number_of_time_steps_completed: usize,
-    /// Panel geometry data, with everything needed to compute the induced velocities from the
-    /// panels, both close to the panels and in the far field
-    pub panels: Vec<Panel>,
-    /// The part of the panel data that is needed in the far field, where the panels are
-    /// represented as point doublets, stored as a structure of arrays. A copy of the
-    /// [`point_doublet`](Panel::point_doublet) of each panel in [`panels`](DynamicWake::panels),
-    /// used to loop over all panels with as little memory traffic as possible, and in a way that the
-    /// compiler can vectorize, when computing the induced velocities at many points.
+    /// The full model of each panel, with vortex lines along the four edges, which is used close to
+    /// the panel, together with the
+    /// [`panels_viscous_core_length`](DynamicWake::panels_viscous_core_length)
+    pub panels_as_edges: Vec<PanelEdges>,
+    /// The far-field model of the panels, where they are represented as point doublets, together
+    /// with the distance from each panel within which the full model in
+    /// [`panels_as_edges`](DynamicWake::panels_as_edges) must be used instead. Stored as a
+    /// structure of arrays, so that the loops over all panels have as little memory traffic as
+    /// possible, and can be vectorized by the compiler.
     pub panels_as_point_doublets: PointDoubletArrays,
     /// Representative chord length
     pub representative_chord_length: Float,

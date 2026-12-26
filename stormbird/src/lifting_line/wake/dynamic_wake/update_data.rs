@@ -142,14 +142,14 @@ impl DynamicWake {
 
             let panel_points = self.panel_points(stream_index, span_index);
 
-            self.panels[i] = Panel::new(
+            self.panels_as_edges[i] = PanelEdges::new(panel_points);
+
+            self.panels_as_point_doublets.set(
+                i,
                 panel_points,
                 self.potential_theory_settings.far_field_ratio,
                 self.panels_viscous_core_length[i]
             );
-
-            self.panels_as_point_doublets.set(i, &self.panels[i].point_doublet());
-
         }
     }
 
