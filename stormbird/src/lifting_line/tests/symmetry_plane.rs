@@ -21,7 +21,8 @@ use crate::lifting_line::simulation_builder::{
     QuasiSteadySettings,
     DynamicSettings,
 };
-use crate::common_utils::frames::World;
+use crate::common_utils::frames::{Pose, World};
+use crate::lifting_line::simulation::Simulation;
 use crate::common_utils::simulation_mode::{Dynamic, Steady};
 
 use crate::test_utils::tolerance;
@@ -315,4 +316,256 @@ fn frozen_wake_uses_the_general_plane() {
             );
         }
     }
+}
+
+// ------------------------------ Planes that move ------------------------------------------------
+
+/// A plane in the body frame, below the rectangular wing, which goes from z = 0 to z = 5
+fn body_plane() -> SymmetryPlane {
+    SymmetryPlane::new(
+        SpatialVector::new(0.2, 0.1, -0.3),
+        SpatialVector::new(0.05, 0.1, 1.0),
+    ).unwrap()
+}
+
+fn plane_condition(plane: &SymmetryPlane, frame: SymmetryPlaneFrame) -> SymmetryCondition {
+    SymmetryCondition::Plane {
+        point: plane.point(),
+        normal: plane.normal(),
+        frame,
+    }
+}
+
+fn planes_are_close(a: &SymmetryPlane, b: &SymmetryPlane) -> bool {
+    (a.point() - b.point()).length() < tolerance(1e-12, 1e-5) &&
+    (a.normal() - b.normal()).length() < tolerance(1e-12, 1e-5)
+}
+
+fn assert_vectors_close(a: SpatialVector, b: SpatialVector, label: &str) {
+    let error = (a - b).length();
+
+    assert!(
+        error <= tolerance(1e-9, 1e-4) * a.length().max(b.length()),
+        "{label}: {a:?} vs {b:?}"
+    );
+}
+
+/// A pose with both translation and rotation around all axes
+fn tilted_pose(scale: Float) -> Pose {
+    PoseInput::from_euler_angles(
+        SpatialVector::new(1.0 * scale, -2.0 * scale, 0.5 * scale),
+        SpatialVector::new(0.1 * scale, -0.08 * scale, 0.3 * scale),
+        Default::default(),
+    ).pose()
+}
+
+#[test]
+/// A plane in the body frame follows the pose: a wing with a pose and the freestream rotated with
+/// it gives the same body-frame forces as the same wing at the identity pose, with the plane in the
+/// world frame at the same place relative to the wing
+fn body_plane_follows_the_pose_in_the_steady_mode() {
+    let freestream = SpatialVector::from([1.2, 0.1, 0.0]);
+
+    let build = |condition| SimulationBuilder::new(
+        rectangular_wing(),
+        SimulationSettings::QuasiSteady(QuasiSteadySettings {
+            wake: QuasiSteadyWakeSettings {
+                symmetry_condition: condition,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    ).build::<Steady>().unwrap();
+
+    // Moved wing, plane in the body frame
+    let pose = tilted_pose(1.0);
+
+    let mut moved = build(plane_condition(&body_plane(), SymmetryPlaneFrame::Body));
+    moved.set_pose(PoseInput::Pose(pose));
+
+    let freestream_moved = pose.apply_vector(FrameVector::from_raw(freestream)).raw();
+
+    let nr_points = moved.get_freestream_velocity_points().len();
+    let forces_moved = moved.solve(&vec![freestream_moved; nr_points], Default::default())
+        .integrated_forces_sum();
+
+    assert!(planes_are_close(&moved.symmetry_plane().unwrap(), &body_plane().transformed(&pose)));
+
+    // Wing at the identity pose, the same plane in the world frame
+    let mut fixed = build(plane_condition(&body_plane(), SymmetryPlaneFrame::World));
+
+    let forces_fixed = fixed.solve(&vec![freestream; nr_points], Default::default())
+        .integrated_forces_sum();
+
+    assert_vectors_close(forces_moved, forces_fixed, "body-frame forces");
+
+    // A plane in the world frame does not follow the pose, so the forces are different
+    let mut world_plane = build(plane_condition(&body_plane(), SymmetryPlaneFrame::World));
+    world_plane.set_pose(PoseInput::Pose(pose));
+
+    let forces_world_plane = world_plane.solve(&vec![freestream_moved; nr_points], Default::default())
+        .integrated_forces_sum();
+
+    assert!((forces_world_plane - forces_fixed).length() > 1e-3 * forces_fixed.length());
+}
+
+fn dynamic_simulation(condition: SymmetryCondition) -> Simulation<Dynamic> {
+    SimulationBuilder::new(
+        rectangular_wing(),
+        SimulationSettings::Dynamic(DynamicSettings {
+            wake: DynamicWakeBuilder {
+                symmetry_condition: condition,
+                ratio_of_wake_affected_by_induced_velocities: 1.0,
+                nr_panels_per_line_element: 20,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    ).build::<Dynamic>().unwrap()
+}
+
+/// Heave, pitch and roll, small enough that the wing and the wake stay above the plane
+fn oscillating_pose(time: Float) -> Pose {
+    PoseInput::from_euler_angles(
+        SpatialVector::new(0.0, 0.0, 0.2 * (2.0 * time).sin()),
+        SpatialVector::new(0.03 * (1.5 * time).sin(), 0.05 * (2.0 * time).sin(), 0.0),
+        Default::default(),
+    ).pose()
+}
+
+#[test]
+/// In the dynamic mode, a plane in the body frame follows the motion exactly, and gives the same
+/// results as when the same plane is given in the world frame from the outside before each time
+/// step
+fn body_plane_follows_the_motion_in_the_dynamic_mode() {
+    let freestream = SpatialVector::from([1.2, 0.1, 0.0]);
+    let time_step = 0.1;
+
+    let mut following = dynamic_simulation(plane_condition(&body_plane(), SymmetryPlaneFrame::Body));
+    let mut set_from_outside = dynamic_simulation(plane_condition(&body_plane(), SymmetryPlaneFrame::World));
+    let mut fixed = dynamic_simulation(plane_condition(&body_plane(), SymmetryPlaneFrame::World));
+
+    let mut max_difference_to_fixed: Float = 0.0;
+
+    for i in 0..15 {
+        let time = i as Float * time_step;
+        let pose = oscillating_pose(time);
+        let world_plane = body_plane().transformed(&pose);
+
+        for sim in [&mut following, &mut set_from_outside, &mut fixed] {
+            sim.set_motion(MotionInput::finite_difference(PoseInput::Pose(pose))).unwrap();
+        }
+
+        set_from_outside.set_symmetry_condition(
+            plane_condition(&world_plane, SymmetryPlaneFrame::World)
+        ).unwrap();
+
+        let nr_points = following.get_freestream_velocity_points().len();
+        let input = vec![freestream; nr_points];
+
+        let forces_following = following.do_step(time, time_step, &input).integrated_forces_sum();
+        let forces_set = set_from_outside.do_step(time, time_step, &input).integrated_forces_sum();
+        let forces_fixed = fixed.do_step(time, time_step, &input).integrated_forces_sum();
+
+        assert!(
+            planes_are_close(&following.symmetry_plane().unwrap(), &world_plane),
+            "Time step {i}: the plane does not follow the pose"
+        );
+
+        assert_vectors_close(forces_following, forces_set, &format!("Time step {i}"));
+
+        max_difference_to_fixed = max_difference_to_fixed.max(
+            (forces_following - forces_fixed).length() / forces_fixed.length()
+        );
+    }
+
+    // A fixed plane gives different forces, for the test to be meaningful
+    assert!(max_difference_to_fixed > 1e-3, "Relative difference: {max_difference_to_fixed}");
+
+    // The wing and the wake are above the plane
+    let WakeData::Dynamic(wake) = &following.wake_data else { panic!("Expected a dynamic wake") };
+    let plane = following.symmetry_plane().unwrap();
+
+    for &point in &wake.points {
+        assert!(plane.signed_distance(point) > 0.0, "Wake point {point:?} is below the plane");
+    }
+}
+
+#[test]
+/// The condition set from the outside replaces the one from the settings completely
+fn symmetry_condition_set_from_the_outside() {
+    let freestream = SpatialVector::from([1.2, 0.1, 0.0]);
+
+    let run = |sim: &mut Simulation<Dynamic>| -> Vec<SpatialVector> {
+        let nr_points = sim.get_freestream_velocity_points().len();
+
+        (0..4).map(|i| {
+            sim.do_step(i as Float * 0.1, 0.1, &vec![freestream; nr_points]).integrated_forces_sum()
+        }).collect()
+    };
+
+    let forces_z = run(&mut dynamic_simulation(SymmetryCondition::Z));
+    let forces_none = run(&mut dynamic_simulation(SymmetryCondition::NoSymmetry));
+
+    // Set before the first time step, the same as when built with it
+    let mut sim = dynamic_simulation(SymmetryCondition::NoSymmetry);
+    sim.set_symmetry_condition(SymmetryCondition::Z).unwrap();
+
+    assert_eq!(sim.symmetry_condition(), SymmetryCondition::Z);
+    assert_eq!(run(&mut sim), forces_z);
+
+    // The plane can be removed
+    let mut sim = dynamic_simulation(SymmetryCondition::Z);
+    sim.set_symmetry_condition(SymmetryCondition::NoSymmetry).unwrap();
+
+    assert_eq!(sim.symmetry_plane(), None);
+    assert_eq!(run(&mut sim), forces_none);
+
+    // An invalid plane gives an error, and the old condition is kept
+    let mut sim = dynamic_simulation(SymmetryCondition::Z);
+
+    let invalid = SymmetryCondition::Plane {
+        point: SpatialVector::new(0.0, 0.0, 0.0),
+        normal: SpatialVector::new(0.0, 0.0, 0.0),
+        frame: SymmetryPlaneFrame::World,
+    };
+
+    assert!(sim.set_symmetry_condition(invalid).is_err());
+    assert_eq!(sim.symmetry_condition(), SymmetryCondition::Z);
+    assert_eq!(run(&mut sim), forces_z);
+
+    // A plane in the world frame set on a simulation with a plane that follows the body stops the
+    // following
+    let mut sim = dynamic_simulation(plane_condition(&body_plane(), SymmetryPlaneFrame::Body));
+    sim.set_symmetry_condition(plane_condition(&body_plane(), SymmetryPlaneFrame::World)).unwrap();
+
+    let before = sim.symmetry_plane().unwrap();
+
+    sim.set_motion(MotionInput::finite_difference(PoseInput::Pose(tilted_pose(0.1)))).unwrap();
+    run(&mut sim);
+
+    assert_eq!(sim.symmetry_plane(), Some(before));
+}
+
+#[test]
+/// A body plane is placed at the current pose of the line force model when the condition is set,
+/// in both modes
+fn body_plane_is_placed_at_the_current_pose() {
+    let pose = tilted_pose(0.5);
+
+    let mut sim = SimulationBuilder::new(
+        rectangular_wing(),
+        SimulationSettings::QuasiSteady(QuasiSteadySettings::default())
+    ).build::<Steady>().unwrap();
+
+    sim.set_pose(PoseInput::Pose(pose));
+    sim.set_symmetry_condition(plane_condition(&body_plane(), SymmetryPlaneFrame::Body)).unwrap();
+
+    assert!(planes_are_close(&sim.symmetry_plane().unwrap(), &body_plane().transformed(&pose)));
+
+    let mut sim = dynamic_simulation(SymmetryCondition::NoSymmetry);
+    sim.set_motion(MotionInput::finite_difference(PoseInput::Pose(pose))).unwrap();
+    sim.set_symmetry_condition(plane_condition(&body_plane(), SymmetryPlaneFrame::Body)).unwrap();
+
+    assert!(planes_are_close(&sim.symmetry_plane().unwrap(), &body_plane().transformed(&pose)));
 }

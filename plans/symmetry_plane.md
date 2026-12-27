@@ -248,7 +248,7 @@ outside here (not needed now).
     (total and per-line-element paths, and the single-panel path);
   - a wing over a `Z` plane gives the same forces as over `Plane { point: 0, normal: e_z }`.
 
-### Step 3: following the body and the setter  `[ ]`
+### Step 3: following the body and the setter  `[x]`
 
 - `WakeModel::set_symmetry_condition`, `Simulation::set_symmetry_condition` and
   `Simulation::symmetry_plane`.

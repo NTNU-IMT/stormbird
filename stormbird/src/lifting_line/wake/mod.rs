@@ -21,6 +21,8 @@ use dynamic_wake::DynamicWake;
 use quasi_steady_wake::QuasiSteadyWake;
 
 use crate::line_force_model::LineForceModel;
+use crate::lifting_line::singularity_elements::symmetry_condition::{SymmetryCondition, WakeSymmetry};
+use crate::common_utils::frames::Pose;
 use crate::lifting_line::simulation_builder::SimulationSettings;
 
 use crate::error::Error;
@@ -43,6 +45,16 @@ pub trait WakeModel: Sized {
         settings: &SimulationSettings,
         line_force_model: &LineForceModel,
     ) -> Result<Self, Error>;
+
+    /// The symmetry condition of the wake, with the symmetry plane at the current pose
+    fn symmetry(&self) -> &WakeSymmetry;
+
+    /// Replaces the symmetry condition of the wake, and places the plane at the given pose of the
+    /// body. The old condition is kept if the new one is not valid.
+    ///
+    /// # Errors
+    /// If the plane of the condition is not valid.
+    fn set_symmetry_condition(&mut self, condition: SymmetryCondition, pose: &Pose) -> Result<(), Error>;
 
     /// The points of the wake where the freestream velocity must be given, i.e., the points that
     /// move with the flow. Empty for a quasi-steady wake.
@@ -78,6 +90,14 @@ impl WakeModel for QuasiSteadyWake {
                 (time steps until the wake has converged)".to_string()
             )),
         }
+    }
+
+    fn symmetry(&self) -> &WakeSymmetry {
+        &self.symmetry
+    }
+
+    fn set_symmetry_condition(&mut self, condition: SymmetryCondition, pose: &Pose) -> Result<(), Error> {
+        self.symmetry.set(condition, pose)
     }
 
     fn freestream_velocity_points(&self) -> &[SpatialVector] {
@@ -120,6 +140,20 @@ impl WakeModel for WakeData {
                 Self::QuasiSteady(QuasiSteadyWake::new(settings.wake.clone(), &line_force_model.pose)?)
             },
         })
+    }
+
+    fn symmetry(&self) -> &WakeSymmetry {
+        match self {
+            Self::Dynamic(wake) => &wake.symmetry,
+            Self::QuasiSteady(wake) => &wake.symmetry,
+        }
+    }
+
+    fn set_symmetry_condition(&mut self, condition: SymmetryCondition, pose: &Pose) -> Result<(), Error> {
+        match self {
+            Self::Dynamic(wake) => wake.symmetry.set(condition, pose),
+            Self::QuasiSteady(wake) => wake.symmetry.set(condition, pose),
+        }
     }
 
     fn freestream_velocity_points(&self) -> &[SpatialVector] {

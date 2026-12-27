@@ -199,6 +199,40 @@ impl<M: SimulationMode> Simulation<M> {
         Some(self.wake_as_vtk(binary))
     }
 
+    /// Replaces the symmetry condition of the wake, e.g., to give a new symmetry plane before each
+    /// time step when the plane changes during a simulation, such as the ground below a body that
+    /// moves over changing terrain. The condition replaces the old one completely: a plane in the
+    /// world frame stops a plane that followed the body, and
+    /// [`NoSymmetry`](SymmetryCondition::NoSymmetry) removes the plane.
+    ///
+    /// The plane is placed at the current pose of the line force model (in the dynamic mode, the
+    /// pose of the pending motion input, if any), and is used from the next solution or time step.
+    /// It is also used by [`induced_velocities`](Simulation::induced_velocities) from now on,
+    /// together with the wake from the last solution.
+    ///
+    /// The motion is not checked against the plane, i.e., it is up to the user that the wings and
+    /// the wake are on one side of the plane.
+    ///
+    /// # Errors
+    /// If the plane of the condition is not valid, see [`SymmetryPlane::new`]. The old condition is
+    /// then kept.
+    pub fn set_symmetry_condition(&mut self, condition: SymmetryCondition) -> Result<(), Error> {
+        self.wake_data.set_symmetry_condition(condition, &self.line_force_model.pose)
+    }
+
+    /// The symmetry condition of the wake, as given in the settings or with
+    /// [`set_symmetry_condition`](Simulation::set_symmetry_condition)
+    pub fn symmetry_condition(&self) -> SymmetryCondition {
+        self.wake_data.symmetry().condition()
+    }
+
+    /// The symmetry plane in the world frame, i.e., relative to the reference frame, or `None` if
+    /// there is no symmetry. A plane that follows the body is at the pose of the last solution, or
+    /// at the pose when the condition was set, if that is later.
+    pub fn symmetry_plane(&self) -> Option<SymmetryPlane> {
+        self.wake_data.symmetry().plane().copied()
+    }
+
     /// Interface function to calculate the induced velocities from the wake at the given points.
     ///
     /// Works for both dynamic and quasi-steady wakes, and uses the state of the wake at the last
