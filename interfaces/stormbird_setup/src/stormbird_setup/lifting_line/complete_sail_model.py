@@ -12,7 +12,7 @@ from ..base_model import StormbirdSetupBaseModel
 from ..spatial_vector import SpatialVector
 from ..line_force_model import LineForceModelBuilder
 from .simulation_builder import SimulationBuilder, QuasiSteadySettings
-from .wake import QuasiSteadyWakeSettings, SymmetryCondition
+from .wake import QuasiSteadyWakeSettings, SymmetryCondition, SymmetryConditionInput, SymmetryPlane
 from ..wind import WindEnvironment
 from ..controller import ControllerBuilder
 
@@ -44,7 +44,7 @@ class CompleteSailModelBuilder(StormbirdSetupBaseModel):
         chord_length: float,
         height: float,
         wind_environment: WindEnvironment | None = None,
-        symmetry_condition: SymmetryCondition = SymmetryCondition.NoSymmetry,
+        symmetry_condition: SymmetryConditionInput = SymmetryCondition.NoSymmetry,
         settings: CompleteSailModelSettings | None = None,
         solver_type: "SolverType | None" = None
     ) -> "CompleteSailModelBuilder":
@@ -62,7 +62,9 @@ class CompleteSailModelBuilder(StormbirdSetupBaseModel):
 
         A sail with its base on the symmetry plane continues as a mirror image below it, which is
         detected from the position. For instance, with the Z symmetry condition, a sail at z = 0
-        stands on the symmetry plane, while a sail at z > 0 stands above it, e.g., on the deck.
+        stands on the symmetry plane, while a sail at z > 0 stands above it, e.g., on the deck. A
+        general `SymmetryPlane` is checked in the same way, at the pose when the model is built,
+        where the body frame and the world frame are the same.
         '''
         from ..default_sails import DefaultSail, SolverType
 
@@ -131,14 +133,18 @@ def _base_on_symmetry_plane(
     position: SpatialVector,
     up_direction: SpatialVector,
     height: float,
-    symmetry_condition: SymmetryCondition
+    symmetry_condition: SymmetryConditionInput
 ) -> bool:
     '''
-    Whether a sail with the bottom at the given position stands on the symmetry plane, which goes
-    through the origin. This is the case when the position is on the plane, and the span of the sail
-    is normal to the plane.
+    Whether a sail with the bottom at the given position stands on the symmetry plane. This is the
+    case when the position is on the plane, and the span of the sail is normal to the plane.
     '''
+    plane_point = SpatialVector()
+
     match symmetry_condition:
+        case SymmetryPlane():
+            plane_point = symmetry_condition.point
+            plane_normal = symmetry_condition.unit_normal()
         case SymmetryCondition.NoSymmetry:
             return False
         case SymmetryCondition.X:
@@ -148,7 +154,7 @@ def _base_on_symmetry_plane(
         case SymmetryCondition.Z:
             plane_normal = SpatialVector(z=1.0)
 
-    position_on_plane = abs(position.dot(plane_normal)) < 1e-6 * height
+    position_on_plane = abs((position - plane_point).dot(plane_normal)) < 1e-6 * height
     span_normal_to_plane = abs(abs(up_direction.normalize().dot(plane_normal)) - 1.0) < 1e-6
 
     return position_on_plane and span_normal_to_plane

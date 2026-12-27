@@ -1096,3 +1096,73 @@ fn result_contains_the_applied_motion() {
     simulation_result_drop(result);
     lifting_line_simulation_dynamic_drop(simulation);
 }
+
+/// Sets the symmetry condition from a JSON string, and returns the return code
+fn set_symmetry_condition(simulation: *mut LiftingLineSimulationDynamic, condition: &str) -> i32 {
+    let condition_string = CString::new(condition).unwrap();
+
+    lifting_line_simulation_dynamic_set_symmetry_condition(simulation, condition_string.as_ptr())
+}
+
+#[test]
+fn the_symmetry_plane_follows_the_body_and_invalid_conditions_are_reported() {
+    let simulation = new_simulation(QUASI_STEADY_SETUP);
+
+    // A plane in the body frame, at the base of the wing, follows the pose
+    assert_eq!(
+        set_symmetry_condition(
+            simulation,
+            r#"{"Plane": {"point": {"x": 0.0, "y": 0.0, "z": 0.0}, "normal": {"x": 0.0, "y": 0.0, "z": 1.0}, "frame": "Body"}}"#
+        ),
+        0
+    );
+
+    assert_eq!(set_static_pose(simulation, [0.0, 0.0, 3.0], [0.0; 3]), 0);
+
+    let freestream = uniform_freestream(simulation, [8.0, 2.0, 0.0]);
+    let result = lifting_line_simulation_dynamic_do_step(simulation, 0.0, 0.1, freestream.as_ptr(), freestream.len() / 3);
+    assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
+    simulation_result_drop(result);
+
+    let mut point = [f64::NAN; 3];
+    let mut normal = [f64::NAN; 3];
+
+    assert_eq!(
+        lifting_line_simulation_dynamic_symmetry_plane(simulation, point.as_mut_ptr(), normal.as_mut_ptr()),
+        1
+    );
+    assert!((point[2] - 3.0).abs() < 1e-12, "{point:?}");
+
+    // Not valid JSON for a symmetry condition
+    assert_eq!(set_symmetry_condition(simulation, "Z"), -STORMBIRD_ERROR_JSON);
+    assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_JSON);
+
+    // A zero normal
+    assert_eq!(
+        set_symmetry_condition(
+            simulation,
+            r#"{"Plane": {"point": {"x": 0.0, "y": 0.0, "z": 0.0}, "normal": {"x": 0.0, "y": 0.0, "z": 0.0}}}"#
+        ),
+        -STORMBIRD_ERROR_INVALID_INPUT
+    );
+    assert!(last_error_message().unwrap_or_default().contains("normal"));
+
+    // The old plane is kept
+    assert_eq!(
+        lifting_line_simulation_dynamic_symmetry_plane(simulation, point.as_mut_ptr(), normal.as_mut_ptr()),
+        1
+    );
+    assert!((point[2] - 3.0).abs() < 1e-12, "{point:?}");
+
+    // Null pointers
+    assert_eq!(
+        lifting_line_simulation_dynamic_set_symmetry_condition(simulation, std::ptr::null()),
+        -STORMBIRD_ERROR_NULL_POINTER
+    );
+    assert_eq!(
+        lifting_line_simulation_dynamic_symmetry_plane(std::ptr::null_mut(), point.as_mut_ptr(), normal.as_mut_ptr()),
+        -STORMBIRD_ERROR_NULL_POINTER
+    );
+
+    lifting_line_simulation_dynamic_drop(simulation);
+}

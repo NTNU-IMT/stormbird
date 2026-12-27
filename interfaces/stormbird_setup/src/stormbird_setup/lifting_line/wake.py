@@ -8,14 +8,87 @@ from typing import Any
 from enum import Enum
 
 from ..base_model import StormbirdSetupBaseModel
+from ..spatial_vector import SpatialVector
 
 from pydantic import model_serializer, model_validator
 
 class SymmetryCondition(Enum):
+    '''
+    No symmetry, or a symmetry plane through the origin, normal to one of the axes, fixed in the
+    world frame. See `SymmetryPlane` for a general plane.
+    '''
     NoSymmetry = "NoSymmetry"
     Z = "Z"
     Y = "Y"
     X = "X"
+
+class SymmetryPlaneFrame(Enum):
+    '''
+    The frame that a general symmetry plane is given in
+    '''
+    World = "World"
+    '''Fixed in the world frame (the reference frame), as the planes normal to the axes'''
+    Body = "Body"
+    '''Fixed in the body frame, i.e., the plane moves with the pose of the body, e.g., a deck'''
+
+class SymmetryPlane(StormbirdSetupBaseModel):
+    '''
+    A general symmetry plane, through a point and with a normal, which can be used wherever a
+    `SymmetryCondition` can be used. The normal does not have to be of unit length, but can not be
+    zero. Requires Stormbird 0.15.0 or newer.
+    '''
+    point: SpatialVector
+    '''A point on the plane'''
+    normal: SpatialVector
+    '''The normal of the plane. Either side gives the same plane.'''
+    frame: SymmetryPlaneFrame | None = None
+    '''
+    The frame that the point and the normal are given in. Not written to the setup when `None`, so
+    that the default of Stormbird is used, which is the world frame.
+    '''
+
+    def unit_normal(self) -> SpatialVector:
+        return self.normal.normalize()
+
+    def signed_distance(self, point: SpatialVector) -> float:
+        '''
+        The signed distance from the plane to the point, positive on the side the normal points to
+        '''
+        return (point - self.point).dot(self.unit_normal())
+
+    @model_validator(mode='before')
+    @classmethod
+    def deserialize_plane(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "Plane" in data:
+            return data["Plane"]
+
+        return data
+
+    @model_serializer
+    def ser_model(self) -> dict[str, Any]:
+        plane: dict[str, Any] = {
+            "point": self.point.model_dump(mode='json'),
+            "normal": self.normal.model_dump(mode='json'),
+        }
+
+        if self.frame is not None:
+            plane["frame"] = self.frame.value
+
+        return {"Plane": plane}
+
+
+SymmetryConditionInput = SymmetryCondition | SymmetryPlane
+'''Any symmetry condition: one of the `SymmetryCondition` variants, or a general `SymmetryPlane`'''
+
+
+def symmetry_condition_value(symmetry_condition: SymmetryConditionInput) -> Any:
+    '''
+    The symmetry condition as it is written to the setup of Stormbird
+    '''
+    if isinstance(symmetry_condition, SymmetryPlane):
+        return symmetry_condition.model_dump(mode='json')
+
+    return symmetry_condition.value
 
 class ViscousCoreLengthType(Enum):
     Relative = "Relative"
@@ -87,7 +160,7 @@ class ViscousCoreLength(StormbirdSetupBaseModel):
 
 class QuasiSteadyWakeSettings(StormbirdSetupBaseModel):
     wake_length_factor: float = 100.0
-    symmetry_condition: SymmetryCondition = SymmetryCondition.NoSymmetry
+    symmetry_condition: SymmetryConditionInput = SymmetryCondition.NoSymmetry
     viscous_core_length: ViscousCoreLength = ViscousCoreLength()
     
 class SinIncreasedViscousCoreLength(StormbirdSetupBaseModel):
@@ -133,7 +206,7 @@ class DynamicWakeBuilder(StormbirdSetupBaseModel):
     nr_panels_per_line_element: int = 100
     viscous_core_length: ViscousCoreLength = ViscousCoreLength()
     viscous_core_length_evolution: ViscousCoreLengthEvolution = ViscousCoreLengthEvolution()
-    symmetry_condition: SymmetryCondition = SymmetryCondition.NoSymmetry
+    symmetry_condition: SymmetryConditionInput = SymmetryCondition.NoSymmetry
     first_panel_relative_length: float = 0.75
     last_panel_relative_length: float = 1.0
     first_wake_points_direction: FirstWakePointsDirection = FirstWakePointsDirection.Freestream

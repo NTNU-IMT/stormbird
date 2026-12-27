@@ -13,10 +13,12 @@ use crate::error::{
     catch_panic,
     set_last_error,
     STORMBIRD_ERROR_INVALID_INPUT,
+    STORMBIRD_ERROR_JSON,
     STORMBIRD_ERROR_NULL_POINTER,
 };
 
 use stormbird::lifting_line::simulation::Simulation as SimulationImpl;
+use stormbird::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
 
 use crate::ffi_utils::{write_floats, write_vectors};
 use crate::span_varying_internal_state;
@@ -341,6 +343,72 @@ pub(crate) fn induced_velocities<T: OpaqueSimulation>(
     let induced_velocities = unsafe { simulation_ref(simulation) }.induced_velocities(&rust_points);
 
     write_vectors(&induced_velocities, velocity_out, nr_points)
+}
+
+pub(crate) fn set_symmetry_condition<T: OpaqueSimulation>(
+    function_name: &str,
+    simulation: *mut T,
+    condition_string: *const c_char,
+) -> i32 {
+    if simulation.is_null() || condition_string.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!("{}: one of the input pointers is null", function_name));
+
+        return -STORMBIRD_ERROR_NULL_POINTER;
+    }
+
+    let condition_str = match unsafe { CStr::from_ptr(condition_string) }.to_str() {
+        Ok(s) => s,
+        Err(error) => {
+            set_last_error(STORMBIRD_ERROR_INVALID_INPUT, format!(
+                "{}: the symmetry condition string is not valid UTF-8: {}", function_name, error
+            ));
+
+            return -STORMBIRD_ERROR_INVALID_INPUT;
+        }
+    };
+
+    let condition: SymmetryCondition = match serde_json::from_str(condition_str) {
+        Ok(condition) => condition,
+        Err(error) => {
+            set_last_error(STORMBIRD_ERROR_JSON, format!(
+                "{}: failed to read the symmetry condition: {}", function_name, error
+            ));
+
+            return -STORMBIRD_ERROR_JSON;
+        }
+    };
+
+    match unsafe { simulation_mut(simulation) }.set_symmetry_condition(condition) {
+        Ok(()) => 0,
+        Err(error) => {
+            set_last_error(error.code(), format!("{}: {}", function_name, error));
+
+            -error.code()
+        }
+    }
+}
+
+pub(crate) fn symmetry_plane<T: OpaqueSimulation>(
+    function_name: &str,
+    simulation: *const T,
+    point_out: *mut f64,
+    normal_out: *mut f64,
+) -> i32 {
+    if simulation.is_null() || point_out.is_null() || normal_out.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!("{}: one of the input pointers is null", function_name));
+
+        return -STORMBIRD_ERROR_NULL_POINTER;
+    }
+
+    match unsafe { simulation_ref(simulation) }.symmetry_plane() {
+        Some(plane) => {
+            write_vectors(&[plane.point()], point_out, 1);
+            write_vectors(&[plane.normal()], normal_out, 1);
+
+            1
+        },
+        None => 0
+    }
 }
 
 /// Helper for the setters that need one value for each sail, which checks the input and returns

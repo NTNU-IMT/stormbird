@@ -271,6 +271,47 @@ pub extern "C" fn lifting_line_simulation_dynamic_induced_velocities(
 }
 
 
+/// Replaces the symmetry condition of the wake, from a JSON string with the same format as the
+/// `symmetry_condition` in the wake settings, e.g., `"Z"`, `"NoSymmetry"` or
+/// `{"Plane": {"point": {"x": 0, "y": 0, "z": 2}, "normal": {"x": 0, "y": 0, "z": 1}, "frame": "World"}}`.
+/// Note that the strings of the simple variants are JSON strings, i.e., with quotes.
+///
+/// Can be called at any time, e.g., before each time step when the symmetry plane changes during a
+/// simulation. The condition replaces the old one completely, so a plane in the world frame stops
+/// a plane that followed the body. The plane is placed at the current pose, and is used from the
+/// next solution.
+///
+/// Returns 0 on success, or a negative error code: -20 if a pointer is null, -2 if the string is
+/// not a valid symmetry condition, -3 if the plane is not valid (e.g., a zero normal). The old
+/// condition is kept on error.
+///
+/// # Safety
+/// - `condition_string` must be a valid null-terminated C string
+#[unsafe(no_mangle)]
+pub extern "C" fn lifting_line_simulation_dynamic_set_symmetry_condition(
+    simulation: *mut LiftingLineSimulationDynamic,
+    condition_string: *const c_char,
+) -> i32 {
+    shared::set_symmetry_condition("lifting_line_simulation_dynamic_set_symmetry_condition", simulation, condition_string)
+}
+
+/// The current symmetry plane in the world frame (relative to the reference frame), as a point on
+/// the plane and the unit normal, written as 3 doubles each.
+///
+/// Returns 1 if there is a symmetry plane, 0 if there is no symmetry (nothing is written), or -20
+/// if a pointer is null.
+///
+/// # Safety
+/// - `point_out` and `normal_out` must both point to arrays with at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn lifting_line_simulation_dynamic_symmetry_plane(
+    simulation: *mut LiftingLineSimulationDynamic,
+    point_out: *mut f64,
+    normal_out: *mut f64,
+) -> i32 {
+    shared::symmetry_plane("lifting_line_simulation_dynamic_symmetry_plane", simulation, point_out, normal_out)
+}
+
 // ------------------------------------------------------------------------------------------------
 // Functions that only exist in the dynamic mode
 // ------------------------------------------------------------------------------------------------

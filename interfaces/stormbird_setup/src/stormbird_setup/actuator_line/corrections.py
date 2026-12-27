@@ -11,7 +11,7 @@ from pydantic import model_serializer, model_validator
 
 from ..base_model import StormbirdSetupBaseModel
 
-from ..lifting_line.wake import SymmetryCondition
+from ..lifting_line.wake import SymmetryCondition, SymmetryConditionInput, symmetry_condition_value
 
 class StraightWakeBuilder(StormbirdSetupBaseModel):
     """
@@ -116,7 +116,7 @@ class LiftingLineCorrectionBuilder(StormbirdSetupBaseModel):
     """
     The wake model used to compute the correction. Requires Stormbird 0.14.0 or newer.
     """
-    symmetry_condition: SymmetryCondition = SymmetryCondition.NoSymmetry
+    symmetry_condition: SymmetryConditionInput = SymmetryCondition.NoSymmetry
     initialization_time: float | None = None
     reference_core_length_factor: float = 100.0
     include_wing_interactions: bool = False
@@ -145,7 +145,7 @@ class LiftingLineCorrectionBuilder(StormbirdSetupBaseModel):
 
         out: dict[str, Any] = {
             "wake": {wake_variant: self.wake.model_dump(exclude_none=True)},
-            "symmetry_condition": self.symmetry_condition.value,
+            "symmetry_condition": symmetry_condition_value(self.symmetry_condition),
             "reference_core_length_factor": self.reference_core_length_factor,
             "include_wing_interactions": self.include_wing_interactions,
         }

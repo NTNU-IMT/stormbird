@@ -26,6 +26,7 @@ This file contains an overview of the changes made to the dynamic Stormbird lift
 
 ### Features
 - New outputs `motion_consistency_residual_linear` and `motion_consistency_residual_angular`, for debugging: the magnitudes of the difference between the velocity from the change in the heave and rotation inputs and the average of the velocity input over the time step, in m/s and in the unit of the angular velocity input, which show if the pose and the velocity inputs do not describe the same motion, e.g., velocities in the wrong axes or with the wrong sign. The linear residual only checks the vertical motion, as the horizontal motion is the reference frame velocity. Zero in the first time step. Uses the motion consistency residual of Stormbird 0.15.0.
+- General symmetry planes can be used in the wake settings of the lifting line model, also a plane that follows the sails (`"frame": "Body"`), e.g., for the deck of the ship, which was not possible before. See the Stormbird change log. There is no input to change the plane during the simulation.
 
 ### Other changes
 - The motion is given to the lifting line simulation with the new motion input of Stormbird 0.15.0, with the horizontal part of the velocity as the reference frame velocity instead of a part of the freestream. The motion is also stored in time steps where the simulation is not run (the waiting iterations and time steps with zero felt velocity), so that the debug outputs and the consistency residual of the next step are taken from the last input.

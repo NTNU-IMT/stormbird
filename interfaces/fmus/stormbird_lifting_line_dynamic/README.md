@@ -216,7 +216,9 @@ The linear velocity is split into a horizontal and a vertical part, in world axe
   reference frame, which the wake is given relative to, and there is no horizontal translation of
   the sails.
 - The vertical motion is the heave input, which moves the sails along the up direction, e.g.,
-  relative to the water surface for the wind profile, and relative to a symmetry plane of the wake.
+  relative to the water surface for the wind profile, and relative to a symmetry plane of the wake
+  that is fixed in the world frame. A general symmetry plane with `"frame": "Body"` in the wake
+  settings follows the sails instead, e.g., for the deck of the ship.
 
 The full linear velocity, including the vertical part, is the linear velocity of the sails, so it
 is part of the velocity felt by the sails. Note that `velocity_heave`, w, is not the time

@@ -39,6 +39,25 @@ class SimulationSteady:
     ) -> None: ...
     def get_freestream_velocity_points(self) -> list[list[float]]: ...
     def induced_velocities(self, points: list[list[float]]) -> list[list[float]]: ...
+    def set_symmetry_condition(self, setup_string: str) -> None:
+        """
+        Replaces the symmetry condition of the wake, from a JSON string with the same format as the
+        `symmetry_condition` in the wake settings, e.g., `'"Z"'`, `'"NoSymmetry"'` or
+        `'{"Plane": {"point": {"x": 0, "y": 0, "z": 2}, "normal": {"x": 0, "y": 0, "z": 1}}}'`.
+        With stormbird_setup: `json.dumps(symmetry_condition_value(condition))`.
+
+        Can be called at any time, e.g., before each time step when the symmetry plane changes
+        during a simulation. The condition replaces the old one completely, so a plane in the world
+        frame stops a plane that followed the body. The plane is placed at the current pose, and is
+        used from the next solution. The old condition is kept if the new one is not valid.
+        """
+        ...
+    def symmetry_plane(self) -> tuple[list[float], list[float]] | None:
+        """
+        The current symmetry plane in the world frame (relative to the reference frame), as a point
+        on the plane and the unit normal, or None if there is no symmetry.
+        """
+        ...
     def wake_as_vtk(self, binary: bool = True) -> bytes: ...
     def dynamic_wake_as_vtk(self, binary: bool = True) -> bytes:
         """Deprecated: use `wake_as_vtk`."""
@@ -142,6 +161,25 @@ class SimulationDynamic:
     ) -> None: ...
     def get_freestream_velocity_points(self) -> list[list[float]]: ...
     def induced_velocities(self, points: list[list[float]]) -> list[list[float]]: ...
+    def set_symmetry_condition(self, setup_string: str) -> None:
+        """
+        Replaces the symmetry condition of the wake, from a JSON string with the same format as the
+        `symmetry_condition` in the wake settings, e.g., `'"Z"'`, `'"NoSymmetry"'` or
+        `'{"Plane": {"point": {"x": 0, "y": 0, "z": 2}, "normal": {"x": 0, "y": 0, "z": 1}}}'`.
+        With stormbird_setup: `json.dumps(symmetry_condition_value(condition))`.
+
+        Can be called at any time, e.g., before each time step when the symmetry plane changes
+        during a simulation. The condition replaces the old one completely, so a plane in the world
+        frame stops a plane that followed the body. The plane is placed at the current pose, and is
+        used from the next solution. The old condition is kept if the new one is not valid.
+        """
+        ...
+    def symmetry_plane(self) -> tuple[list[float], list[float]] | None:
+        """
+        The current symmetry plane in the world frame (relative to the reference frame), as a point
+        on the plane and the unit normal, or None if there is no symmetry.
+        """
+        ...
     def wake_as_vtk(self, binary: bool = True) -> bytes: ...
     def dynamic_wake_as_vtk(self, binary: bool = True) -> bytes:
         """Deprecated: use `wake_as_vtk`."""

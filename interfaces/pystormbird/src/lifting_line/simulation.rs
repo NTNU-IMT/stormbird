@@ -19,6 +19,7 @@ use stormbird::common_utils::motion::{BodyVelocityInput, MotionInput, PoseInput,
 use pyo3::exceptions::PyValueError;
 use stormath::rotation::RotationType;
 use stormbird::wind::inflow_corrections::InflowCorrections;
+use stormbird::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
 
 use crate::result_structs::SimulationResult;
 
@@ -204,6 +205,35 @@ macro_rules! simulation_class {
                 rust_induced_velocities.iter().map(
                     |v| [v[0], v[1], v[2]]
                 ).collect()
+            }
+
+            /// Replaces the symmetry condition of the wake, from a JSON string with the same format
+            /// as the `symmetry_condition` in the wake settings, e.g., `'"Z"'`, `'"NoSymmetry"'` or
+            /// `'{"Plane": {"point": {"x": 0, "y": 0, "z": 2}, "normal": {"x": 0, "y": 0, "z": 1}}}'`.
+            ///
+            /// Can be called at any time, e.g., before each time step when the symmetry plane
+            /// changes during a simulation. The condition replaces the old one completely, so a plane
+            /// in the world frame stops a plane that followed the body. The plane is placed at the
+            /// current pose, and is used from the next solution. The old condition is kept if the new
+            /// one is not valid.
+            pub fn set_symmetry_condition(&mut self, setup_string: String) -> PyResult<()> {
+                let condition: SymmetryCondition = serde_json::from_str(&setup_string)
+                    .map_err(|e| to_py_err("Failed to read the symmetry condition", e.into()))?;
+
+                self.data.set_symmetry_condition(condition).map_err(
+                    |e| to_py_err("Invalid symmetry condition", e)
+                )
+            }
+
+            /// The current symmetry plane in the world frame (relative to the reference frame), as a
+            /// point on the plane and the unit normal, or None if there is no symmetry.
+            pub fn symmetry_plane(&self) -> Option<([f64; 3], [f64; 3])> {
+                self.data.symmetry_plane().map(|plane| {
+                    let point = plane.point();
+                    let normal = plane.normal();
+
+                    ([point[0], point[1], point[2]], [normal[0], normal[1], normal[2]])
+                })
             }
 
             $($mode_methods)*

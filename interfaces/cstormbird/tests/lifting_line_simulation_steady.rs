@@ -356,3 +356,61 @@ fn null_pointers_return_the_null_pointer_error_code() {
     // Dropping a null pointer is allowed
     lifting_line_simulation_steady_drop(null);
 }
+
+/// Sets the symmetry condition from a JSON string, and returns the return code
+fn set_symmetry_condition(simulation: *mut LiftingLineSimulationSteady, condition: &str) -> i32 {
+    let condition_string = CString::new(condition).unwrap();
+
+    lifting_line_simulation_steady_set_symmetry_condition(simulation, condition_string.as_ptr())
+}
+
+#[test]
+fn the_symmetry_condition_can_be_set_and_removed() {
+    let simulation = new_simulation(QUASI_STEADY_SETUP);
+
+    let mut point = [f64::NAN; 3];
+    let mut normal = [f64::NAN; 3];
+
+    assert_eq!(
+        lifting_line_simulation_steady_symmetry_plane(simulation, point.as_mut_ptr(), normal.as_mut_ptr()),
+        0
+    );
+
+    // The base of the wing is at z = 0, so a symmetry plane there changes the force
+    let force_without_symmetry = solve_total_force(simulation, [8.0, 2.0, 0.0], [0.0; 3]);
+
+    assert_eq!(set_symmetry_condition(simulation, "\"Z\""), 0);
+
+    let force_with_symmetry = solve_total_force(simulation, [8.0, 2.0, 0.0], [0.0; 3]);
+
+    assert!((force_with_symmetry[1] - force_without_symmetry[1]).abs() > 1e-3 * force_without_symmetry[1].abs());
+
+    assert_eq!(
+        lifting_line_simulation_steady_symmetry_plane(simulation, point.as_mut_ptr(), normal.as_mut_ptr()),
+        1
+    );
+    assert_eq!(point, [0.0; 3]);
+    assert_eq!(normal, [0.0, 0.0, 1.0]);
+
+    // A general plane, with a normal that is not of unit length
+    assert_eq!(
+        set_symmetry_condition(
+            simulation,
+            r#"{"Plane": {"point": {"x": 0.0, "y": 0.0, "z": -1.0}, "normal": {"x": 0.0, "y": 0.0, "z": 2.0}}}"#
+        ),
+        0
+    );
+    assert_eq!(
+        lifting_line_simulation_steady_symmetry_plane(simulation, point.as_mut_ptr(), normal.as_mut_ptr()),
+        1
+    );
+    assert_eq!(point, [0.0, 0.0, -1.0]);
+    assert_eq!(normal, [0.0, 0.0, 1.0]);
+
+    // Removing the plane gives the same force as without symmetry
+    assert_eq!(set_symmetry_condition(simulation, "\"NoSymmetry\""), 0);
+
+    assert_eq!(solve_total_force(simulation, [8.0, 2.0, 0.0], [0.0; 3]), force_without_symmetry);
+
+    lifting_line_simulation_steady_drop(simulation);
+}

@@ -262,7 +262,7 @@ outside here (not needed now).
   - setter: a simulation where the condition is set from the outside before the first step gives
     the same result as one built with it; `NoSymmetry` can be set to turn the plane off.
 
-### Step 4: interfaces  `[ ]`
+### Step 4: interfaces  `[x]`
 
 - stormbird_setup (`lifting_line/wake.py`): a `SymmetryPlane` model (`point`, `normal`,
   `frame`), allowed wherever `SymmetryCondition` is allowed, serialized as the `Plane` variant.
@@ -271,10 +271,20 @@ outside here (not needed now).
   when its signed distance to the plane is (close to) zero.
 - pystormbird: `set_symmetry_condition` on `SimulationSteady` / `SimulationDynamic` (see open
   questions).
-- Change logs: stormbird `0.15.0 - unreleased`, stormbird_setup `0.6.0 - unreleased`, and
-  pystormbird if changed.
+- Change logs: stormbird, stormbird_setup, pystormbird, cstormbird and the dynamic FMU, all
+  `0.15.0 - unreleased`.
 - Remove the item from `known_missing_features_and_minor_bugs.md`, except the note about the
   missing checks of the motion against the plane.
+
+**Step 4 notes.** pystormbird and cstormbird got the same two functions:
+`set_symmetry_condition` (JSON string with the format of the settings, so that all variants are
+covered with one function, as the other JSON inputs) and `symmetry_plane` (point and unit normal,
+or none). Tested in the C tests, and in Python with a wheel built outside the repository (the pyo3
+crates can not link their Rust test binaries on this machine, as the default Python has no import
+library). A Python script also checked that the JSON from stormbird_setup with a body plane is
+accepted by Stormbird. Found on the way, not fixed (not part of this plan): `DynamicWakeBuilder` in
+stormbird_setup can not be read back from its own JSON, as `ViscousCoreLengthEvolution` is written
+as `"Constant"` but has no validator that reads it.
 
 ### Step 5: benchmark and clean-up  `[ ]`
 

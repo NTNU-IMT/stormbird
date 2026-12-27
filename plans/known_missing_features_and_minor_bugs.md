@@ -71,39 +71,21 @@ fixed, and mention the fix in the change log.
   for fluid acceleration, and possibly the Munk moment, which needs its own decisions on reference
   points and validation, e.g., against Theodorsen. New physics, so a separate plan.
 
-- **Limited and awkward use of the symmetry plane**. Right now, a symmetry plane can be used, but in a very limited sense. It can only be applied to one of the main coordinate axis, and only in a global coordinate system. This is typically fine if the point of the symmetry plane is to model e.g. an ocean surface. However, there is also scenarios where the main effect of the symmetry plane comes from the deck of the ship, which should mean that the symmetry plane follows the motion of the wings. Planned fix: reimplement the symmetry plane logic to handle more "general planes" (arbitrary direction and location), and also add in an option to let the plane move with the wings, if the user wants this to happen. A separate plan is expected for this. **Planned in `symmetry_plane.md`** (2026-12-27).
-
-  Current behaviour (after the motion rework), to keep in mind for that plan:
-  - `SymmetryCondition` (`NoSymmetry`, `X`, `Y`, `Z`, in
-    `lifting_line/singularity_elements/symmetry_condition.rs`) is a setting of the wake
-    (`QuasiSteadyWakeSettings` and `DynamicWakeBuilder`, also the panel wake of the actuator line
-    correction). The plane goes through the origin of the world frame, normal to the given axis.
-  - It is **only** used for the method of images when the induced velocities are computed (the
-    quasi-steady wake, the dynamic wake and the frozen wake). Nothing else in the library knows
-    about it.
-  - The world frame is the reference frame, which moves with the reference frame velocity `U_ref`
-    relative to the ground. The plane is therefore fixed in the reference frame, not to the ground
-    and not to the body: a `U_ref` with a component normal to the plane moves the plane through
-    the air, and a pose (heave, roll, pitch) moves the wings relative to the plane, so the plane
-    acts as a water surface for the pose, but not as a deck that follows the ship.
-  - **No checks of the motion against the plane**: a `U_ref` normal to the plane, wings that are
-    moved through the plane by the pose, and dynamic wake points that are convected through it are
-    all accepted silently. Correct use is up to the user. (During the motion rework, an error for
-    a `U_ref` with a component normal to the plane and a check in the complete sail model builder
-    that the plane is normal to the wind `up_direction` were added; both were removed again
-    before the release, 2026-12-18, as they only covered one of the cases and pushed the
-    restriction into other parts of the code, e.g., the panics in the complete sail model.)
-  - The complete sail model moves the ship horizontally (the ship direction is the horizontal part
-    of the body `thrust_direction`), which is along a `Z` plane with the default `up_direction`,
-    but not along an `X` or `Y` plane in general.
-  - The dynamic FMU uses only the horizontal part of `R (u, v, w)` as `U_ref`, so the world frame
-    never moves vertically relative to a `Z` plane, while the `heave` input (along the
-    `up_direction`, since 1g part 5 of `simulation_mode.md`, 2026-12-18) moves the wings vertically
-    relative to it, and roll and pitch rotate them relative to it, as for a water surface. A
-    symmetry plane at a deck that moves with the ship is not possible with the FMU.
-  - Whether a wing end stands on the plane is given separately by the user, with
-    `non_zero_circulation_at_ends` in the wing builder (used by the circulation corrections), and
-    is not linked to the symmetry condition.
+- **No checks of the motion against the symmetry plane.** General symmetry planes, also planes
+  that follow the body or are set from the outside during a simulation, are available since the
+  update in `symmetry_plane.md` (0.15.0). The method of images assumes that the wings and the wake
+  are on one side of the plane, but this is not checked: wings that are moved through the plane by
+  the pose, dynamic wake points that are convected through it (e.g., by a `U_ref` with a component
+  normal to a world plane), and a plane that is moved or set so that it jumps over existing wake
+  points are all accepted silently. Correct use is up to the user. (During the motion rework, an
+  error for a `U_ref` with a component normal to the plane and a check in the complete sail model
+  builder that the plane is normal to the wind `up_direction` were added; both were removed again
+  before the release, 2026-12-18, as they only covered one of the cases and pushed the restriction
+  into other parts of the code.) Fix idea: an optional check (warning or error) of the signed
+  distance of the control points and the wake points to the plane in each time step, which is
+  cheap, as it is one dot product per point. Whether a wing end stands on the plane is still given
+  separately by the user, with `non_zero_circulation_at_ends` in the wing builder (the complete
+  sail model builder in stormbird_setup detects it from the position).
 
 ## Controller
 

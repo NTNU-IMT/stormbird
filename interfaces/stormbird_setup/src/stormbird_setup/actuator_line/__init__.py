@@ -14,12 +14,12 @@ from .corrections import (
     TipLossCorrection,
 )
 from .settings import Gaussian, ProjectionSettings, SamplingSettings, SolverSettings
-from ..lifting_line import SymmetryCondition
+from ..lifting_line import SymmetryCondition, SymmetryPlane, SymmetryPlaneFrame
 
 __all__ = [
     "ActuatorLineBuilder",
     "LiftingLineCorrectionBuilder", "StraightWakeBuilder", "StraightPanelWakeBuilder", "DynamicCorrectionWakeBuilder",
     "TipLossApplication", "TipLossCorrection",
     "Gaussian", "ProjectionSettings", "SamplingSettings", "SolverSettings",
-    "SymmetryCondition"
+    "SymmetryCondition", "SymmetryPlane", "SymmetryPlaneFrame"
 ]
