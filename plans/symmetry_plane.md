@@ -286,10 +286,30 @@ accepted by Stormbird. Found on the way, not fixed (not part of this plan): `Dyn
 stormbird_setup can not be read back from its own JSON, as `ViscousCoreLengthEvolution` is written
 as `"Constant"` but has no validator that reads it.
 
-### Step 5: benchmark and clean-up  `[ ]`
+### Step 5: benchmark and clean-up  `[x]`
 
 - Run `induced_velocity_benchmark` and compare with the numbers from before step 1.
 - `cargo clippy`, all tests, with and without `parallel` and `single_precision`.
+
+**Step 5 results** (2026-12-27, two runs each, times in us, the baseline is in the table below).
+All checksums are unchanged.
+
+| Case | serial | parallel |
+|---|---:|---:|
+| Frozen wake, fixed velocities | 2950-2980 | 400-434 |
+| Frozen wake, variable factors | 196-200 | 196-197 |
+| Frozen wake, fixed velocities, z-symmetry | 5830-5840 | 649-651 |
+| Frozen wake, variable factors, z-symmetry | 296-302 | 302-307 |
+| Wake points, induced velocities | 291 700-293 800 | 19 900 |
+| Wake points, induced velocities, z-symmetry | 556 200-556 300 | 37 300-37 500 |
+| Dynamic simulation, full time step | 3800-3810 | 1925-1960 |
+| Quasi-steady iterative, full time step | 1702-1712 | 1715-1723 |
+| Quasi-steady iterative, z-symmetry | 2448-2460 | 2496-2499 |
+
+The only clear change is the variable factors of the frozen wake with a symmetry plane, about
+12 % (30 us per time step), from the extra operations of the general reflection (see "Findings in
+step 2"). The wake points with symmetry are about 3 % slower in serial. The parallel dynamic time
+step varies between runs (1830 in the baseline); the serial one is unchanged.
 
 ## Decisions (2026-12-27)
 

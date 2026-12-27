@@ -15,7 +15,7 @@ Plans for ongoing work, written so that the work can continue across machines an
   **In principle done** (2026-12-23): only the book and the user's review of the decisions are
   left.
 - [symmetry_plane.md](symmetry_plane.md): general symmetry planes (any point and normal), that
-  can follow the body or be changed from the outside during a simulation. **In progress**
+  can follow the body or be changed from the outside during a simulation. **Done**
   (2026-12-27).
 - [book_v0.15.0_updates.md](book_v0.15.0_updates.md): tracking list of the updates that the book
   needs for version 0.15.0, done after the other work of the version.
