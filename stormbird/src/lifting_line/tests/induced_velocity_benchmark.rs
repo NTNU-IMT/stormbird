@@ -26,6 +26,7 @@ use crate::lifting_line::solvers::{
 };
 use crate::lifting_line::simulation::Simulation;
 use crate::lifting_line::wake::dynamic_wake::DynamicWake;
+use crate::lifting_line::wake::settings::QuasiSteadyWakeSettings;
 use crate::lifting_line::wake::dynamic_wake::settings::points_with_induced_velocities;
 use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::simulation_builder::{
@@ -120,6 +121,14 @@ fn print_line(label: &str, time_us: Float, checksum: Option<SpatialVector>) {
     println!("  {:<52} {:>14.3} us{}", label, time_us, checksum);
 }
 
+/// A copy of the wake with a symmetry plane at z = 0
+fn wake_with_z_symmetry(wake: &DynamicWake) -> DynamicWake {
+    let mut wake_symmetry = wake.clone();
+    wake_symmetry.settings.symmetry_condition = SymmetryCondition::Z;
+
+    wake_symmetry
+}
+
 /// The wake points that get induced velocities when the whole free wake is affected by the
 /// induced velocities, i.e., with `ratio_of_wake_affected_by_induced_velocities = 1.0`
 fn free_wake_points(wake: &DynamicWake) -> Vec<SpatialVector> {
@@ -188,6 +197,19 @@ fn induced_velocity_benchmark() {
     });
     let checksum_variable = sum(&frozen_wake.variable_velocity_factors.data);
 
+    // The same, with a symmetry plane
+    let wake_symmetry = wake_with_z_symmetry(&wake);
+
+    let t_fixed_symmetry = min_time_per_call_us(5, 20, || {
+        frozen_wake.update_fixed_velocities(black_box(&ctrl_points), &wake_symmetry);
+    });
+    let checksum_fixed_symmetry = sum(&frozen_wake.fixed_velocities.total());
+
+    let t_variable_symmetry = min_time_per_call_us(5, 20, || {
+        frozen_wake.update_variable_velocity_factors(black_box(&ctrl_points), &wake_symmetry);
+    });
+    let checksum_variable_symmetry = sum(&frozen_wake.variable_velocity_factors.data);
+
     // --- Free wake, i.e., induced velocities at the wake points ---
     //
     // The warmed-up wake above is moved without induced velocities, which is the default. The
@@ -201,9 +223,6 @@ fn induced_velocity_benchmark() {
         u_i_points = wake.induced_velocities(black_box(&points));
     });
     let checksum_points = sum(&u_i_points);
-
-    let mut wake_symmetry = wake.clone();
-    wake_symmetry.settings.symmetry_condition = SymmetryCondition::Z;
 
     let t_points_symmetry = min_time_per_call_us(3, 1, || {
         u_i_points = wake_symmetry.induced_velocities(black_box(&points));
@@ -243,6 +262,25 @@ fn induced_velocity_benchmark() {
         run_time_steps(&mut sim_qs, 1, 1.0);
     });
 
+    let mut sim_qs_symmetry = SimulationBuilder::new(
+        line_force_model_builder(),
+        SimulationSettings::QuasiSteady(QuasiSteadySettings {
+            solver: Some(SolverBuilder::Iterative(IterativeBuilder::default())),
+            wake: QuasiSteadyWakeSettings {
+                symmetry_condition: SymmetryCondition::Z,
+                ..Default::default()
+            },
+        })
+    ).build().unwrap();
+
+    run_time_steps(&mut sim_qs_symmetry, 2, 1.0);
+
+    let t_quasi_steady_step_symmetry = min_time_per_call_us(5, 1, || {
+        sim_qs_symmetry.dynamic_state.previous_circulation_strength = vec![0.0; NR_WINGS * NR_STRIPS];
+
+        run_time_steps(&mut sim_qs_symmetry, 1, 1.0);
+    });
+
     println!();
     println!(
         "Induced velocity benchmark: {} wings x {} strips, {} wake panels, {} free wake points, \
@@ -252,6 +290,8 @@ fn induced_velocity_benchmark() {
     print_line("Frozen wake, induced velocities (per solver iteration)", t_matvec, Some(checksum_matvec));
     print_line("Frozen wake, fixed velocities (per time step)", t_fixed, Some(checksum_fixed));
     print_line("Frozen wake, variable factors (per time step)", t_variable, Some(checksum_variable));
+    print_line("Frozen wake, fixed velocities, z-symmetry", t_fixed_symmetry, Some(checksum_fixed_symmetry));
+    print_line("Frozen wake, variable factors, z-symmetry", t_variable_symmetry, Some(checksum_variable_symmetry));
     print_line("Wake points, induced velocities (per time step)", t_points, Some(checksum_points));
     print_line("Wake points, induced velocities, z-symmetry", t_points_symmetry, Some(checksum_points_symmetry));
     println!(
@@ -271,5 +311,6 @@ fn induced_velocity_benchmark() {
     );
     print_line("Dynamic simulation, full time step", t_dynamic_step, None);
     print_line("Quasi-steady iterative simulation, full time step", t_quasi_steady_step, None);
+    print_line("Quasi-steady iterative simulation, z-symmetry", t_quasi_steady_step_symmetry, None);
     println!();
 }

@@ -14,7 +14,7 @@ new behaviour are the code, the change logs (`## 0.15.0 - unreleased` and `## 0.
 entries) and the README files of the interfaces, which are kept up to date with the code.
 
 Each item names its source: **MR** is `plans/motion_rework.md` (step number), **SM** is
-`plans/simulation_mode.md` (step number).
+`plans/simulation_mode.md` (step number), **SP** is `plans/symmetry_plane.md` (step number).
 
 ## General, across chapters
 
@@ -177,7 +177,16 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     time step; the `ActualVelocity` option uses the same mix;
   - the wakes stay in the world frame, convected with `u_air − U_ref`;
   - the symmetry plane is fixed in the reference frame, with no checks against the motion (see the
-    symmetry plane item in `known_missing_features_and_minor_bugs.md`).
+    symmetry plane item in `known_missing_features_and_minor_bugs.md`). **Replaced by SP**, see
+    the next item.
+  - the "Symmetry condition" section (SP 1–4): the general plane
+    (`SymmetryCondition::Plane { point, normal, frame }`, with the axis variants unchanged), the
+    plane that follows the body (`frame: Body`), `Simulation::set_symmetry_condition` /
+    `symmetry_plane` for planes that change from the outside (e.g. the ground under a moving
+    body), the method of images for a general plane, and the remaining lack of checks of the
+    motion against the plane. Also `complete_sail_model.md` (the `Plane` variant and the base on
+    the plane), `actuator_line/corrections.md` (the `Plane` variant in the correction) and
+    `python_interface.md` (the setter, if added in pystormbird).
 - [ ] `velocity_input.md` (MR, common chapter): the freestream input is the true wind (air
   velocity relative to the ground) at the freestream points; the felt velocity definition;
   `use_motion_velocity_linear_as_freestream` and the ship velocity in the freestream are gone.
