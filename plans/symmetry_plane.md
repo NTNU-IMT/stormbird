@@ -111,7 +111,7 @@ pub enum SymmetryCondition {
 ```
 
 JSON of the new variant (same `SpatialVector` format as the other vector fields):
-`{"Plane": {"point": [0, 0, 2.5], "normal": [0, 0, 1], "frame": "Body"}}`. The old strings are
+`{"Plane": {"point": {"x": 0, "y": 0, "z": 2.5}, "normal": {"x": 0, "y": 0, "z": 1}, "frame": "Body"}}`. The old strings are
 unchanged. `SymmetryCondition` stays the type of the `symmetry_condition` fields in all builders
 and settings.
 
@@ -200,7 +200,7 @@ outside here (not needed now).
 
 ## Steps
 
-### Step 1: types and math  `[ ]`
+### Step 1: types and math  `[x]`
 
 - `SymmetryPlane`, `SymmetryPlaneFrame`, the `Plane` variant and `WakeSymmetry` in
   `symmetry_condition.rs`. Remove the old `mirrored_point`/`corrected_velocity` on
