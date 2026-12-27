@@ -112,22 +112,23 @@ impl StraightWake {
 
             for span_line in &span_lines[wing_range.clone()] {
                 let ctrl_point = span_line.ctrl_point().raw();
+                let ctrl_point_mirrored = settings.symmetry.mirrored_point(ctrl_point);
 
                 let mut u_i_viscous = SpatialVector::default();
                 let mut u_i_reference = SpatialVector::default();
 
                 for col_index in columns.clone() {
                     u_i_viscous += projected_circulation_strength[col_index] *
-                        settings.unit_strength_induced_velocity(&vortices_viscous[col_index], ctrl_point);
+                        settings.unit_strength_induced_velocity(&vortices_viscous[col_index], ctrl_point, ctrl_point_mirrored);
 
                     u_i_reference += reference_circulation_strength[col_index] *
-                        settings.unit_strength_induced_velocity(&vortices_reference[col_index], ctrl_point);
+                        settings.unit_strength_induced_velocity(&vortices_reference[col_index], ctrl_point, ctrl_point_mirrored);
                 }
 
                 for extension in &extension_vortices {
                     if settings.include_wing_interactions || extension.wing_index == wing_index {
                         u_i_reference += reference_circulation_strength[extension.line_index] *
-                            settings.unit_strength_induced_velocity(&extension.vortex, ctrl_point);
+                            settings.unit_strength_induced_velocity(&extension.vortex, ctrl_point, ctrl_point_mirrored);
                     }
                 }
 

@@ -116,29 +116,9 @@ impl SymmetryCondition {
             SymmetryPlaneFrame::Body => plane.map(|plane| plane.transformed(pose)),
         })
     }
-
-    /// Returns the point mirrored about the symmetry plane, or `None` if there is no symmetry.
-    ///
-    /// Temporary, until the wakes use [`WakeSymmetry`]. A plane in the body frame is used as if it
-    /// were in the world frame.
-    pub fn mirrored_point(&self, point: SpatialVector) -> Option<SpatialVector> {
-        self.plane_in_own_frame().ok().flatten().map(|plane| plane.mirrored_point(point))
-    }
-
-    /// Combines the velocity induced at a point, `u_i`, with the velocity induced at the mirrored
-    /// point, `u_i_m`, to get the velocity with the symmetry condition.
-    ///
-    /// Temporary, until the wakes use [`WakeSymmetry`].
-    pub fn corrected_velocity(&self, u_i: SpatialVector, u_i_m: SpatialVector) -> SpatialVector {
-        match self.plane_in_own_frame().ok().flatten() {
-            Some(plane) => plane.corrected_velocity(u_i, u_i_m),
-            None => u_i,
-        }
-    }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 /// A plane, given by a point on the plane and a unit normal, with the method of images. See the
 /// [module documentation](self).
 pub struct SymmetryPlane {
@@ -146,6 +126,9 @@ pub struct SymmetryPlane {
     point: SpatialVector,
     /// The unit normal of the plane
     normal: SpatialVector,
+    /// Two times the unit normal, stored to save a multiplication in the method of images. Exact,
+    /// as the scaling with two only changes the exponent.
+    two_normal: SpatialVector,
 }
 
 impl SymmetryPlane {
@@ -165,10 +148,16 @@ impl SymmetryPlane {
             )));
         }
 
-        Ok(Self {
+        Ok(Self::from_unit_normal(point, normal / normal_length))
+    }
+
+    /// The plane, where the normal is already of unit length
+    fn from_unit_normal(point: SpatialVector, normal: SpatialVector) -> Self {
+        Self {
             point,
-            normal: normal / normal_length,
-        })
+            normal,
+            two_normal: 2.0 * normal,
+        }
     }
 
     /// A point on the plane
@@ -190,13 +179,13 @@ impl SymmetryPlane {
     /// The point mirrored about the plane
     #[inline(always)]
     pub fn mirrored_point(&self, point: SpatialVector) -> SpatialVector {
-        point - self.normal * (2.0 * self.signed_distance(point))
+        point - self.two_normal * self.signed_distance(point)
     }
 
     /// The vector reflected in the plane, i.e., with the sign of the normal component flipped
     #[inline(always)]
     pub fn reflected_vector(&self, vector: SpatialVector) -> SpatialVector {
-        vector - self.normal * (2.0 * vector.dot(self.normal))
+        vector - self.two_normal * vector.dot(self.normal)
     }
 
     /// Combines the velocity induced at a point, `u_i`, with the velocity induced at the mirrored
@@ -211,10 +200,10 @@ impl SymmetryPlane {
 
     /// The plane moved from the body frame to the world frame with the pose
     pub fn transformed(&self, pose: &Pose) -> Self {
-        Self {
-            point: pose.apply_point(FramePoint::<Body>::from_raw(self.point)).raw(),
-            normal: pose.apply_vector(FrameVector::<Body>::from_raw(self.normal)).raw(),
-        }
+        Self::from_unit_normal(
+            pose.apply_point(FramePoint::<Body>::from_raw(self.point)).raw(),
+            pose.apply_vector(FrameVector::<Body>::from_raw(self.normal)).raw(),
+        )
     }
 }
 
@@ -242,6 +231,22 @@ impl WakeSymmetry {
             condition,
             plane: condition.world_plane(pose)?,
         })
+    }
+
+    /// A fixed plane in the world frame, or no symmetry, for code that has no pose. Always valid,
+    /// as the plane is already made.
+    pub fn from_world_plane(plane: Option<SymmetryPlane>) -> Self {
+        Self {
+            condition: match plane {
+                Some(plane) => SymmetryCondition::Plane {
+                    point: plane.point,
+                    normal: plane.normal,
+                    frame: SymmetryPlaneFrame::World,
+                },
+                None => SymmetryCondition::NoSymmetry,
+            },
+            plane,
+        }
     }
 
     /// Moves a plane in the body frame to the pose. Does nothing for the other conditions.
@@ -275,6 +280,33 @@ impl WakeSymmetry {
     pub fn plane(&self) -> Option<&SymmetryPlane> {
         self.plane.as_ref()
     }
+
+    /// The points mirrored in the current plane, made once so that they can be reused for many
+    /// elements. The points themselves if there is no symmetry, as the mirrored points are not used
+    /// then.
+    ///
+    /// # Performance
+    /// In loops over many elements, the induced velocity at the mirrored point should be computed
+    /// with an explicit test on [`plane`](Self::plane), as in
+    /// `if let Some(plane) = symmetry.plane() { plane.corrected_velocity(u_i, u_i_m) }`, with the
+    /// element kernel called directly at both points. This keeps the test out of the inner loop,
+    /// and the kernel inlined. Both a test on data stored per point and a helper that takes the
+    /// kernel as a closure were measured to be clearly slower (up to 45 % for the velocity factors
+    /// of the frozen wake), as the closure, which is called twice, was not inlined.
+    pub fn mirrored_points(&self, points: &[SpatialVector]) -> Vec<SpatialVector> {
+        points.iter().map(|&point| self.mirrored_point(point)).collect()
+    }
+
+    /// The point mirrored in the current plane, or the point itself if there is no symmetry. See
+    /// [`mirrored_points`](Self::mirrored_points).
+    #[inline(always)]
+    pub fn mirrored_point(&self, point: SpatialVector) -> SpatialVector {
+        match self.plane() {
+            Some(plane) => plane.mirrored_point(point),
+            None => point,
+        }
+    }
+
 }
 
 /// Whether all components of the vector are finite

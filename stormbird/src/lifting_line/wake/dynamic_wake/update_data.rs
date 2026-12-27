@@ -23,6 +23,7 @@ impl DynamicWake {
     ///   force model.
     /// - Stream the old wake points downstream.
     /// - Shift the strength of the panels downstream.
+    /// - Move a symmetry plane that follows the body to the pose of the line force model.
     ///
     /// # Arguments
     /// * `time_step` - The current value of the time step
@@ -37,6 +38,8 @@ impl DynamicWake {
         felt_ctrl_points_velocity: &[FrameVector<World>],
         motion: &AppliedMotion,
     ) {
+        self.symmetry.update_pose(&line_force_model.pose);
+
         self.update_wake_points_before_solving(
             time_step,
             line_force_model,

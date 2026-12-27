@@ -180,6 +180,16 @@ fn induced_velocity_sums_with_symmetry() {
 }
 
 #[test]
+/// A tilted plane, which does not go through the origin, below the wings
+fn induced_velocity_sums_with_general_symmetry_plane() {
+    check_wake(SymmetryCondition::Plane {
+        point: SpatialVector::new(0.5, -0.3, 0.1),
+        normal: SpatialVector::new(0.1, -0.05, 1.0),
+        frame: SymmetryPlaneFrame::World,
+    });
+}
+
+#[test]
 /// The kernels are compiled both for the default target and with AVX2 and FMA instructions, which
 /// are used when the CPU supports them. The results must be the same, bit for bit, as the order of
 /// the operations is the same in both versions. On CPUs without AVX2 and FMA, both calls use the

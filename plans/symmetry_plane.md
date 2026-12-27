@@ -189,6 +189,25 @@ outside here (not needed now).
 - Check with `tests/induced_velocity_benchmark.rs` (has a `Z` case) before and after, with and
   without `single_precision`.
 
+**Findings in step 2** (see also the doc comment of `WakeSymmetry::mirrored_points`):
+
+- The test for the plane must only depend on the wake (`if let Some(plane) =
+  wake.symmetry.plane()`), with the element kernel called directly at both points. Two other
+  designs were tried and measured to be clearly slower for the velocity factors of the frozen
+  wake (14 400 point-panel pairs, serial): a `PointWithImage` type with the mirrored point and the
+  plane stored per point (228 / 392 us without / with z-symmetry, against 211 / 270 us before),
+  and a helper that takes the kernel as a closure and calls it twice (231 / 392 us; the closure
+  was not inlined). A test on loop-invariant data lets the compiler move it out of the loop.
+- The mirrored points are made once per call (`WakeSymmetry::mirrored_points` /
+  `mirrored_point`), outside the loops over the elements: 326 -> 306 us with z-symmetry.
+- The general reflection `v − 2 (v·n) n` costs more latency than a sign flip, about 2.5 ns per
+  pair. `SymmetryPlane` stores `2n`, which removes one multiplication from the dependency chain
+  (exact, so the axis planes are still bit-identical): 306 -> 297 us.
+- Result for the frozen-wake velocity factors: 196 / 297 us without / with z-symmetry, against
+  211 / 270 us before, i.e., +10 % with symmetry on a part that is well below 1 % of a time step.
+  All the other timings of the benchmark are unchanged within the noise, and all checksums are
+  unchanged.
+
 ## Not part of this plan
 
 - **Checks of the motion against the plane** (wings or wake points through the plane, a moving
@@ -215,7 +234,7 @@ outside here (not needed now).
   - JSON: the old strings parse to the same planes; the new variant parses, with the default
     `frame`; unknown fields are rejected.
 
-### Step 2: wakes  `[ ]`
+### Step 2: wakes  `[x]`
 
 - `QuasiSteadyWake`, `DynamicWake` (`WakeSettings`), `FrozenWake` builders and the actuator-line
   `CorrectionSettings` use `WakeSymmetry` / `Option<&SymmetryPlane>` instead of reading the

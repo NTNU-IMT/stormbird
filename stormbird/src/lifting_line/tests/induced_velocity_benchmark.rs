@@ -29,6 +29,7 @@ use crate::lifting_line::wake::dynamic_wake::DynamicWake;
 use crate::lifting_line::wake::settings::QuasiSteadyWakeSettings;
 use crate::lifting_line::wake::dynamic_wake::settings::points_with_induced_velocities;
 use crate::common_utils::simulation_mode::Dynamic;
+use crate::common_utils::frames::Pose;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
@@ -124,7 +125,7 @@ fn print_line(label: &str, time_us: Float, checksum: Option<SpatialVector>) {
 /// A copy of the wake with a symmetry plane at z = 0
 fn wake_with_z_symmetry(wake: &DynamicWake) -> DynamicWake {
     let mut wake_symmetry = wake.clone();
-    wake_symmetry.settings.symmetry_condition = SymmetryCondition::Z;
+    wake_symmetry.symmetry = WakeSymmetry::new(SymmetryCondition::Z, &Pose::identity()).unwrap();
 
     wake_symmetry
 }

@@ -73,6 +73,9 @@ pub struct DynamicWake {
     pub panels_viscous_core_length: Vec<Float>,
     /// Settings for the wake behavior and the induced velocity calculations
     pub settings: WakeSettings,
+    /// The symmetry condition, and the symmetry plane at the current pose, used in all induced
+    /// velocity calculations
+    pub symmetry: WakeSymmetry,
     /// To determine which wing the wake points belong to. Copied directly from the line force model
     pub wing_indices: Vec<Range<usize>>,
     /// Counter to keep track of the number of time steps that have been completed

@@ -8,7 +8,7 @@ use serde::{Serialize, Deserialize};
 
 use stormath::type_aliases::Float;
 
-use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
+use crate::lifting_line::singularity_elements::symmetry_condition::{SymmetryCondition, WakeSymmetry};
 use crate::line_force_model::LineForceModel;
 use crate::error::Error;
 
@@ -394,7 +394,8 @@ impl LiftingLineCorrectionBuilder {
     /// chord length
     ///
     /// # Errors
-    /// If the settings are not valid, see [`check_settings`](Self::check_settings).
+    /// If the settings are not valid, see [`check_settings`](Self::check_settings), or the
+    /// symmetry condition is not valid.
     pub fn build(
         &self,
         viscous_core_length_factor: Float,
@@ -407,7 +408,7 @@ impl LiftingLineCorrectionBuilder {
         let settings = CorrectionSettings {
             viscous_core_length,
             reference_core_length: viscous_core_length / self.reference_core_length_factor,
-            symmetry_condition: self.symmetry_condition,
+            symmetry: WakeSymmetry::new(self.symmetry_condition, &line_force_model.pose)?,
             include_wing_interactions: self.include_wing_interactions,
         };
 

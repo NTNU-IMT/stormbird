@@ -93,7 +93,8 @@ pub struct DynamicWakeBuilder {
     /// Determines which direction to use for the first wake panels, right behind the wings
     pub first_wake_points_direction: FirstWakePointsDirection,
     #[serde(default)]
-    /// Symmetry condition
+    /// Symmetry condition. The condition when the wake is built; it can be changed later in the
+    /// wake, see [`DynamicWake::symmetry`].
     pub symmetry_condition: SymmetryCondition,
     #[serde(default)]
     /// Ratio that determines how much of the wake points that are affected by the induced
@@ -150,7 +151,8 @@ impl DynamicWakeBuilder {
     /// Builds the dynamic wake for the given line force model.
     ///
     /// # Errors
-    /// If the settings are not valid, see [`settings_is_valid`](Self::settings_is_valid).
+    /// If the settings are not valid, see [`settings_is_valid`](Self::settings_is_valid), or the
+    /// symmetry condition is not valid.
     pub fn build(
         &self,
         line_force_model: &LineForceModel,
@@ -185,8 +187,9 @@ impl DynamicWakeBuilder {
             shape_damping_factor: self.shape_damping_factor,
             steady_state_strength_update: self.steady_state_strength_update,
             far_field_ratio: self.far_field_ratio,
-            symmetry_condition: self.symmetry_condition,
         };
+
+        let symmetry = WakeSymmetry::new(self.symmetry_condition, &line_force_model.pose)?;
 
         let nr_panels = indices.nr_panels();
 
@@ -213,6 +216,7 @@ impl DynamicWakeBuilder {
             strengths,
             panels_viscous_core_length,
             settings,
+            symmetry,
             wing_indices: line_force_model.wing_indices.clone(),
             number_of_time_steps_completed: 0,
             panels_as_edges,

@@ -201,16 +201,14 @@ impl DynamicWake {
         point: SpatialVector,
         buffers: &mut PointBuffers,
     ) -> SpatialVector {
-        let symmetry_condition = self.settings.symmetry_condition;
-
-        let u_i = self.total_induced_velocity_without_symmetry(point, buffers);
-
         // The symmetry correction is linear, so it can be applied to the sums rather than to the
         // velocity from each panel
-        if let Some(point_mirrored) = symmetry_condition.mirrored_point(point) {
-            let u_i_m = self.total_induced_velocity_without_symmetry(point_mirrored, buffers);
+        let u_i = self.total_induced_velocity_without_symmetry(point, buffers);
 
-            symmetry_condition.corrected_velocity(u_i, u_i_m)
+        if let Some(plane) = self.symmetry.plane() {
+            let u_i_m = self.total_induced_velocity_without_symmetry(plane.mirrored_point(point), buffers);
+
+            plane.corrected_velocity(u_i, u_i_m)
         } else {
             u_i
         }
@@ -224,8 +222,6 @@ impl DynamicWake {
         row: &mut [SpatialVector],
         buffers: &mut PointBuffers,
     ) {
-        let symmetry_condition = self.settings.symmetry_condition;
-
         self.free_wake_per_line_element_without_symmetry(point, buffers);
 
         let [u_x, u_y, u_z] = &buffers.per_line_element;
@@ -236,8 +232,8 @@ impl DynamicWake {
 
         // The symmetry correction is linear, so it can be applied to the sums for each line element
         // rather than to the velocity from each panel
-        if let Some(point_mirrored) = symmetry_condition.mirrored_point(point) {
-            self.free_wake_per_line_element_without_symmetry(point_mirrored, buffers);
+        if let Some(plane) = self.symmetry.plane() {
+            self.free_wake_per_line_element_without_symmetry(plane.mirrored_point(point), buffers);
 
             let [u_x, u_y, u_z] = &buffers.per_line_element;
 
@@ -246,7 +242,7 @@ impl DynamicWake {
                     u_x[span_index], u_y[span_index], u_z[span_index]
                 );
 
-                *value = symmetry_condition.corrected_velocity(*value, mirrored_value);
+                *value = plane.corrected_velocity(*value, mirrored_value);
             }
         }
     }
@@ -530,14 +526,30 @@ impl DynamicWake {
         panel_index: usize,
         point: SpatialVector,
     ) -> SpatialVector {
+        self.unit_strength_induced_velocity_from_panel_with_mirrored_point(
+            panel_index,
+            point,
+            self.symmetry.mirrored_point(point)
+        )
+    }
+
+    #[inline(always)]
+    /// The same as
+    /// [`unit_strength_induced_velocity_from_panel_flat_index`](Self::unit_strength_induced_velocity_from_panel_flat_index),
+    /// with the mirrored point from [`WakeSymmetry::mirrored_point`] given, so that it can be
+    /// reused for many panels.
+    pub fn unit_strength_induced_velocity_from_panel_with_mirrored_point(
+        &self,
+        panel_index: usize,
+        point: SpatialVector,
+        point_mirrored: SpatialVector,
+    ) -> SpatialVector {
         let u_i = self.unit_strength_induced_velocity_without_symmetry(panel_index, point);
 
-        let point_mirrored = self.settings.symmetry_condition.mirrored_point(point);
-
-        if let Some(point_mirrored) = point_mirrored {
+        if let Some(plane) = self.symmetry.plane() {
             let u_i_m = self.unit_strength_induced_velocity_without_symmetry(panel_index, point_mirrored);
 
-            self.settings.symmetry_condition.corrected_velocity(u_i, u_i_m)
+            plane.corrected_velocity(u_i, u_i_m)
         } else {
             u_i
         }

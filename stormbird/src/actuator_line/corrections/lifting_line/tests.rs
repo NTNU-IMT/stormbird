@@ -11,6 +11,7 @@ use crate::section_models::foil::Foil;
 use crate::test_utils::tolerance;
 
 use super::panel_wake::core_lengths_along_wake;
+use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
 
 const CHORD_LENGTH: Float = 5.0;
 const VISCOUS_CORE_LENGTH_FACTOR: Float = 0.6;

@@ -27,7 +27,7 @@ pub use builder::{
 };
 
 use crate::lifting_line::singularity_elements::horseshoe_vortex::HorseshoeVortex;
-use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
+use crate::lifting_line::singularity_elements::symmetry_condition::WakeSymmetry;
 
 use crate::line_force_model::LineForceModel;
 
@@ -46,26 +46,28 @@ pub struct CorrectionSettings {
     pub viscous_core_length: Float,
     /// Small reference viscous core length
     pub reference_core_length: Float,
-    /// Optional symmetry condition
-    pub symmetry_condition: SymmetryCondition,
+    /// The symmetry condition, with the symmetry plane at the pose of the line force model. The
+    /// actuator line has no motion, so the plane does not move.
+    pub symmetry: WakeSymmetry,
     /// If true, the induced velocities from all wings are included in the correction
     pub include_wing_interactions: bool,
 }
 
 impl CorrectionSettings {
     /// Induced velocity from a horseshoe vortex with unit strength, including the effect of the
-    /// symmetry condition.
+    /// symmetry condition. The mirrored point is from
+    /// [`WakeSymmetry::mirrored_point`], so that it can be reused for many vortices.
+    #[inline(always)]
     pub fn unit_strength_induced_velocity(
         &self,
         vortex: &HorseshoeVortex,
         point: SpatialVector,
+        point_mirrored: SpatialVector,
     ) -> SpatialVector {
         let u_i = vortex.induced_velocity_with_unit_strength(point);
 
-        if let Some(point_mirrored) = self.symmetry_condition.mirrored_point(point) {
-            let u_i_mirrored = vortex.induced_velocity_with_unit_strength(point_mirrored);
-
-            self.symmetry_condition.corrected_velocity(u_i, u_i_mirrored)
+        if let Some(plane) = self.symmetry.plane() {
+            plane.corrected_velocity(u_i, vortex.induced_velocity_with_unit_strength(point_mirrored))
         } else {
             u_i
         }

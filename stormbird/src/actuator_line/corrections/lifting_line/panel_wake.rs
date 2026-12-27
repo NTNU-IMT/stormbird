@@ -51,13 +51,13 @@ impl PanelWakePair {
     ) -> Result<Self, Error> {
         let viscous = DynamicWakeBuilder {
             viscous_core_length: ViscousCoreLength::Absolute(settings.viscous_core_length),
-            symmetry_condition: settings.symmetry_condition,
+            symmetry_condition: settings.symmetry.condition(),
             ..wake_builder.clone()
         }.build(line_force_model)?;
 
         let reference = DynamicWakeBuilder {
             viscous_core_length: ViscousCoreLength::Absolute(settings.reference_core_length),
-            symmetry_condition: settings.symmetry_condition,
+            symmetry_condition: settings.symmetry.condition(),
             ..wake_builder
         }.build(line_force_model)?;
 
@@ -215,6 +215,7 @@ fn induced_velocities_at_ctrl_points(
 
     let induced_velocity = |ctrl_point_index: usize| -> SpatialVector {
         let ctrl_point = line_force_model.world_geometry.span_lines[ctrl_point_index].ctrl_point().raw();
+        let ctrl_point_mirrored = wake.symmetry.mirrored_point(ctrl_point);
         let columns = &columns[ctrl_point_index];
 
         let mut u_i = SpatialVector::default();
@@ -232,9 +233,10 @@ fn induced_velocities_at_ctrl_points(
                 let strength = strengths[col_index];
 
                 if strength != 0.0 {
-                    u_i += strength * wake.unit_strength_induced_velocity_from_panel_flat_index(
+                    u_i += strength * wake.unit_strength_induced_velocity_from_panel_with_mirrored_point(
                         row_start + col_index,
-                        ctrl_point
+                        ctrl_point,
+                        ctrl_point_mirrored
                     );
                 }
             }
