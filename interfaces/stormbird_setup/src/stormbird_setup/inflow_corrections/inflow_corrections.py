@@ -4,18 +4,34 @@ Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 """
 
+from enum import Enum
+from typing import Any
+
 from pydantic import Field
 
 from ..base_model import StormbirdSetupBaseModel
 from ..spatial_vector import SpatialVector
 from ..range import Range
+from ..wind import WindEnvironment, WindCondition
 
-from typing import Any, TYPE_CHECKING
 
-if TYPE_CHECKING:
-    # Only imported for type checking, as the wind environment depends on this module
-    from .wind_environment import WindEnvironment
-    from .wind_condition import WindCondition
+class WeightFunction(Enum):
+    '''
+    The function that gives the weight of the corrections of a sail from the distance to the span
+    line of the sail, see the inflow corrections in Stormbird.
+    '''
+    Gaussian = "Gaussian"
+    """
+    A Gaussian, where the width is the standard deviation. Smooth everywhere, but never exactly
+    zero, so the corrections of the other sails change the values at the control points of a sail
+    very slightly.
+    """
+    Wendland = "Wendland"
+    """
+    The Wendland C² function, where the width is the radius where the weight becomes zero. Gives
+    exactly the tabulated values at the control points when the sails are further apart than the
+    width.
+    """
 
 class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
     height_values: list[float]
@@ -27,8 +43,8 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
     def from_simulation_result(
         cls,
         stormbird_result: dict[str, Any],
-        wind_environment: "WindEnvironment",
-        wind_condition: "WindCondition",
+        wind_environment: WindEnvironment,
+        wind_condition: WindCondition,
         ship_velocity: float = 0.0,
         thrust_direction: SpatialVector | None = None,
         rotation_axis: SpatialVector | None = None
@@ -169,10 +185,23 @@ def _check_identity_rotation(stormbird_result: dict[str, Any]) -> SpatialVector:
 class InflowCorrections(StormbirdSetupBaseModel):
     '''
     Inflow corrections, for a set of apparent wind directions, in the body frame, i.e., relative
-    to the ship. See the inflow corrections in Stormbird for the details.
+    to the ship. The tabulated corrections of each sail are applied at its control points, and go
+    smoothly to no correction away from the sail. See the inflow corrections in Stormbird for the
+    details.
     '''
     apparent_wind_directions: list[float]
     corrections: list[InflowCorrectionsSingleDirection]
+    width: float | None = None
+    """
+    The width of the region around each sail where the corrections are applied, in meters, see
+    the `weight_function`. Required in Stormbird. When not set, the complete sail model builder sets
+    it to the mean chord length of the sails, which is a reasonable starting point.
+    """
+    weight_function: WeightFunction | None = None
+    """
+    The function that gives the weight of the corrections of a sail from the distance to the sail.
+    The default in Stormbird is `WeightFunction.Gaussian`.
+    """
     reference_direction: SpatialVector = Field(
         default_factory=lambda: SpatialVector(x=1.0)
     )

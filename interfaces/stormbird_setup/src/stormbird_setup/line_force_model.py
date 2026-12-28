@@ -282,3 +282,15 @@ class LineForceModelBuilder(StormbirdSetupBaseModel):
     def projected_areas(self) -> list[float]:
         '''The projected area of each wing, see `WingBuilder.projected_area`'''
         return [wing_builder.projected_area() for wing_builder in self.wing_builders]
+
+    def mean_chord_length(self) -> float:
+        '''
+        The mean chord length of all the wings, i.e., the total projected area divided by the total
+        span, see `WingBuilder.projected_area` and `WingBuilder.span`
+        '''
+        total_span = sum(self.spans())
+
+        if total_span <= 0.0:
+            raise ValueError("The mean chord length requires wings with a span larger than zero")
+
+        return sum(self.projected_areas()) / total_span

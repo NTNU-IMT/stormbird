@@ -248,4 +248,7 @@ Items that are found after this document was written are added here, or under th
   model), a smooth 3D correction of the velocity field that also acts on the wake points, with a
   pose that can follow the ship, and a new JSON location in the complete sail model. Replaces
   the inflow-correction part of the `wind_environment.md` item above; probably a chapter of its
-  own. Check the final design in the plan and the change logs when the book is updated.
+  own. Check the final design in the plan and the change logs when the book is updated. Also:
+  the Python classes moved to `stormbird_setup.inflow_corrections` (incl. the force tuner, whose
+  example in `wind_environment.md` imports from `stormbird_setup.wind`), the `width` defaulting to
+  the mean chord in `CompleteSailModelBuilder`, and the new `pystormbird.inflow_corrections`.

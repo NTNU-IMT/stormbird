@@ -6,7 +6,7 @@ License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl
 
 from typing import TYPE_CHECKING
 
-from pydantic import Field
+from pydantic import Field, ValidationInfo, field_validator
 
 from ..base_model import StormbirdSetupBaseModel
 from ..spatial_vector import SpatialVector
@@ -15,6 +15,7 @@ from .simulation_builder import SimulationBuilder, QuasiSteadySettings
 from .wake import QuasiSteadyWakeSettings, SymmetryCondition, SymmetryConditionInput, SymmetryPlane
 from ..wind import WindEnvironment
 from ..controller import ControllerBuilder
+from ..inflow_corrections.inflow_corrections import InflowCorrections
 
 if TYPE_CHECKING:
     # Only imported for type checking, as the default sails depend on the lifting line module
@@ -34,6 +35,38 @@ class CompleteSailModelBuilder(StormbirdSetupBaseModel):
     controller: ControllerBuilder | None = None
     wind_environment: WindEnvironment = Field(default_factory=lambda: WindEnvironment())
     settings: CompleteSailModelSettings = Field(default_factory=lambda: CompleteSailModelSettings())
+    inflow_corrections: InflowCorrections | None = None
+    """
+    Corrections of the freestream velocity around the sails, for the disturbances from the ship.
+    The corrections follow the body of the ship. If the width of the corrections is not set, it is
+    set to the mean chord length of the sails.
+    """
+
+    @field_validator("inflow_corrections")
+    @classmethod
+    def set_default_inflow_corrections_width(
+        cls,
+        inflow_corrections: InflowCorrections | None,
+        info: ValidationInfo
+    ) -> InflowCorrections | None:
+        '''
+        Sets the width of the inflow corrections to the mean chord length of the sails, when it is
+        not given. Returns a copy, so that the input is not changed.
+        '''
+        if inflow_corrections is None or inflow_corrections.width is not None:
+            return inflow_corrections
+
+        lifting_line_simulation = info.data.get("lifting_line_simulation")
+
+        if lifting_line_simulation is None:
+            # The lifting line simulation is not valid, which gives its own error
+            return inflow_corrections
+
+        return inflow_corrections.model_copy(
+            update = {
+                "width": lifting_line_simulation.line_force_model.mean_chord_length()
+            }
+        )
 
     @classmethod
     def new_from_default_sail(
@@ -46,7 +79,8 @@ class CompleteSailModelBuilder(StormbirdSetupBaseModel):
         wind_environment: WindEnvironment | None = None,
         symmetry_condition: SymmetryConditionInput = SymmetryCondition.NoSymmetry,
         settings: CompleteSailModelSettings | None = None,
-        solver_type: "SolverType | None" = None
+        solver_type: "SolverType | None" = None,
+        inflow_corrections: InflowCorrections | None = None
     ) -> "CompleteSailModelBuilder":
         '''
         Sets up a complete sail model with a sail at each of the given positions, where all sails
@@ -65,6 +99,8 @@ class CompleteSailModelBuilder(StormbirdSetupBaseModel):
         stands on the symmetry plane, while a sail at z > 0 stands above it, e.g., on the deck. A
         general `SymmetryPlane` is checked in the same way, at the pose when the model is built,
         where the body frame and the world frame are the same.
+
+        The optional inflow corrections must have one set of corrections for each sail position.
         '''
         from ..default_sails import DefaultSail, SolverType
 
@@ -125,7 +161,8 @@ class CompleteSailModelBuilder(StormbirdSetupBaseModel):
             lifting_line_simulation = lifting_line_simulation,
             controller = controller,
             wind_environment = wind_environment,
-            settings = settings
+            settings = settings,
+            inflow_corrections = inflow_corrections
         )
 
 

@@ -3,7 +3,7 @@ Copyright (C) 2024, NTNU
 Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
-Tuning of the inflow corrections in the wind environment, so that the forces from a lifting line
+Tuning of the inflow corrections, so that the forces from a lifting line
 simulation match force measurements, for instance from CFD simulations of the sails on a ship.
 
 The functionality runs lifting line simulations, and therefore requires pystormbird. It is an
@@ -19,10 +19,9 @@ from ..base_model import StormbirdSetupBaseModel
 from ..spatial_vector import SpatialVector
 from ..range import Range
 from ..lifting_line.simulation_builder import SimulationBuilder, QuasiSteadySettings
+from ..wind import WindEnvironment, WindCondition
 
-from .wind_environment import WindEnvironment
-from .wind_condition import WindCondition
-from .inflow_corrections import InflowCorrectionsSingleDirection, InflowCorrections
+from .inflow_corrections import InflowCorrectionsSingleDirection, InflowCorrections, WeightFunction
 
 
 def _import_pystormbird() -> Any:
@@ -33,6 +32,7 @@ def _import_pystormbird() -> Any:
     try:
         import pystormbird.lifting_line # type: ignore[import-not-found, import-untyped]
         import pystormbird.wind # type: ignore[import-not-found, import-untyped]
+        import pystormbird.inflow_corrections # type: ignore[import-not-found, import-untyped]
     except ImportError as error:
         raise ImportError(
             "The force tuning of the inflow corrections requires pystormbird, which is an "
@@ -116,6 +116,17 @@ class ForceTuningSettings(StormbirdSetupBaseModel):
     The rotation axis of the tuned corrections, in body axes, see `InflowCorrections.rotation_axis`.
     The up direction of the corrections, which gives the heights, is the opposite direction.
     """
+    width: float | None = None
+    """
+    The width of the tuned corrections, in meters, see `InflowCorrections.width`. Not set by
+    default, which means that the mean chord length of the sails in the simulation builder is
+    used, as in the complete sail model builder.
+    """
+    weight_function: WeightFunction | None = None
+    """
+    The weight function of the tuned corrections, see `InflowCorrections.weight_function`. Not set
+    by default, which means that the default in Stormbird is used.
+    """
     thrust_direction: SpatialVector = Field(
         default_factory=lambda: SpatialVector(x=-1.0)
     )
@@ -188,7 +199,7 @@ class ForceTuningResult(StormbirdSetupBaseModel):
 
 class InflowCorrectionsForceTuner(StormbirdSetupBaseModel):
     '''
-    Tunes the inflow corrections in a wind environment, so that the forces from a lifting line
+    Tunes the inflow corrections, so that the forces from a lifting line
     simulation match measured forces on each sail, for instance from CFD simulations with the full
     geometry of the sails, or with actuator lines.
 
@@ -204,7 +215,7 @@ class InflowCorrectionsForceTuner(StormbirdSetupBaseModel):
     """
     wind_environment: WindEnvironment
     """
-    The wind environment. Any inflow corrections in it are ignored.
+    The wind environment
     """
     settings: ForceTuningSettings = Field(default_factory=lambda: ForceTuningSettings())
 
@@ -252,7 +263,12 @@ class InflowCorrectionsForceTuner(StormbirdSetupBaseModel):
             corrections = [],
             reference_direction = self.settings.reference_direction,
             rotation_axis = self.settings.rotation_axis,
-            apparent_wind_reference_height = self.settings.reference_height
+            apparent_wind_reference_height = self.settings.reference_height,
+            width = (
+                self.settings.width if self.settings.width is not None
+                else self.simulation_builder.line_force_model.mean_chord_length()
+            ),
+            weight_function = self.settings.weight_function
         )
 
     def sail_forces(
@@ -410,28 +426,27 @@ class _CaseEvaluator:
             self.simulation.set_internal_state(case.internal_states)
 
         # The ship velocity is the velocity of the reference frame, and the ship is not rotated
+        self.linear_velocity = tuner.linear_velocity(case).as_list()
         self.reference_frame_velocity = (tuner.linear_velocity(case) * -1.0).as_list()
 
         wind_condition = pystormbird.wind.WindCondition.from_json_string(
             case.wind_condition.to_json_string()
         )
 
-        wind_environment = tuner.wind_environment.model_copy(
-            update = {"inflow_corrections": None}
-        )
-
         wind_environment_rust = pystormbird.wind.WindEnvironment(
-            wind_environment.to_json_string()
+            tuner.wind_environment.to_json_string()
         )
 
-        # The freestream is the true wind, as the simulation adds the velocity of the ship. Only
-        # the control points, as the simulation is quasi-steady.
-        self.freestream_velocity = [
+        self.freestream_velocity_points = self.simulation.get_freestream_velocity_points()
+
+        # The uncorrected freestream is the true wind, as the simulation adds the velocity of the
+        # ship. Only the control points, as the simulation is quasi-steady.
+        self.true_wind_velocity = [
             wind_environment_rust.steady_true_wind_velocity_vector_at_location(
                 condition = wind_condition,
                 location = point
             )
-            for point in self.simulation.get_freestream_velocity_points()
+            for point in self.freestream_velocity_points
         ]
 
         self.reference_force = sum(
@@ -454,12 +469,27 @@ class _CaseEvaluator:
             }
         )
 
-        self.simulation.set_inflow_corrections(inflow_corrections.to_json_string())
+        # The corrections are applied to the freestream, as in the complete sail model, with the
+        # identity pose of the line force model, and the ship velocity as the linear velocity
+        corrections_rust = self.pystormbird.inflow_corrections.InflowCorrections.from_line_force_model(
+            inflow_corrections.to_json_string(),
+            self.simulation.line_force_model
+        )
+
+        corrections_rust.set_linear_velocity(self.linear_velocity)
+        corrections_rust.update_apparent_wind_directions(
+            self.true_wind_velocity[:corrections_rust.nr_ctrl_points]
+        )
+
+        freestream_velocity = corrections_rust.correct_velocity(
+            self.freestream_velocity_points,
+            self.true_wind_velocity
+        )
 
         # A steady solution is independent of the previous evaluations, which is needed for the
         # finite difference approximations in the optimization
         result = self.simulation.solve(
-            freestream_velocity = self.freestream_velocity,
+            freestream_velocity = freestream_velocity,
             reference_frame_velocity = self.reference_frame_velocity
         )
 

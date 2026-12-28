@@ -18,10 +18,9 @@ use stormath::frame::{FrameVector, RigidBodyVelocity};
 use stormbird::common_utils::motion::{BodyVelocityInput, MotionInput, PoseInput, VelocityInput};
 use pyo3::exceptions::PyValueError;
 use stormath::rotation::RotationType;
-use stormbird::wind::inflow_corrections::InflowCorrections;
 use stormbird::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
 
-use crate::result_structs::SimulationResult;
+use crate::result_structs::{AppliedMotion, SimulationResult};
 
 use crate::line_force_model::LineForceModel;
 use crate::span_varying_internal_state;
@@ -57,33 +56,6 @@ macro_rules! simulation_class {
             #[getter]
             pub fn line_force_model(&self) -> LineForceModel {
                 LineForceModel { data: self.data.line_force_model.clone() }
-            }
-
-            #[pyo3(signature=(setup_string = None))]
-            /// Sets the inflow corrections of the simulation, from a JSON string with the same format as
-            /// the inflow corrections in a wind environment. None removes the corrections.
-            ///
-            /// The corrections are applied to the felt freestream velocity at the control points, in
-            /// body axes, in every following time step. The complete sail model sets them from its wind
-            /// environment, so this method is only needed for a simulation used directly.
-            pub fn set_inflow_corrections(&mut self, setup_string: Option<String>) -> PyResult<()> {
-                let inflow_corrections = match setup_string {
-                    Some(setup_string) => {
-                        let inflow_corrections: InflowCorrections = serde_json::from_str(&setup_string)
-                            .map_err(|e| to_py_err("Failed to read the inflow corrections", e.into()))?;
-
-                        inflow_corrections.check().map_err(
-                            |e| to_py_err("Invalid inflow corrections", e)
-                        )?;
-
-                        Some(inflow_corrections)
-                    },
-                    None => None
-                };
-
-                self.data.line_force_model.inflow_corrections = inflow_corrections;
-
-                Ok(())
             }
 
             pub fn set_local_wing_angles(&mut self, local_wing_angles: Vec<f64>) {
@@ -361,6 +333,14 @@ simulation_class!(
             self.data.set_motion(motion).map_err(
                 |e| to_py_err("Failed to set the motion", e)
             )
+        }
+
+        /// The motion that the next time step will have, with the given time step, without changing
+        /// the state: the pending motion from `set_motion`, if any, with the velocities that
+        /// `do_step` would find. E.g., to set the pose and the velocity of inflow corrections that are
+        /// applied to the freestream of the next time step.
+        pub fn motion_preview(&self, time_step: f64) -> AppliedMotion {
+            AppliedMotion { data: self.data.motion_preview(time_step) }
         }
 
         #[getter]

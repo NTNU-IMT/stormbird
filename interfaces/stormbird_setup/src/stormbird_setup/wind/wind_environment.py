@@ -10,7 +10,6 @@ from ..base_model import StormbirdSetupBaseModel
 
 from ..spatial_vector import SpatialVector
 
-from .inflow_corrections import InflowCorrections
 from .wind_condition import WindCondition
 
 class WindEnvironment(StormbirdSetupBaseModel):
@@ -29,7 +28,6 @@ class WindEnvironment(StormbirdSetupBaseModel):
         default_factory=lambda: SpatialVector(x=1.0, y=0.0, z=0.0)
     )
     water_plane_height: float = 0.0
-    inflow_corrections: InflowCorrections | None = None
 
     def height_from_location(self, location: SpatialVector) -> float:
         '''

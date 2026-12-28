@@ -117,9 +117,6 @@ class SimulationBuilder(StormbirdSetupBaseModel):
         if wind_environment.up_direction.as_tuple() != (0.0, 0.0, 1.0):
             raise ValueError("The up direction must be (0, 0, 1) in OpenFOAM cases")
 
-        if wind_environment.inflow_corrections is not None:
-            raise ValueError("Inflow corrections are not supported in OpenFOAM cases")
-
         return wind_environment
 
     @model_validator(mode="after")

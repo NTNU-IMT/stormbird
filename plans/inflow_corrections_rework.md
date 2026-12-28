@@ -382,12 +382,12 @@ Settled with the user (2026-12-28):
   at the control points, apart from question 4).
 - Change log (0.15.0, unreleased): breaking changes and features.
 
-### Step 3: Python interfaces `[ ]`
+### Step 3: Python interfaces `[x]`
 
 - pystormbird and stormbird_setup as in question 7, including `motion_preview` and the new
   `freestream_velocity` arguments, with change logs.
 
-### Step 4: C interface and FMUs `[ ]`
+### Step 4: C interface and FMUs `[x]`
 
 - Only what the complete sail model changes need (decision 8): the new `freestream_velocity`
   arguments in cstormbird, the FMUs applying the corrections to their freestream, and the JSON

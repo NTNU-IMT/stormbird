@@ -77,6 +77,31 @@ impl LineForceModel {
     }
     
     #[getter]
+    /// The span lines of each sail as given by the builder, in the body frame, before the local
+    /// wing angles, as a list per sail of `[start, end]` pairs
+    pub fn reference_span_lines(&self) -> Vec<Vec<[[f64; 3]; 2]>> {
+        self.data.wing_indices.iter()
+            .map(|range| self.data.reference_span_lines[range.clone()].iter()
+                .map(|line| [line.start_point.raw().0, line.end_point.raw().0])
+                .collect()
+            )
+            .collect()
+    }
+
+    #[getter]
+    /// The translation of the current pose of the body, i.e., the body origin in the world frame
+    pub fn pose_translation(&self) -> [f64; 3] {
+        self.data.pose.translation().raw().0
+    }
+
+    #[getter]
+    /// The rotation of the current pose of the body, as a unit quaternion `[w, x, y, z]` from body
+    /// axes to world axes
+    pub fn pose_rotation(&self) -> [f64; 4] {
+        self.data.pose.rotation().components()
+    }
+
+    #[getter]
     pub fn wing_indices(&self) -> Vec<[usize; 2]> {
         self.data.wing_indices.iter().map(|v| [v.start, v.end]).collect()
     }

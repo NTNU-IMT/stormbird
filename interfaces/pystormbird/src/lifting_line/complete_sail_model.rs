@@ -23,6 +23,7 @@ use crate::wind::wind_condition::WindCondition;
 use crate::result_structs::{SimulationResult, SingleSailResult};
 
 use crate::wind::environment::WindEnvironment;
+use crate::inflow_corrections::InflowCorrections;
 use crate::span_varying_internal_state;
 
 /// Defines a Python class for the complete sail model in one simulation mode, with the methods
@@ -63,26 +64,29 @@ macro_rules! complete_sail_model_class {
                 self.data.has_controller()
             }
 
-            /// The freestream velocity at all the points where it is needed by the simulation, in
-            /// the global coordinate system. This is the true wind only. The velocity of the ship
-            /// and the motion of the sails are added by the simulation itself, as is the effect of
-            /// the inflow corrections.
+            /// The true wind, i.e., the air velocity relative to the ground, at all the points where
+            /// the freestream velocity is needed by the simulation, in the global coordinate system,
+            /// without the inflow corrections. See `freestream_velocity` for the freestream that the
+            /// simulation uses.
             #[pyo3(signature=(
                 *,
                 wind_condition,
                 time
             ))]
-            pub fn freestream_velocity(
+            pub fn true_wind_velocity(
                 &self,
                 wind_condition: WindCondition,
                 time: f64,
             ) -> Vec<[f64; 3]> {
-                let freestream_velocity = self.data.freestream_velocity(
-                    &wind_condition.data,
-                    time,
-                );
+                self.data.true_wind_velocity(&wind_condition.data, time)
+                    .iter().map(|v| v.0).collect()
+            }
 
-                freestream_velocity.iter().map(|v| v.0).collect()
+            #[getter]
+            /// A copy of the inflow corrections of the model, if any, with the state of the last
+            /// freestream, e.g., to look at the correction field with `correction_at`
+            pub fn inflow_corrections(&self) -> Option<InflowCorrections> {
+                self.data.inflow_corrections.clone().map(|data| InflowCorrections { data })
             }
 
             /// The velocity of the reference frame, in the global coordinate system, for the given
@@ -163,6 +167,25 @@ complete_sail_model_class!(
             );
 
             self.data.set_pose(pose);
+        }
+
+        /// The freestream velocity of a steady simulation, at all the points where it is needed by
+        /// the simulation, in the global coordinate system: the steady part of the true wind
+        /// (without gusts), with the inflow corrections, if any, applied for the ship at rest
+        /// relative to the reference frame, which moves with the ship velocity. This is the
+        /// freestream that `simulate` uses with the same ship velocity.
+        #[pyo3(signature=(
+            *,
+            wind_condition,
+            ship_velocity
+        ))]
+        pub fn freestream_velocity(
+            &mut self,
+            wind_condition: WindCondition,
+            ship_velocity: f64,
+        ) -> Vec<[f64; 3]> {
+            self.data.freestream_velocity(&wind_condition.data, ship_velocity)
+                .iter().map(|v| v.0).collect()
         }
 
         /// Applies the controller and simulates a single steady state condition
@@ -360,6 +383,30 @@ complete_sail_model_class!(
             self.data.set_motion(motion).map_err(
                 |e| to_py_err("Failed to set the motion", e)
             )
+        }
+
+        /// The freestream velocity for the next time step, at all the points where it is needed by
+        /// the simulation, in the global coordinate system: the true wind at the given time, with
+        /// the inflow corrections, if any, applied with the motion that the next time step will
+        /// use (the motion from `set_motion`, with the ship velocity, over the time step). This is
+        /// the freestream that `do_step` uses with the same arguments, e.g., for
+        /// `apply_controller_based_on_freestream`.
+        #[pyo3(signature=(
+            *,
+            wind_condition,
+            time,
+            time_step,
+            ship_velocity
+        ))]
+        pub fn freestream_velocity(
+            &mut self,
+            wind_condition: WindCondition,
+            time: f64,
+            time_step: f64,
+            ship_velocity: f64,
+        ) -> Vec<[f64; 3]> {
+            self.data.freestream_velocity(&wind_condition.data, time, time_step, ship_velocity)
+                .iter().map(|v| v.0).collect()
         }
 
         #[pyo3(signature=(
