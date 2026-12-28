@@ -6,7 +6,7 @@ Branch: `v0.15.0_inflow_corrections` (from `v0.15.0_induced_velocity`). Order of
 Rust core library first, then the interfaces (stormbird_setup, pystormbird, cstormbird, FMUs).
 Book changes are **not** made here; they are listed in `book_v0.15.0_updates.md`.
 
-**Status: in progress.** All questions are decided (see [Decisions](#decisions)); the
+**Status: done** (2026-12-28), apart from the book (see `book_v0.15.0_updates.md`). All questions are decided (see [Decisions](#decisions)); the
 [open questions](#open-questions) are kept for the record. Where the implementation differs from
 the proposal in [Design](#design-proposal), the decisions and the steps are the source of truth.
 
@@ -386,14 +386,27 @@ Settled with the user (2026-12-28):
 
 - pystormbird and stormbird_setup as in question 7, including `motion_preview` and the new
   `freestream_velocity` arguments, with change logs.
+- Done: `pystormbird.inflow_corrections.InflowCorrections` (from span lines or a line force
+  model; `set_pose`, `set_linear_velocity`, `update_from_motion`, `correct_velocity`,
+  `correction_at`), `SimulationDynamic.motion_preview`, and `true_wind_velocity` /
+  mode-specific `freestream_velocity` on the complete sail models. In stormbird_setup, the new
+  package `stormbird_setup.inflow_corrections` (models, `WeightFunction`, force tuning), with
+  `width: float | None`, filled with `LineForceModelBuilder.mean_chord_length()` by a field
+  validator in `CompleteSailModelBuilder` (and by the force tuner) when not set. The force tuning
+  applies the corrections to its own freestream with pystormbird (identity pose, `V` = ship
+  velocity). Tested in a temporary venv: exact values at the control points through the complete
+  sail model, the dynamic path, and the tuner recovering known corrections.
 
 ### Step 4: C interface and FMUs `[x]`
 
 - Only what the complete sail model changes need (decision 8): the new `freestream_velocity`
   arguments in cstormbird, the FMUs applying the corrections to their freestream, and the JSON
   location in the FMU reference data (`generate_fmu_cases.py`), with change logs.
+- Done. None of the FMU reference cases use inflow corrections, so their data is unchanged.
 
-### Step 5: clean-up `[ ]`
+### Step 5: clean-up `[x]`
 
 - Remove the old references in the docs and plans, add the note to `book_v0.15.0_updates.md`
   (done when the plan was written), and update `plans/README.md`.
+- Done. The finished plans (`motion_rework.md`, `simulation_mode.md`) keep their old references
+  as a record. The book is left for `book_v0.15.0_updates.md`.
