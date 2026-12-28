@@ -17,6 +17,10 @@ Plans for ongoing work, written so that the work can continue across machines an
 - [symmetry_plane.md](symmetry_plane.md): general symmetry planes (any point and normal), that
   can follow the body or be changed from the outside during a simulation. **Done**
   (2026-12-27).
+- [inflow_corrections_rework.md](inflow_corrections_rework.md): the inflow corrections as a
+  standalone structure in its own module, giving a smooth 3D correction of a velocity field (also
+  at the wake points), with a settable pose for ships in motion, removed from the line force model
+  and the wind environment. **Draft** (2026-12-28): waiting for the user's decisions.
 - [book_v0.15.0_updates.md](book_v0.15.0_updates.md): tracking list of the updates that the book
   needs for version 0.15.0, done after the other work of the version.
 - [known_missing_features_and_minor_bugs.md](known_missing_features_and_minor_bugs.md): known

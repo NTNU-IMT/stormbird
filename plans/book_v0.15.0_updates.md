@@ -242,3 +242,10 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
 ## Found later
 
 Items that are found after this document was written are added here, or under their chapter.
+
+- [ ] Inflow corrections rework (IC, `plans/inflow_corrections_rework.md`): the corrections are a
+  standalone structure in their own module (no longer in the wind environment or the line force
+  model), a smooth 3D correction of the velocity field that also acts on the wake points, with a
+  pose that can follow the ship, and a new JSON location in the complete sail model. Replaces
+  the inflow-correction part of the `wind_environment.md` item above; probably a chapter of its
+  own. Check the final design in the plan and the change logs when the book is updated.
