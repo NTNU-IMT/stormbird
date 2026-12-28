@@ -352,9 +352,10 @@ impl StormbirdLiftingLineSteady {
 
         let model = self.sail_model()?;
 
-        // The true wind at the control points, in world axes. The wind condition has no gusts, so
-        // the time is not used.
-        let freestream_velocity = model.freestream_velocity(&wind_condition, 0.0);
+        // The true wind at the control points, in world axes, for the input checks. The wind
+        // condition has no gusts, so the time is not used. The inflow corrections, if any, are
+        // applied in the simulation of the model, and only scale and rotate the velocity.
+        let freestream_velocity = model.true_wind_velocity(&wind_condition, 0.0);
 
         let reference_frame_velocity = model.reference_frame_velocity_from_ship_speed(ship_speed)
             .raw();

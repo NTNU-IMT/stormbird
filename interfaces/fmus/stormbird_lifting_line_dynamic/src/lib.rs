@@ -451,20 +451,26 @@ impl StormbirdLiftingLineDynamic {
             self.wind_direction_coming_from,
         );
 
-        // The true wind. The velocity of the ship is part of the motion, through the reference
-        // frame velocity and the linear velocity of the sails.
-        let freestream_velocity = self.sail_model()?.freestream_velocity(
-            &wind_condition,
-            model_time,
-        );
+        // The motion that the next time step will use. The velocity of the ship is part of the
+        // motion, through the reference frame velocity and the linear velocity of the sails.
+        let motion = self.sail_model()?.lifting_line_simulation.motion_preview(simulation_time_step);
 
-        // The velocity felt by the sails, i.e., the freestream minus the motion of the sails, from
-        // the motion that the next time step will use.
+        // The true wind, with the inflow corrections, if any, applied with the motion of the next
+        // time step
+        let freestream_velocity = {
+            let model = self.sail_model_mut()?;
+
+            let mut freestream_velocity = model.true_wind_velocity(&wind_condition, model_time);
+
+            model.apply_inflow_corrections(&mut freestream_velocity, &motion);
+
+            freestream_velocity
+        };
+
+        // The velocity felt by the sails, i.e., the freestream minus the motion of the sails
         let felt_ctrl_points_velocity: Vec<SpatialVector> = {
             let simulation = &self.sail_model()?.lifting_line_simulation;
             let line_force_model = &simulation.line_force_model;
-
-            let motion = simulation.motion_preview(simulation_time_step);
 
             line_force_model.felt_ctrl_points_freestream_velocity(
                 FrameVector::slice_from_raw(&freestream_velocity[0..line_force_model.nr_span_lines()]),

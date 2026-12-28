@@ -77,9 +77,12 @@ pub extern "C" fn complete_sail_model_steady_get_number_of_freestream_velocity_p
     )
 }
 
-/// The freestream velocity at all the points where it is needed by the simulation, i.e., the true
-/// wind (the air velocity relative to the ground) in world axes. The ship velocity, the motion
-/// and the inflow corrections are applied inside the simulation.
+/// The freestream velocity of a steady simulation at all the points where it is needed by the
+/// simulation, in world axes: the steady part of the true wind (the air velocity relative to the
+/// ground, without gusts), with the inflow corrections, if any, applied for the ship at rest
+/// relative to the reference frame, with the reference frame velocity from `ship_speed`. This is
+/// the freestream that `complete_sail_model_steady_simulate` uses with the same ship speed. The
+/// ship velocity is applied inside the simulation.
 ///
 /// The velocities are written to `velocity_out` as 3 doubles per point. The number of points is
 /// given by `complete_sail_model_steady_get_number_of_freestream_velocity_points`.
@@ -93,12 +96,13 @@ pub extern "C" fn complete_sail_model_steady_get_number_of_freestream_velocity_p
 pub extern "C" fn complete_sail_model_steady_freestream_velocity(
     sail_model: *mut CompleteSailModelSteady,
     wind_condition: *const WindCondition,
-    time: f64,
+    ship_speed: f64,
     velocity_out: *mut f64,
     nr_points: usize,
 ) -> i32 {
     shared::freestream_velocity(
-        "complete_sail_model_steady_freestream_velocity", sail_model, wind_condition, time, velocity_out, nr_points
+        "complete_sail_model_steady_freestream_velocity", sail_model, wind_condition, velocity_out, nr_points,
+        |model, wind_condition| model.freestream_velocity(wind_condition, ship_speed)
     )
 }
 

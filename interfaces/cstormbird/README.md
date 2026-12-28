@@ -73,7 +73,7 @@ Both types are created from the same JSON representation of a `CompleteSailModel
 The functions that exist for both types, with the prefix of the type:
 
 - `*_get_number_of_sails`, `*_get_number_of_span_lines`, `*_get_number_of_freestream_velocity_points` and `*_has_controller`.
-- `*_freestream_velocity`: the true wind at all the points where the simulation needs it. The ship velocity, the motion and the inflow corrections are applied inside the simulation.
+- `*_freestream_velocity`: the freestream at all the points where the simulation needs it, i.e., the true wind with the inflow corrections, if any. The steady version takes the ship speed, and the dynamic version the time, the time step and the ship speed, as the corrections depend on the motion. The ship velocity and the motion are applied inside the simulation.
 - `*_reference_frame_velocity_from_ship_speed`: the velocity of the ship for a ship speed, see below.
 - `*_set_local_wing_angles`, `*_set_internal_state`, and the getters `*_local_wing_angles` and `*_internal_state`.
 - `*_set_internal_state_linear` and `*_set_internal_state_piecewise_constant`: internal states that vary along the span of a single sail.

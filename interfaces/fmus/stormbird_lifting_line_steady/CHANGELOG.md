@@ -18,5 +18,8 @@ This file contains an overview of the changes made to the steady Stormbird lifti
 - With `optimize_loading`, the thrust is computed in the body frame, so it follows the heading of the ship. Before, a heading could give a different, wrong, optimal loading. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
 - The inflow corrections are looked up with the apparent wind direction relative to the ship, so the corrected forces no longer change with the heading. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
 
+### Breaking changes, compared with the steady state mode of the lifting line FMU 0.14
+- The inflow corrections of a sail model are moved from `wind_environment.inflow_corrections` to the new top-level field `inflow_corrections` of the complete sail model, and need the new field `width` (in meters), with an optional `weight_function`. Sail models with the corrections in the wind environment give an error. The corrections are a smooth correction of the velocity field, which is applied at all freestream points, also in the dynamic wake. They have fields for the directions in the frame of the ship (`reference_direction`, `rotation_axis` and `apparent_wind_reference_height`); setups with a non-default `zero_direction_vector` or `wind_rotation_axis` must set them. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
+
 ### Other changes
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0, and on the new library crate `stormbird_fmu_common` with the code that is shared with the dynamic FMU.

@@ -155,7 +155,7 @@ fn reference_frame_velocity_gives_the_same_results_as_ship_speed() {
     simulation_result_drop(scalar);
     simulation_result_drop(vector);
 
-    // The freestream velocity is the true wind only
+    // Without inflow corrections, the freestream velocity is the steady true wind
     let nr_points = complete_sail_model_steady_get_number_of_freestream_velocity_points(model) as usize;
 
     let mut freestream = vec![0.0; 3 * nr_points];

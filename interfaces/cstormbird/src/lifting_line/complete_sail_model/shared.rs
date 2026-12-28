@@ -144,13 +144,17 @@ pub(crate) fn get_number_of_freestream_velocity_points<T: OpaqueCompleteSailMode
     rust_model.lifting_line_simulation.get_freestream_velocity_points().len() as i32
 }
 
+/// Writes the freestream velocity that `compute` gives for the model and the wind condition
 pub(crate) fn freestream_velocity<T: OpaqueCompleteSailModel>(
     function_name: &str,
-    model: *const T,
+    model: *mut T,
     wind_condition: *const WindCondition,
-    time: f64,
     velocity_out: *mut f64,
     nr_points: usize,
+    compute: impl FnOnce(
+        &mut CompleteSailModelImpl<T::Mode>,
+        &stormbird::wind::wind_condition::WindCondition,
+    ) -> Vec<stormath::spatial_vector::SpatialVector>,
 ) -> i32 {
     if model.is_null() || wind_condition.is_null() || velocity_out.is_null() {
         set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!("{}: one of the input pointers is null", function_name));
@@ -164,11 +168,11 @@ pub(crate) fn freestream_velocity<T: OpaqueCompleteSailModel>(
         return -STORMBIRD_ERROR_INVALID_INPUT;
     }
 
-    let rust_model = unsafe { model_ref(model) };
+    let rust_model = unsafe { model_mut(model) };
 
     let wind_condition_rust = unsafe { wind_condition_ref(wind_condition) };
 
-    let freestream_velocity = rust_model.freestream_velocity(wind_condition_rust, time);
+    let freestream_velocity = compute(rust_model, wind_condition_rust);
 
     let actual_count = freestream_velocity.len().min(nr_points);
 
