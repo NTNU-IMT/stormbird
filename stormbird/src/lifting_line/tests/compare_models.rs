@@ -127,7 +127,8 @@ fn steady_lift() {
         result_dynamic = dynamic_sim.do_step(
             time,
             time_step,
-            &dynamic_velocity_freestream
+            &dynamic_velocity_freestream,
+            FrameVector::zero()
         );
 
         cd_dynamic = result_dynamic.integrated_forces_sum()[0] / force_factor;

@@ -54,10 +54,20 @@ fn freestream(simulation: &Simulation<Dynamic>) -> Vec<SpatialVector> {
     vec![SpatialVector::new(8.0, 0.5, 0.0); simulation.get_freestream_velocity_points().len()]
 }
 
+/// A time step with a reference frame velocity of zero
 fn step(simulation: &mut Simulation<Dynamic>, time: Float, time_step: Float) -> AppliedMotion {
+    step_with_reference_frame_velocity(simulation, time, time_step, FrameVector::zero())
+}
+
+fn step_with_reference_frame_velocity(
+    simulation: &mut Simulation<Dynamic>,
+    time: Float,
+    time_step: Float,
+    reference_frame_velocity: FrameVector<World>,
+) -> AppliedMotion {
     let freestream = freestream(simulation);
 
-    simulation.do_step(time, time_step, &freestream).motion
+    simulation.do_step(time, time_step, &freestream, reference_frame_velocity).motion
 }
 
 fn assert_vector_close<F: stormath::frame::Frame>(
@@ -135,46 +145,45 @@ fn freestream_points_follow_the_pending_pose() {
 }
 
 #[test]
-/// The reference frame velocity from the builder is used until it is set again, and a value set
-/// with `Some` is kept in later steps with `None` and in steps without `set_motion`
-fn reference_frame_velocity_persists() {
+/// The reference frame velocity of each time step is the value given to that step, both with and
+/// without motion input, and is part of the body velocity
+fn reference_frame_velocity_is_given_to_each_step() {
     let heading = 0.5;
-    let initial_velocity = world(-3.0, 0.0, 0.0);
 
     let mut builder = builder();
-    builder.reference_frame_velocity = initial_velocity;
     builder.line_force_model.rotation = SpatialVector::new(0.0, 0.0, heading);
 
     let mut simulation = builder.build().unwrap();
     let tol = tolerance(1e-12, 1e-5);
 
     // No motion: the body moves with the reference frame
-    let motion = step(&mut simulation, 0.0, 0.1);
+    let velocity = world(-3.0, 0.0, 0.0);
 
-    assert_vector_close(motion.reference_frame_velocity, initial_velocity, tol, "initial value");
-    assert_vector_close(motion.linear_velocity_world(), initial_velocity, tol, "body velocity without motion");
+    let motion = step_with_reference_frame_velocity(&mut simulation, 0.0, 0.1, velocity);
 
-    let new_velocity = world(-4.0, 1.0, 0.0);
+    assert_vector_close(motion.reference_frame_velocity, velocity, tol, "without motion");
+    assert_vector_close(motion.linear_velocity_world(), velocity, tol, "body velocity without motion");
 
-    simulation.set_motion(
-        MotionInput::static_pose(pose_input([0.0; 3], [0.0, 0.0, heading]))
-            .with_reference_frame_velocity(new_velocity)
-    ).unwrap();
+    // A new value in the next step, with static motion input
+    let velocity = world(-4.0, 1.0, 0.0);
 
-    // Not used before the time step
-    assert_vector_close(simulation.reference_frame_velocity(), initial_velocity, tol, "before the step");
+    simulation.set_motion(MotionInput::static_pose(pose_input([0.0; 3], [0.0, 0.0, heading]))).unwrap();
 
-    let motion = step(&mut simulation, 0.1, 0.1);
-    assert_vector_close(motion.reference_frame_velocity, new_velocity, tol, "set with Some");
+    let motion = step_with_reference_frame_velocity(&mut simulation, 0.1, 0.1, velocity);
+    assert_vector_close(motion.reference_frame_velocity, velocity, tol, "static");
+    assert_vector_close(motion.linear_velocity_world(), velocity, tol, "body velocity with static input");
 
+    // Finite differences with a fixed pose: the body moves with the reference frame
     simulation.set_motion(MotionInput::finite_difference(pose_input([0.0; 3], [0.0, 0.0, heading]))).unwrap();
-    let motion = step(&mut simulation, 0.2, 0.1);
-    assert_vector_close(motion.reference_frame_velocity, new_velocity, tol, "kept with None");
-    assert_vector_close(motion.linear_velocity_world(), new_velocity, tol, "finite difference with a fixed pose");
 
+    let motion = step_with_reference_frame_velocity(&mut simulation, 0.2, 0.1, velocity);
+    assert_vector_close(motion.reference_frame_velocity, velocity, tol, "finite difference");
+    assert_vector_close(motion.linear_velocity_world(), velocity, tol, "finite difference with a fixed pose");
+
+    // Zero gives a ground-fixed world frame, and nothing is kept from the earlier steps
     let motion = step(&mut simulation, 0.3, 0.1);
-    assert_vector_close(motion.reference_frame_velocity, new_velocity, tol, "kept without set_motion");
-    assert_vector_close(simulation.reference_frame_velocity(), new_velocity, tol, "state after the step");
+    assert_vector_close(motion.reference_frame_velocity, world(0.0, 0.0, 0.0), tol, "zero");
+    assert_vector_close(motion.linear_velocity_world(), world(0.0, 0.0, 0.0), tol, "body velocity with zero");
 }
 
 #[test]
@@ -187,9 +196,7 @@ fn static_with_reference_frame_velocity_equals_given_velocity() {
     let mut simulation_static = simulation();
     let mut simulation_given = simulation();
 
-    simulation_static.set_motion(
-        MotionInput::static_pose(pose_input([0.0; 3], heading)).with_reference_frame_velocity(velocity)
-    ).unwrap();
+    simulation_static.set_motion(MotionInput::static_pose(pose_input([0.0; 3], heading))).unwrap();
 
     simulation_given.set_motion(MotionInput::given(
         pose_input([0.0; 3], heading),
@@ -198,8 +205,8 @@ fn static_with_reference_frame_velocity_equals_given_velocity() {
 
     let freestream = freestream(&simulation_static);
 
-    let result_static = simulation_static.do_step(0.0, 0.1, &freestream);
-    let result_given = simulation_given.do_step(0.0, 0.1, &freestream);
+    let result_static = simulation_static.do_step(0.0, 0.1, &freestream, velocity);
+    let result_given = simulation_given.do_step(0.0, 0.1, &freestream, FrameVector::zero());
 
     let scale = result_static.integrated_forces_sum().length();
 
@@ -220,12 +227,14 @@ fn motion_preview_matches_the_step() {
 
     simulation.set_motion(MotionInput::finite_difference(pose_input([0.3, 0.1, 0.0], [0.1, 0.0, 0.4]))).unwrap();
 
-    let preview = simulation.motion_preview(0.2);
-    let preview_again = simulation.motion_preview(0.2);
+    let reference_frame_velocity = world(-2.0, 0.5, 0.0);
+
+    let preview = simulation.motion_preview(0.2, reference_frame_velocity);
+    let preview_again = simulation.motion_preview(0.2, reference_frame_velocity);
 
     assert_eq!(preview, preview_again);
 
-    let motion = step(&mut simulation, 0.0, 0.2);
+    let motion = step_with_reference_frame_velocity(&mut simulation, 0.0, 0.2, reference_frame_velocity);
 
     assert_eq!(preview, motion);
 }

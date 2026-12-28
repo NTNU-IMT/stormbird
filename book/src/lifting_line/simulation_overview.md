@@ -40,11 +40,11 @@ A steady simulation with dynamic settings gives an error when it is built, as th
 ### The mode is part of the type
 The mode is part of the *type* of the simulation: `Simulation<Steady>` and `Simulation<Dynamic>` in Rust, and the `SimulationSteady` and `SimulationDynamic` classes in Python. The two types share all the methods that are the same in both modes, e.g., `get_freestream_velocity_points`, `set_local_wing_angles` and `set_internal_state`, while the methods that only make sense in one mode only exist on that type:
 
-| Steady mode | Dynamic mode                                         |
-|-------------|------------------------------------------------------|
-| `set_pose`  | `set_motion`                                         |
-| `solve`     | `do_step`                                            |
-|             | `restart`, `reference_frame_velocity`, `motion_preview` |
+| Steady mode | Dynamic mode                |
+|-------------|-----------------------------|
+| `set_pose`  | `set_motion`                |
+| `solve`     | `do_step`                   |
+|             | `restart`, `motion_preview` |
 
 In Rust, calling a method of the wrong mode is a compile error. In Python, the method does not exist on the class, so the error comes when the code is run.
 
@@ -64,11 +64,10 @@ A simulation is created from a `SimulationBuilder`. An overview of the fields in
 pub struct SimulationBuilder {
     pub line_force_model: LineForceModelBuilder,
     pub simulation_settings: SimulationSettings,
-    pub reference_frame_velocity: FrameVector<World>,
 }
 ```
 
-The only field that must be given is the [builder for the line force model](../line_model/building_line_model.md). The `simulation_settings` default to a quasi-steady wake with default settings, see [below](#simulation-settings). The `reference_frame_velocity` is the initial velocity of the reference frame in the dynamic mode, with zero as the default. It is not used in the steady mode, where the reference frame velocity is given to each solution instead. See the [coordinate systems and motion chapter](./velocity_input.md#the-reference-frame-velocity) for more.
+The only field that must be given is the [builder for the line force model](../line_model/building_line_model.md). The `simulation_settings` default to a quasi-steady wake with default settings, see [below](#simulation-settings). The [reference frame velocity](./velocity_input.md#the-reference-frame-velocity) is not part of the builder, as it is given to each solution in the steady mode, and to each time step in the dynamic mode.
 
 The builder itself does not depend on the mode, so the same builder can be used to build simulations in both modes. In Rust, the mode is given as a type parameter to `build`. In Python, the simulation is created from a JSON string with the data for the builder, which is most easily made with the `SimulationBuilder` in the [stormbird_setup](https://github.com/NTNU-IMT/stormbird/tree/main/interfaces/stormbird_setup) library. The mode is chosen with the class that is used:
 
@@ -219,7 +218,7 @@ for wind_direction in wind_directions {
 The freestream points only change when the [pose](./coordinate_systems_and_motion.md#the-pose) or the [local wing angles](../line_model/internal_states.md#local-wing-angles) are changed, so they can be found once in this example.
 
 ### Running in the dynamic mode
-In the dynamic mode, the simulation is run one time step at a time with the `do_step` method. The input is the current time, the time step, and the freestream velocity. The time step is the time since the previous time step. It is used both to move the wake and for the finite differences, e.g., for the flow acceleration, so it may vary between time steps. The signatures are[^note1]:
+In the dynamic mode, the simulation is run one time step at a time with the `do_step` method. The input is the current time, the time step, the freestream velocity, and the reference frame velocity of the time step, in world axes, in the same way as for `solve` in the steady mode. In Python, the reference frame velocity is optional, with zero as the default. The time step is the time since the previous time step. It is used both to move the wake and for the finite differences, e.g., for the flow acceleration, so it may vary between time steps. The signatures are[^note1]:
 
 <div class="code-tabs">
 
@@ -230,6 +229,7 @@ def do_step(
     time: float,
     time_step: float,
     freestream_velocity: list[list[float]],
+    reference_frame_velocity: list[float] = [0.0, 0.0, 0.0],
 ) -> SimulationResult
 ```
 
@@ -239,6 +239,7 @@ pub fn do_step(
     time: f64,
     time_step: f64,
     freestream_velocity: &[SpatialVector],
+    reference_frame_velocity: FrameVector<World>,
 ) -> SimulationResult
 ```
 
@@ -275,6 +276,7 @@ while time < end_time:
         time = time,
         time_step = time_step,
         freestream_velocity = freestream_velocity,
+        reference_frame_velocity = [6.0, 0.0, 0.0],
     )
 
     time += time_step
@@ -293,7 +295,12 @@ while time < end_time {
 
     let freestream_velocity = wind_model(&points, wind_direction);
 
-    let result = simulation.do_step(time, time_step, &freestream_velocity);
+    let result = simulation.do_step(
+        time,
+        time_step,
+        &freestream_velocity,
+        FrameVector::new(6.0, 0.0, 0.0),
+    );
 
     time += time_step;
 }

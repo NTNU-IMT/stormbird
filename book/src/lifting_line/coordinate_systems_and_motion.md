@@ -36,7 +36,8 @@ If values in the world frame are needed, for instance for plotting the forces on
 result = simulation.do_step(
     time = time,
     time_step = time_step,
-    freestream_velocity = freestream_velocity
+    freestream_velocity = freestream_velocity,
+    reference_frame_velocity = reference_frame_velocity,
 )
 
 force_body = result.integrated_forces[0].total             # body axes
@@ -44,7 +45,9 @@ force_world = result.to_world().integrated_forces[0].total # world axes
 ```
 
 ```rust,noplayground
-let result = simulation.do_step(time, time_step, &freestream_velocity);
+let result = simulation.do_step(
+    time, time_step, &freestream_velocity, reference_frame_velocity
+);
 
 let force_body = result.integrated_forces[0].total;             // body axes
 let force_world = result.to_world().integrated_forces[0].total; // world axes
@@ -114,13 +117,13 @@ When the body moves relative to the world frame, the reference frame velocity is
 
 Both give the same felt velocity, and therefore the same forces. The difference is only in where the wakes and the wings are in the world frame. The second case also keeps the numbers in the translation small in long simulations.
 
-The reference frame velocity keeps its value until it is changed, and can be changed through the [motion input](#the-motion-input). It may vary in time, e.g., to follow the current mean velocity of the body, but the world frame never rotates, so the orientation of the body, e.g., the heading, is always part of the pose.
+The reference frame velocity is not part of the [motion input](#the-motion-input), but given to each time step together with the freestream velocity, as described in the [velocity input chapter](./velocity_input.md#the-reference-frame-velocity). It may vary in time, e.g., to follow the current mean velocity of the body, but the world frame never rotates, so the orientation of the body, e.g., the heading, is always part of the pose.
 
 ## Simulation modes and motion
 A lifting line simulation is built either in the steady mode or in the dynamic mode, and the mode decides how the motion is given:
 
 - In the **steady mode**, there is no time and no time history. The wings are at rest relative to the reference frame, at a pose that is set with `set_pose`, and the reference frame velocity is given directly to each `solve`. The same input always gives the same result.
-- In the **dynamic mode**, the simulation runs in time, with `do_step`. The motion is set with `set_motion` before each time step, as described in the [next section](#motion-in-the-dynamic-mode).
+- In the **dynamic mode**, the simulation runs in time, with `do_step`, which takes the reference frame velocity of each time step. The motion is set with `set_motion` before each time step, as described in the [next section](#motion-in-the-dynamic-mode).
 
 The mode is part of the *type* of the simulation: `Simulation<Steady>` and `Simulation<Dynamic>` in Rust, and `SimulationSteady` and `SimulationDynamic` in Python. The two types share all the methods that are the same in both modes, such as setting the local wing angles, but the methods that only make sense in one mode only exist on that type. In Rust, calling `set_motion` on a steady simulation is a compile error. In Python, the steady class has no `set_motion` method.
 
@@ -145,7 +148,8 @@ result = steady.solve(
     reference_frame_velocity = [6.0, 0.0, 0.0],
 )
 
-# Dynamic mode: a motion input, and a time step
+# Dynamic mode: a motion input, and a time step with the velocity of the
+# reference frame
 dynamic.set_motion(
     translation = [0.0, 0.0, 0.0],
     rotation = [0.0, 0.0, np.radians(10.0)],
@@ -155,7 +159,8 @@ dynamic.set_motion(
 result = dynamic.do_step(
     time = time,
     time_step = time_step,
-    freestream_velocity = freestream_velocity
+    freestream_velocity = freestream_velocity,
+    reference_frame_velocity = [6.0, 0.0, 0.0],
 )
 ```
 
@@ -190,10 +195,16 @@ let result = steady.solve(
     FrameVector::new(6.0, 0.0, 0.0),
 );
 
-// Dynamic mode: a motion input, and a time step
+// Dynamic mode: a motion input, and a time step with the velocity of the
+// reference frame
 dynamic.set_motion(MotionInput::finite_difference(pose))?;
 
-let result = dynamic.do_step(time, time_step, &freestream_velocity);
+let result = dynamic.do_step(
+    time,
+    time_step,
+    &freestream_velocity,
+    FrameVector::new(6.0, 0.0, 0.0),
+);
 
 // Does not compile: set_motion only exists in the dynamic mode
 // steady.set_motion(MotionInput::finite_difference(pose))?;
@@ -214,8 +225,6 @@ pub struct MotionInput {
     pub pose: PoseInput,
     // How the velocity of the body is found
     pub body_velocity: BodyVelocityInput,
-    // None keeps the current value
-    pub reference_frame_velocity: Option<FrameVector<World>>,
 }
 
 pub enum PoseInput {
@@ -240,7 +249,7 @@ pub enum VelocityInput {
 }
 ```
 
-The pose and the reference frame velocity are needed in all cases, so they are fields of the struct, while the way the body velocity is found is an enum with three variants, explained below. The constructors `MotionInput::static_pose`, `MotionInput::finite_difference` and `MotionInput::given` cover the three variants, and `with_reference_frame_velocity` sets a new reference frame velocity.
+The pose is needed in all cases, so it is a field of the struct, while the way the body velocity is found is an enum with three variants, explained below. The constructors `MotionInput::static_pose`, `MotionInput::finite_difference` and `MotionInput::given` cover the three variants. The reference frame velocity is not part of the motion input, as it does not change where the wings are. It is given to each `do_step`, together with the freestream velocity.
 
 In Python, the same input is given as arguments to `set_motion`:
 
@@ -256,8 +265,6 @@ def set_motion(
     velocity_linear: list[float] | None = None,
     velocity_angular: list[float] | None = None,
     velocity_in_body_frame: bool = True,
-    # None keeps the current value
-    reference_frame_velocity: list[float] | None = None,
 ) -> None
 ```
 
@@ -347,7 +354,10 @@ for time_step_index in 0..nr_time_steps {
 
     simulation.set_motion(MotionInput::finite_difference(pose))?;
 
-    let result = simulation.do_step(time, time_step, &freestream_velocity);
+    // No reference frame velocity, i.e., the world frame is fixed to the ground
+    let result = simulation.do_step(
+        time, time_step, &freestream_velocity, FrameVector::zero()
+    );
 }
 ```
 
@@ -396,10 +406,10 @@ The pose and the given velocities should describe the same motion. This is not r
 The motion input applies to the **next time step only**, and is consumed by `do_step`:
 
 - The pose is applied at once, so that `get_freestream_velocity_points` returns the points at the new pose. The freestream velocity for the time step can therefore be computed after `set_motion`. The velocities are found when the time step is run.
-- **If `set_motion` is not called before a time step, no motion relative to the reference frame is assumed in that time step**, i.e., the same as `Static` with the current pose. The pose stays as it was after the previous time step, and the reference frame velocity keeps its value, so the body moves with the reference frame. A simulation that sets the motion in some time steps, but forgets it in others, therefore gets time steps without any motion relative to the reference frame, without any error. The motion that was used in each time step is stored in the result, so that it can always be checked.
+- **If `set_motion` is not called before a time step, no motion relative to the reference frame is assumed in that time step**, i.e., the same as `Static` with the current pose. The pose stays as it was after the previous time step, so the body moves with the reference frame. A simulation that sets the motion in some time steps, but forgets it in others, therefore gets time steps without any motion relative to the reference frame, without any error. The motion that was used in each time step is stored in the result, so that it can always be checked.
 - Calling `set_motion` more than once before a time step replaces the earlier value. It does not add to it.
 - A `FiniteDifference` input always uses the pose from the last time step as the previous pose, also if the time steps in between had no motion input.
-- A new reference frame velocity in the motion input is used from the time step it is given in, and is kept for the following time steps. `None` keeps the current value.
+- The reference frame velocity is not part of the motion input. It is given to each `do_step`, and is only used in that time step.
 
 The `restart` method starts the simulation again at the next time step: the wake is built again from the inflow of that time step, and the dynamic stall models, the solution from the previous time step, and the history of the flow velocity for the added mass are reset. The motion history is kept, so that the velocities from finite differences stay continuous.
 
@@ -504,8 +514,6 @@ for time_step_index in range(nr_time_steps):
         body_velocity = "given",
         velocity_linear = velocity_linear,
         velocity_angular = velocity_angular,
-        # Only needed once, as it is kept after that
-        reference_frame_velocity = [forward_speed, 0.0, 0.0],
     )
 
     # wind_model: a function that gives the true wind at each point, e.g.,
@@ -514,10 +522,12 @@ for time_step_index in range(nr_time_steps):
         simulation.get_freestream_velocity_points()
     )
 
+    # The forward speed is the velocity of the reference frame
     result = simulation.do_step(
         time = time,
         time_step = time_step,
-        freestream_velocity = freestream_velocity
+        freestream_velocity = freestream_velocity,
+        reference_frame_velocity = [forward_speed, 0.0, 0.0],
     )
 
     force = result.integrated_forces[0].total # In body axes
@@ -568,12 +578,7 @@ for time_step_index in 0..nr_time_steps {
         angular: FrameVector::<Body>::new(roll_rate, 0.0, 0.0),
     });
 
-    let motion = MotionInput::given(pose, velocity)
-        .with_reference_frame_velocity(
-            FrameVector::<World>::new(forward_speed, 0.0, 0.0)
-        );
-
-    simulation.set_motion(motion)?;
+    simulation.set_motion(MotionInput::given(pose, velocity))?;
 
     // wind_model: a function that gives the true wind at each point, e.g.,
     // with a boundary layer
@@ -581,7 +586,13 @@ for time_step_index in 0..nr_time_steps {
         &simulation.get_freestream_velocity_points()
     );
 
-    let result = simulation.do_step(time, time_step, &freestream_velocity);
+    // The forward speed is the velocity of the reference frame
+    let result = simulation.do_step(
+        time,
+        time_step,
+        &freestream_velocity,
+        FrameVector::<World>::new(forward_speed, 0.0, 0.0),
+    );
 
     let force = result.integrated_forces[0].total; // In body axes
 }
@@ -589,14 +600,14 @@ for time_step_index in 0..nr_time_steps {
 
 </div>
 
-The reference frame velocity could also be set once, in the simulation builder, rather than in the motion input. As the pose and the velocities describe the same motion, the consistency residual is small, except in the first time step, where there is no previous velocity.
+As the pose and the velocities describe the same motion, the consistency residual is small, except in the first time step, where there is no previous velocity.
 
 > **Warning: the most likely error.** The most common error in the motion input is to give the mean velocity of the body only as part of the given body velocity, while the translation of the pose is kept fixed and the reference frame velocity is zero. In the example above, this is the same as leaving out the reference frame velocity. The pose and the velocity then do not describe the same motion. The forces are still correct, as they only depend on the felt velocity, but the dynamic wake is not moved away from the wings by the mean motion, which gives wrong induced velocities. The [motion consistency residual](#the-motion-consistency-residual) shows this type of error: in the example above, the linear residual would be about 6 m/s. To avoid it, give the mean velocity either as the reference frame velocity or as a growing translation in the pose, but not as a body velocity alone.
 
 ### Other interfaces
 The motion input is the same in all interfaces that support motion:
 
-- The [C interface](../different_versions/c_interface.md) has `lifting_line_simulation_dynamic_set_motion` and `complete_sail_model_dynamic_set_motion`, where the way the velocity is found is given with the `STORMBIRD_BODY_VELOCITY_STATIC`, `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE` and `STORMBIRD_BODY_VELOCITY_GIVEN` constants.
+- The [C interface](../different_versions/c_interface.md) has `lifting_line_simulation_dynamic_set_motion` and `complete_sail_model_dynamic_set_motion`, where the way the velocity is found is given with the `STORMBIRD_BODY_VELOCITY_STATIC`, `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE` and `STORMBIRD_BODY_VELOCITY_GIVEN` constants. The reference frame velocity is given to each `lifting_line_simulation_dynamic_do_step`, as 3 doubles.
 - The dynamic [FMU](../different_versions/fmu_version.md) sets the motion in every time step from its inputs. The velocity inputs are always the total velocities in body axes, i.e., (u, v, w) and (p, q, r).
 
 ## Local wing angles and motion

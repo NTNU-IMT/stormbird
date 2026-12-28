@@ -2,6 +2,7 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
+use stormath::frame::FrameVector;
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
@@ -94,7 +95,7 @@ fn relative_lift_error_for_two_sails_far_apart(
     for i in 0..nr_time_steps {
         let time = (i as Float) * time_step;
 
-        result = sim.do_step(time, time_step, &input_freestream_velocity);
+        result = sim.do_step(time, time_step, &input_freestream_velocity, FrameVector::zero());
     }
 
     let cd = result.integrated_forces_sum()[0] / force_factor;

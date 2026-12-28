@@ -6,6 +6,7 @@
 //! the frozen wake. The split is compared against direct sums over all panels or horseshoe vortices,
 //! where the wing of each panel is found from the line force model.
 
+use stormath::frame::FrameVector;
 use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 
@@ -70,7 +71,8 @@ fn run_simulation(simulation_settings: SimulationSettings, nr_time_steps: usize)
         sim.do_step(
             i as Float * time_step,
             time_step,
-            &vec![freestream_velocity; nr_points]
+            &vec![freestream_velocity; nr_points],
+            FrameVector::zero()
         );
     }
 
@@ -284,7 +286,7 @@ fn single_wing_has_no_other_induced_velocities() {
     for i in 0..10 {
         let nr_points = sim.get_freestream_velocity_points().len();
 
-        sim.do_step(i as Float * 0.25, 0.25, &vec![freestream_velocity; nr_points]);
+        sim.do_step(i as Float * 0.25, 0.25, &vec![freestream_velocity; nr_points], FrameVector::zero());
     }
 
     let induced_velocities = &sim.frozen_wake.induced_velocities_at_control_points;

@@ -149,12 +149,12 @@ fn ship_velocity_given_in_different_ways_gives_the_same_corrected_forces() {
         .map(|velocity| *velocity - ship_velocity)
         .collect();
 
-    let motion = model_apparent_wind.lifting_line_simulation.motion_preview(TIME_STEP);
+    let motion = model_apparent_wind.lifting_line_simulation.motion_preview(TIME_STEP, FrameVector::zero());
 
     model_apparent_wind.apply_inflow_corrections(&mut apparent_wind, &motion);
 
     let from_apparent_wind = model_apparent_wind.lifting_line_simulation
-        .do_step(0.0, TIME_STEP, &apparent_wind)
+        .do_step(0.0, TIME_STEP, &apparent_wind, FrameVector::zero())
         .integrated_forces_sum();
 
     assert!(from_ship_speed.length() > 0.0);

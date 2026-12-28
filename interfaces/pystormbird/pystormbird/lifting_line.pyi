@@ -100,7 +100,6 @@ class SimulationDynamic:
         velocity_linear: list[float] | None = None,
         velocity_angular: list[float] | None = None,
         velocity_in_body_frame: bool = True,
-        reference_frame_velocity: list[float] | None = None,
     ) -> None:
         """Sets the motion of the sails for the next time step.
 
@@ -120,25 +119,22 @@ class SimulationDynamic:
         converted with the rotation of the same call, and in the global coordinate system if it is
         False.
 
-        `reference_frame_velocity` is the velocity of the reference frame, e.g., a constant ship
-        velocity. The value is kept until it is changed, and None keeps the current value.
+        The velocity of the reference frame is not part of the motion, but given to each
+        `do_step`.
         """
         ...
 
-    @property
-    def reference_frame_velocity(self) -> list[float]:
-        """The current velocity of the reference frame, in the global coordinate system.
-
-        A new value given to `set_motion` is only used, and returned, from the next time step.
+    def motion_preview(
+        self,
+        time_step: float,
+        reference_frame_velocity: list[float] = ...,
+    ) -> AppliedMotion:
         """
-        ...
-
-    def motion_preview(self, time_step: float) -> AppliedMotion:
-        """
-        The motion that the next time step will have, with the given time step, without changing
-        the state: the pending motion from `set_motion`, if any, with the velocities that `do_step`
-        would find. E.g., to set the pose and the velocity of `InflowCorrections` that are applied
-        to the freestream of the next time step, with `InflowCorrections.update_from_motion`.
+        The motion that the next time step will have, with the given time step and reference frame
+        velocity (default zero), without changing the state: the pending motion from `set_motion`,
+        if any, with the velocities that `do_step` would find with the same arguments. E.g., to set
+        the pose and the velocity of `InflowCorrections` that are applied to the freestream of the
+        next time step, with `InflowCorrections.update_from_motion`.
         """
         ...
 
@@ -191,8 +187,18 @@ class SimulationDynamic:
         *,
         time: float,
         time_step: float,
-        freestream_velocity: list[list[float]]
-    ) -> SimulationResult: ...
+        freestream_velocity: list[list[float]],
+        reference_frame_velocity: list[float] = ...,
+    ) -> SimulationResult:
+        """Steps the simulation forward in time by one time step.
+
+        `freestream_velocity` is the air velocity relative to the ground (the true wind), in the
+        global coordinate system, at the points from `get_freestream_velocity_points`.
+        `reference_frame_velocity` is the velocity of the reference frame relative to the ground in
+        this time step, e.g., the velocity of a ship (default zero, i.e., a frame fixed to the
+        ground). It is not kept between the time steps, so it must be given in every call.
+        """
+        ...
 
 
 class CompleteSailModelSteady:
@@ -445,8 +451,8 @@ class CompleteSailModelDynamic:
     ) -> None:
         """
         Sets the motion of the sails for the next time step, with the same arguments as
-        `SimulationDynamic.set_motion`, except for the reference frame velocity, which is set from
-        the ship velocity in each call to the model. The pose is therefore relative to a reference
+        `SimulationDynamic.set_motion`. The reference frame velocity is set from the ship velocity
+        in each call to the model. The pose is therefore relative to a reference
         frame that moves with the ship. Given velocities are still the total velocities of the ship
         relative to the ground, so the linear velocity must include the ship velocity.
         """

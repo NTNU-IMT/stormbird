@@ -19,8 +19,6 @@ use super::simulation::Simulation;
 
 use crate::common_utils::simulation_mode::SimulationMode;
 
-use stormath::frame::FrameVector;
-
 use crate::error::Error;
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
@@ -92,13 +90,6 @@ pub struct SimulationBuilder {
     /// Settings that determine the type of simulation
     #[serde(default)]
     pub simulation_settings: SimulationSettings,
-    /// The initial velocity of the reference frame (the world frame) relative to the ground, in
-    /// world axes. Kept until it is changed by the motion input. For instance, the velocity of a
-    /// ship with a constant velocity, where the heading is given by the initial pose of the line
-    /// force model. Only used in the dynamic mode: a steady simulation takes the reference frame
-    /// velocity as an argument to each solve.
-    #[serde(default)]
-    pub reference_frame_velocity: FrameVector<World>,
 }
 
 impl SimulationBuilder {
@@ -110,7 +101,6 @@ impl SimulationBuilder {
         SimulationBuilder {
             line_force_model,
             simulation_settings,
-            reference_frame_velocity: FrameVector::zero(),
         }
     }
 
@@ -172,7 +162,6 @@ impl SimulationBuilder {
 
         Ok(Simulation::from_parts(
             line_force_model,
-            self.reference_frame_velocity,
             wake_data,
             frozen_wake,
             solver,

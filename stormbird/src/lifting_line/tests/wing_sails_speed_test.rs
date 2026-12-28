@@ -4,6 +4,7 @@
 
 //! Speed test for four wing sails together
 
+use stormath::frame::FrameVector;
 use crate::lifting_line::prelude::*;
 use crate::common_utils::simulation_mode::Dynamic;
 
@@ -73,7 +74,6 @@ fn wing_sails_speed_test() {
     );
 
     let mut sim = SimulationBuilder {
-        reference_frame_velocity: Default::default(),
         line_force_model: line_force_model_builder.clone(),
         simulation_settings
     }.build::<Dynamic>().unwrap();
@@ -91,7 +91,7 @@ fn wing_sails_speed_test() {
 
         sim.dynamic_state.previous_circulation_strength = vec![0.0; sim.line_force_model.nr_span_lines()];
 
-        let result = sim.do_step(0.0, 1.0, &input_freestream_velocity);
+        let result = sim.do_step(0.0, 1.0, &input_freestream_velocity, FrameVector::zero());
 
         let force = result.integrated_forces_sum();
         let moment = result.integrated_moments_sum();

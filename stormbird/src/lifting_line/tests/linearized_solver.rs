@@ -4,6 +4,7 @@
 
 //! Tests for the viscous correction in the linearized solver
 
+use stormath::frame::FrameVector;
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
@@ -59,8 +60,7 @@ fn lift_coefficients_with_settings(
             include_viscous_lift_in_the_circulation;
 
         let mut simulation = SimulationBuilder {
-            reference_frame_velocity: Default::default(),
-            line_force_model,
+                line_force_model,
             simulation_settings: SimulationSettings::QuasiSteady(QuasiSteadySettings {
                 solver: Some(SolverBuilder::Linearized(solver.clone())),
                 ..Default::default()
@@ -69,7 +69,7 @@ fn lift_coefficients_with_settings(
 
         let nr_points = simulation.get_freestream_velocity_points().len();
 
-        let result = simulation.do_step(0.0, 1.0, &vec![freestream_velocity; nr_points]);
+        let result = simulation.do_step(0.0, 1.0, &vec![freestream_velocity; nr_points], FrameVector::zero());
 
         result.integrated_forces_sum()[1].abs() /
             simulation.line_force_model.total_force_factor(freestream_velocity.length())
@@ -191,10 +191,10 @@ fn a_pitched_wing_gives_the_same_angles_of_attack_with_both_solvers() {
             simulation.get_freestream_velocity_points().len()
         ];
 
-        let mut result = simulation.do_step(0.0, 0.1, &freestream);
+        let mut result = simulation.do_step(0.0, 0.1, &freestream, FrameVector::zero());
 
         for _ in 0..10 {
-            result = simulation.do_step(0.0, 0.1, &freestream);
+            result = simulation.do_step(0.0, 0.1, &freestream, FrameVector::zero());
         }
 
         // The velocity in the result, in body axes, has no component along the span
@@ -251,7 +251,7 @@ fn zero_velocity_gives_zero_circulation() {
     let mut sim = simulation();
     let nr_points = sim.get_freestream_velocity_points().len();
 
-    let result = sim.do_step(0.0, 0.1, &vec![SpatialVector::default(); nr_points]);
+    let result = sim.do_step(0.0, 0.1, &vec![SpatialVector::default(); nr_points], FrameVector::zero());
 
     assert!(result.force_input.circulation_strength.iter().all(|gamma| *gamma == 0.0));
     assert!(result.residual.is_finite());
@@ -263,7 +263,7 @@ fn zero_velocity_gives_zero_circulation() {
     let mut freestream = vec![SpatialVector::from([10.0, 0.0, 0.0]); nr_points];
     freestream[0] = SpatialVector::default();
 
-    let result = sim.do_step(0.0, 0.1, &freestream);
+    let result = sim.do_step(0.0, 0.1, &freestream, FrameVector::zero());
 
     let circulation = &result.force_input.circulation_strength;
 

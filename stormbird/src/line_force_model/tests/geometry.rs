@@ -278,7 +278,7 @@ fn explicit_default_axis_gives_identical_results() {
         let results = simulations.each_mut().map(|simulation| {
             let nr_points = simulation.get_freestream_velocity_points().len();
 
-            simulation.do_step(time, time_step, &vec![freestream; nr_points])
+            simulation.do_step(time, time_step, &vec![freestream; nr_points], FrameVector::zero())
         });
 
         let scale = results[0].integrated_forces.iter()

@@ -69,19 +69,11 @@ fn initial_rotation(line_force_model: &Value) -> SpatialVector {
         .unwrap_or_default()
 }
 
-/// How the motion of the case is given to the library
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum MotionMapping {
-    /// The case semantics, unchanged (`Simulation` cases)
-    Direct,
-    /// `U_ref` as the ship speed of the complete sail model, and not in the motion input
-    /// (`CompleteSailModel` cases)
-    ShipSpeed,
-}
-
 /// The state of the case that the adapter keeps track of between the steps
 struct CaseState {
-    /// The current reference frame velocity of the case (world axes)
+    /// The current reference frame velocity of the case (world axes). In the cases, it is kept
+    /// until a step sets a new value, while the library takes it as an argument to each time step
+    /// (`do_step` of the simulation, and the ship speed of the complete sail model).
     reference_frame_velocity: SpatialVector,
     /// The Euler angles of the last pose given in the case, used to report the angles of the pose
     /// in the same form
@@ -103,8 +95,6 @@ impl SetMotion for Simulation<Dynamic> {
 /// as in the steady-state calls of the reference, which did not use the rest of the motion input
 impl SetMotion for Simulation<Steady> {
     fn set_motion_of_step(&mut self, motion: lib_motion::MotionInput) {
-        assert!(motion.reference_frame_velocity.is_none());
-
         self.set_pose(motion.pose);
     }
 }
@@ -115,7 +105,6 @@ fn apply_step_inputs<M: SimulationMode>(
     case: &Case,
     step: &Step,
     state: &mut CaseState,
-    mapping: MotionMapping,
 ) where Simulation<M>: SetMotion {
     if let Some(angles) = &step.local_wing_angles {
         let angles: Vec<Float> = angles.iter().map(|v| *v as Float).collect();
@@ -164,16 +153,9 @@ fn apply_step_inputs<M: SimulationMode>(
         },
     };
 
-    let reference_frame_velocity = match mapping {
-        MotionMapping::Direct => motion.reference_frame_velocity
-            .map(|velocity| FrameVector::from_raw(to_vector(velocity))),
-        MotionMapping::ShipSpeed => None,
-    };
-
     simulation.set_motion_of_step(lib_motion::MotionInput {
         pose,
         body_velocity,
-        reference_frame_velocity,
     });
 }
 
@@ -285,11 +267,6 @@ fn run_simulation_case(case: &Case) -> Vec<StepOutputs> {
     let mut setup = case.setup.clone();
     prepare_line_force_model_setup(&mut setup["line_force_model"], case);
 
-    setup.as_object_mut().unwrap().insert(
-        "reference_frame_velocity".to_string(),
-        serde_json::to_value(to_vector(case.initial_reference_frame_velocity)).unwrap()
-    );
-
     let mut simulation = SimulationBuilder::new_from_string(&setup.to_string())
         .unwrap_or_else(|e| panic!("Could not build the case {}: {:?}", case.name, e))
         .build::<Dynamic>()
@@ -305,7 +282,7 @@ fn run_simulation_case(case: &Case) -> Vec<StepOutputs> {
     let mut outputs = Vec::with_capacity(case.steps.len());
 
     for step in &case.steps {
-        apply_step_inputs(&mut simulation, case, step, &mut state, MotionMapping::Direct);
+        apply_step_inputs(&mut simulation, case, step, &mut state);
 
         let freestream_velocity: Vec<SpatialVector> = simulation.get_freestream_velocity_points()
             .iter()
@@ -319,7 +296,8 @@ fn run_simulation_case(case: &Case) -> Vec<StepOutputs> {
         let result = simulation.do_step(
             step.time as Float,
             step.time_step as Float,
-            &freestream_velocity
+            &freestream_velocity,
+            FrameVector::from_raw(state.reference_frame_velocity),
         );
 
         outputs.push(record(&result, &simulation, &state));
@@ -431,7 +409,6 @@ fn run_complete_sail_model_case_in_mode<M: SimulationMode>(
             case,
             step,
             &mut state,
-            MotionMapping::ShipSpeed,
         );
 
         let wind = step.wind_condition.or(case.wind_condition)

@@ -427,8 +427,9 @@ impl StormbirdLiftingLineDynamic {
 
         // The motion is updated in every time step, also while waiting for the simulation to start,
         // so that the time history of the motion (e.g., for the debug velocities from finite
-        // differences and the consistency residual) is correct when the simulation starts.
-        self.update_motion(&motion_input, simulation_time_step)?;
+        // differences and the consistency residual) is correct when the simulation starts. The
+        // reference frame velocity follows from the same input, and is given to the time step.
+        let reference_frame_velocity = self.update_motion(&motion_input, simulation_time_step)?;
 
         let waiting_iterations_is_done =
             self.iterations_completed >= parameters.number_of_iterations_before_building_model;
@@ -438,7 +439,9 @@ impl StormbirdLiftingLineDynamic {
         if !waiting_iterations_is_done {
             // The simulation is not run, but the motion is kept track of, so that the time history
             // of the motion is correct when the simulation starts
-            self.sail_model_mut()?.lifting_line_simulation.advance_motion(simulation_time_step);
+            self.sail_model_mut()?.lifting_line_simulation.advance_motion(
+                simulation_time_step, reference_frame_velocity
+            );
 
             return Ok(());
         }
@@ -453,7 +456,9 @@ impl StormbirdLiftingLineDynamic {
 
         // The motion that the next time step will use. The velocity of the ship is part of the
         // motion, through the reference frame velocity and the linear velocity of the sails.
-        let motion = self.sail_model()?.lifting_line_simulation.motion_preview(simulation_time_step);
+        let motion = self.sail_model()?.lifting_line_simulation.motion_preview(
+            simulation_time_step, reference_frame_velocity
+        );
 
         // The true wind, with the inflow corrections, if any, applied with the motion of the next
         // time step
@@ -496,7 +501,9 @@ impl StormbirdLiftingLineDynamic {
 
         if !non_zero_input {
             // The simulation is not run, but the motion is kept track of
-            self.sail_model_mut()?.lifting_line_simulation.advance_motion(simulation_time_step);
+            self.sail_model_mut()?.lifting_line_simulation.advance_motion(
+                simulation_time_step, reference_frame_velocity
+            );
 
             self.set_zero_force_output();
             self.set_measurement_output(&[]);
@@ -511,7 +518,8 @@ impl StormbirdLiftingLineDynamic {
         let result = model.lifting_line_simulation.do_step(
             model_time,
             simulation_time_step,
-            &freestream_velocity
+            &freestream_velocity,
+            reference_frame_velocity,
         );
 
         error_codes::check_result(&result)?;
@@ -659,11 +667,13 @@ impl StormbirdLiftingLineDynamic {
     /// given time step (which should be the time since the previous sample of the input), and the
     /// magnitudes of the motion consistency residual are given as outputs for debugging. They are
     /// not used in the simulation, and they are zero when there is no previous input.
+    ///
+    /// Returns the velocity of the reference frame, which must be given to the time step.
     fn update_motion(
         &mut self,
         motion_input: &MotionInput,
         time_step: f64
-    ) -> Result<(), FmuError> {
+    ) -> Result<FrameVector<World>, FmuError> {
         let motion_is_initialized = self.motion_is_initialized;
         let angles_in_degrees = self.angles_in_degrees();
 
@@ -690,18 +700,20 @@ impl StormbirdLiftingLineDynamic {
         simulation.set_motion(SimulationMotionInput {
             pose: PoseInput::Pose(pose),
             body_velocity: BodyVelocityInput::Given(VelocityInput::Body(body_velocity)),
-            reference_frame_velocity: Some(reference_frame_velocity),
         })?;
 
-        // The debug outputs are found after the motion is set, as the linear velocity from finite
-        // differences includes the reference frame velocity of the pending motion. Without a
+        // The debug outputs are found after the motion is set, with the reference frame velocity
+        // of the time step, which is part of the linear velocity from finite differences. Without a
         // previous input, the previous pose is the initial pose of the sail model, which would give
         // meaningless values, e.g., a large angular velocity from a non-zero initial heading.
         let (calculated_velocity, consistency_residual) = if motion_is_initialized {
-            let calculated_velocity = simulation.finite_difference_motion_preview(pose, time_step)
-                .body_velocity;
+            let calculated_velocity = simulation.finite_difference_motion_preview(
+                pose, time_step, reference_frame_velocity
+            ).body_velocity;
 
-            let consistency_residual = simulation.motion_preview(time_step).consistency_residual;
+            let consistency_residual = simulation.motion_preview(
+                time_step, reference_frame_velocity
+            ).consistency_residual;
 
             (
                 [calculated_velocity.linear.raw(), calculated_velocity.angular.raw()],
@@ -726,7 +738,7 @@ impl StormbirdLiftingLineDynamic {
 
         self.motion_is_initialized = true;
 
-        Ok(())
+        Ok(reference_frame_velocity)
     }
 
     /// Whether the angles of the inputs and outputs are in degrees. False before the parameters

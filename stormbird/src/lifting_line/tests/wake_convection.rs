@@ -37,7 +37,7 @@ fn freestream(simulation: &Simulation<Dynamic>) -> Vec<SpatialVector> {
 
 /// A wing that is placed above the water plane, with a dynamic wake that only moves with the
 /// freestream (no induced velocities on the wake, and no damping)
-fn simulation(initial_translation: SpatialVector, initial_rotation: SpatialVector, reference_frame_velocity: SpatialVector) -> Simulation<Dynamic> {
+fn simulation(initial_translation: SpatialVector, initial_rotation: SpatialVector) -> Simulation<Dynamic> {
     let mut line_force_model = RectangularWing {
         nr_strips: 5,
         ..Default::default()
@@ -57,10 +57,7 @@ fn simulation(initial_translation: SpatialVector, initial_rotation: SpatialVecto
     let mut settings = DynamicSettings::default();
     settings.wake.nr_panels_per_line_element = 15;
 
-    let mut builder = SimulationBuilder::new(line_force_model, SimulationSettings::Dynamic(settings));
-    builder.reference_frame_velocity = FrameVector::from_raw(reference_frame_velocity);
-
-    builder.build().unwrap()
+    SimulationBuilder::new(line_force_model, SimulationSettings::Dynamic(settings)).build().unwrap()
 }
 
 fn dynamic_wake_points(simulation: &Simulation<Dynamic>) -> Vec<SpatialVector> {
@@ -80,7 +77,7 @@ fn wake_points_are_moved_with_the_freestream_at_their_own_position() {
 
     let heave = |time: Float| SpatialVector::new(0.0, 0.0, 1.5 * (2.0 * time).sin());
 
-    let mut simulation = simulation(heave(-TIME_STEP), SpatialVector::default(), reference_frame_velocity);
+    let mut simulation = simulation(heave(-TIME_STEP), SpatialVector::default());
 
     let nr_ctrl_points = simulation.line_force_model.nr_span_lines();
 
@@ -99,7 +96,7 @@ fn wake_points_are_moved_with_the_freestream_at_their_own_position() {
         let points_before = simulation.get_freestream_velocity_points()[nr_ctrl_points..].to_vec();
         let freestream = freestream(&simulation);
 
-        simulation.do_step(time, TIME_STEP, &freestream);
+        simulation.do_step(time, TIME_STEP, &freestream, FrameVector::from_raw(reference_frame_velocity));
 
         // The first step builds the wake from the initialization instead
         if i_step == 0 {
@@ -149,9 +146,7 @@ fn rotation(time: Float) -> SpatialVector {
 
 /// The ship velocity as a time-varying reference frame velocity, with a fixed translation
 fn run_with_reference_frame_velocity(nr_steps: usize) -> Vec<SimulationResult> {
-    let mut simulation = simulation(
-        SpatialVector::default(), rotation(-TIME_STEP), ship_velocity(-TIME_STEP)
-    );
+    let mut simulation = simulation(SpatialVector::default(), rotation(-TIME_STEP));
 
     (0..nr_steps).map(|i_step| {
         let time = i_step as Float * TIME_STEP;
@@ -159,12 +154,12 @@ fn run_with_reference_frame_velocity(nr_steps: usize) -> Vec<SimulationResult> {
         simulation.set_motion(
             MotionInput::finite_difference(PoseInput::from_euler_angles(
                 SpatialVector::default(), rotation(time), ROTATION_TYPE
-            )).with_reference_frame_velocity(FrameVector::from_raw(ship_velocity(time)))
+            ))
         ).unwrap();
 
         let freestream = freestream(&simulation);
 
-        simulation.do_step(time, TIME_STEP, &freestream)
+        simulation.do_step(time, TIME_STEP, &freestream, FrameVector::from_raw(ship_velocity(time)))
     }).collect()
 }
 
@@ -172,7 +167,7 @@ fn run_with_reference_frame_velocity(nr_steps: usize) -> Vec<SimulationResult> {
 /// The translation over a time step is the ship velocity of the step times the time step, so that
 /// the finite difference gives the same velocity as the other description.
 fn run_with_translation(nr_steps: usize) -> Vec<SimulationResult> {
-    let mut simulation = simulation(SpatialVector::default(), rotation(-TIME_STEP), SpatialVector::default());
+    let mut simulation = simulation(SpatialVector::default(), rotation(-TIME_STEP));
 
     let mut translation = SpatialVector::default();
 
@@ -187,7 +182,7 @@ fn run_with_translation(nr_steps: usize) -> Vec<SimulationResult> {
 
         let freestream = freestream(&simulation);
 
-        simulation.do_step(time, TIME_STEP, &freestream)
+        simulation.do_step(time, TIME_STEP, &freestream, FrameVector::zero())
     }).collect()
 }
 
@@ -233,18 +228,18 @@ fn time_varying_reference_frame_velocity_is_equivalent_to_translation() {
 
 #[test]
 /// A ship with a constant velocity can be described without any motion input: the ship velocity as
-/// the initial reference frame velocity in the builder, the heading in the builder pose, and the
-/// true wind as the freestream. This must give the same results as the same case given as the
+/// the reference frame velocity of each time step, the heading in the builder pose, and the true
+/// wind as the freestream. This must give the same results as the same case given as the
 /// apparent wind (the true wind minus the ship velocity) with a zero reference frame velocity, and
 /// the same dynamic wake relative to the ship, as both describe the same flow in a frame that
 /// moves with the ship (see "Reference frame velocity" in `plans/motion_rework.md`).
-fn constant_ship_velocity_from_the_builder_equals_the_apparent_wind() {
+fn constant_ship_velocity_as_reference_frame_velocity_equals_the_apparent_wind() {
     let heading: Float = 0.4;
     let ship_velocity = SpatialVector::new(-SHIP_SPEED * heading.cos(), -SHIP_SPEED * heading.sin(), 0.0);
     let rotation = SpatialVector::new(0.0, 0.0, heading);
 
-    let mut with_reference_frame_velocity = simulation(SpatialVector::default(), rotation, ship_velocity);
-    let mut with_apparent_wind = simulation(SpatialVector::default(), rotation, SpatialVector::default());
+    let mut with_reference_frame_velocity = simulation(SpatialVector::default(), rotation);
+    let mut with_apparent_wind = simulation(SpatialVector::default(), rotation);
 
     let tol = tolerance(1e-9, 1e-3);
 
@@ -257,8 +252,10 @@ fn constant_ship_velocity_from_the_builder_equals_the_apparent_wind() {
             .map(|velocity| *velocity - ship_velocity)
             .collect();
 
-        let a = with_reference_frame_velocity.do_step(time, TIME_STEP, &true_wind);
-        let b = with_apparent_wind.do_step(time, TIME_STEP, &apparent_wind);
+        let a = with_reference_frame_velocity.do_step(
+            time, TIME_STEP, &true_wind, FrameVector::from_raw(ship_velocity)
+        );
+        let b = with_apparent_wind.do_step(time, TIME_STEP, &apparent_wind, FrameVector::zero());
 
         // The felt velocity includes the ship velocity in both cases
         let velocity_a = a.motion.linear_velocity_world();

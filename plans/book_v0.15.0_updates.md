@@ -352,6 +352,15 @@ Items that are found after this document was written are added here, or under th
   section "Local wing angles" in `line_model/internal_states.md`, as they are a control variable
   like the internal state. The motion chapter keeps a short section "Local wing angles and motion"
   (the term in the felt velocity, the geometry applied at once) with the wing angle rate details.
+- [x] Reference frame velocity as an argument to `do_step` (MR, "Revision: reference frame velocity
+  as an argument to `do_step`", 2026-12-28): no longer in the motion input or the simulation
+  builder, and not kept between the time steps. Updated `velocity_input.md` (the dynamic mode with
+  a `do_step` example in both languages, instead of the builder field), `coordinate_systems_and_motion.md`
+  (the `MotionInput` struct, the Python `set_motion`, "When the motion is applied", and all
+  examples), `simulation_overview.md` (the builder fields, the method table and the `do_step`
+  signatures and example), `complete_sail_model.md`, `utils/inflow_corrections.md`
+  (`motion_preview`), `different_versions/c_interface.md` and `python_interface.md`. Done together
+  with the code, on the user's request, not reviewed page by page yet.
 
 - [x] Inflow corrections rework (IC, `plans/inflow_corrections_rework.md`): the corrections are a
   standalone structure in their own module (no longer in the wind environment or the line force

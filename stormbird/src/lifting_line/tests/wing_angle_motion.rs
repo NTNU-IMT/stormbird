@@ -135,7 +135,7 @@ fn wing_angle_rate_gives_the_velocity_of_the_rotating_wings() {
 
     let nr_points = simulation.get_freestream_velocity_points().len();
 
-    let result = simulation.do_step(0.0, time_step, &vec![wind; nr_points]);
+    let result = simulation.do_step(0.0, time_step, &vec![wind; nr_points], FrameVector::zero());
 
     let tol = tolerance(1e-12, 1e-5);
 
@@ -218,15 +218,15 @@ fn unchanged_wing_angles_give_zero_rates() {
     let nr_points = simulation.get_freestream_velocity_points().len();
     let freestream = vec![wind; nr_points];
 
-    let result = simulation.do_step(0.0, 0.5, &freestream);
+    let result = simulation.do_step(0.0, 0.5, &freestream, FrameVector::zero());
     assert_eq!(result.motion.wing_angle_rates, vec![0.0; 3]);
 
     simulation.line_force_model.set_local_wing_angles(&[0.1, 0.3, -0.1]);
 
-    let result = simulation.do_step(0.5, 0.5, &freestream);
+    let result = simulation.do_step(0.5, 0.5, &freestream, FrameVector::zero());
     assert!(result.motion.wing_angle_rates[1] > 0.0);
 
-    let result = simulation.do_step(1.0, 0.5, &freestream);
+    let result = simulation.do_step(1.0, 0.5, &freestream, FrameVector::zero());
     assert_eq!(result.motion.wing_angle_rates, vec![0.0; 3]);
 }
 
@@ -308,7 +308,7 @@ fn added_mass_on_a_wing_rotating_around_an_offset_axis() {
         // Calm air
         let freestream = vec![SpatialVector::default(); simulation.get_freestream_velocity_points().len()];
 
-        let result = simulation.do_step(time, TIME_STEP, &freestream);
+        let result = simulation.do_step(time, TIME_STEP, &freestream, FrameVector::zero());
 
         for i in 0..result.ctrl_points.len() {
             let section_velocity = velocity_around_vertical_axis(

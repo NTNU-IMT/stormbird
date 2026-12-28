@@ -4,6 +4,7 @@
 
 //! Tests for the static simulation capabilities of the lifting line module
 
+use stormath::frame::FrameVector;
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
@@ -29,7 +30,6 @@ fn moment_test() {
     let freestream_velocity = SpatialVector::from([1.2, 0.0, 0.0]);
 
     let mut sim = SimulationBuilder {
-        reference_frame_velocity: Default::default(),
         line_force_model: line_force_model_builder,
         simulation_settings: SimulationSettings::default()
     }.build().unwrap();
@@ -41,7 +41,8 @@ fn moment_test() {
     let result = sim.do_step(
         0.0, 
         1.0, 
-        &input_freestream_velocity
+        &input_freestream_velocity,
+        FrameVector::zero()
     );
 
     let force = result.integrated_forces_sum();

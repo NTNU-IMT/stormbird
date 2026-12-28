@@ -242,6 +242,10 @@ relative to the ship.
 
 ### Reference frame velocity
 
+> **Revised (2026-12-28):** the reference frame velocity is no longer state, but a required
+> argument of every `do_step`. See
+> [Revision: reference frame velocity as an argument to `do_step`](#revision-reference-frame-velocity-as-an-argument-to-do_step).
+
 The wake must be convected with the air, relative to the frame where the pose is given. If the ship
 velocity is given as a body velocity while the translation is kept fixed (the typical case when
 the pose comes from a seakeeping model without the forward motion), the world-frame wake would pile
@@ -369,6 +373,10 @@ Decisions:
     estimate above, and state the estimate next to the tolerance.
 
 ### Motion input
+
+> **Revised (2026-12-28):** the reference frame velocity was later moved out of the motion input,
+> to a required argument of `do_step`. See
+> [Revision: reference frame velocity as an argument to `do_step`](#revision-reference-frame-velocity-as-an-argument-to-do_step).
 
 Motion is given once per time step as a complete value, instead of through partial setters, e.g.:
 
@@ -2664,6 +2672,36 @@ Notes for the later steps:
   forces are in the world frame), `actuator_line/stormflow.md` (the limitation about moving wings:
   motion is not supported in the actuator line at all).
 - **Known bugs (step 12):** remove the actuator line item "Body-fixed output coordinate system".
+
+### Revision: reference frame velocity as an argument to `do_step`
+
+Decided with the user (2026-12-28), after all the steps were done. The reference frame velocity is
+no longer part of the motion input, and no longer state of the simulation. It is a **required
+argument to every `do_step`**, next to the freestream velocity, in the same way as for `solve` in
+the steady mode:
+
+- *Why:* the motion input is set before the time step because the pose moves the freestream
+  points. The reference frame velocity does not affect any points (the wake points are only moved
+  with `u_air − U_ref` inside the time step), and it belongs with the freestream velocity, as the
+  two together describe the air relative to the frame. It also makes the dynamic mode match the
+  steady `solve(freestream, U_ref)` and the complete sail model, which already took the ship speed
+  in every call.
+- *What goes away:* `MotionInput::reference_frame_velocity` and `with_reference_frame_velocity`,
+  the "`None` keeps the current value" rule, the persistent value in `DynamicState`, the
+  `reference_frame_velocity` field of `SimulationBuilder`, `set_reference_frame_velocity_of_next_step`,
+  `motion_preview_with_reference_frame_velocity`, and the error in `CompleteSailModel::set_motion`.
+- *What takes it as an argument instead:* `do_step`, `advance_motion`, `motion_preview` and
+  `finite_difference_motion_preview`, i.e., everything that resolves the motion of a time step. The
+  consistency residual still uses the reference frame velocity of the previous step, stored in the
+  previous `AppliedMotion` in the tracker, and `AppliedMotion` still contains the value that was
+  used.
+- *Python:* `do_step` takes `reference_frame_velocity`, with a default of zero, as `solve` in the
+  steady mode. C: an extra argument to the dynamic `do_step` function.
+- Behaviour-preserving: the reference results only change in how the input is given.
+
+This replaces the parts of [Reference frame velocity](#reference-frame-velocity) ("It is state, and
+persists", the initial value in the builder, constant ship velocity without any motion input) and
+[Motion input](#motion-input) (the `reference_frame_velocity` field) that say otherwise.
 
 ### Local dependencies
 

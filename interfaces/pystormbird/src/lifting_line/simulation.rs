@@ -281,7 +281,6 @@ simulation_class!(
             velocity_linear = None,
             velocity_angular = None,
             velocity_in_body_frame = true,
-            reference_frame_velocity = None,
         ))]
         /// Sets the motion of the sails for the next time step.
         ///
@@ -307,8 +306,9 @@ simulation_class!(
         ///         system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the global
         ///         coordinate system. Body fixed velocities are converted with the rotation of the
         ///         same call.
-        ///     reference_frame_velocity: the velocity of the reference frame, e.g., a constant ship
-        ///         velocity. The value persists until it is changed. None keeps the current value.
+        ///
+        /// The velocity of the reference frame is not part of the motion, but given to each
+        /// `do_step`.
         pub fn set_motion(
             &mut self,
             translation: [f64; 3],
@@ -317,7 +317,6 @@ simulation_class!(
             velocity_linear: Option<[f64; 3]>,
             velocity_angular: Option<[f64; 3]>,
             velocity_in_body_frame: bool,
-            reference_frame_velocity: Option<[f64; 3]>,
         ) -> PyResult<()> {
             let motion = motion_input_from_python(
                 translation,
@@ -326,7 +325,6 @@ simulation_class!(
                 velocity_linear,
                 velocity_angular,
                 velocity_in_body_frame,
-                reference_frame_velocity,
                 self.data.line_force_model.rotation_type,
             )?;
 
@@ -335,19 +333,26 @@ simulation_class!(
             )
         }
 
-        /// The motion that the next time step will have, with the given time step, without changing
-        /// the state: the pending motion from `set_motion`, if any, with the velocities that
-        /// `do_step` would find. E.g., to set the pose and the velocity of inflow corrections that are
-        /// applied to the freestream of the next time step.
-        pub fn motion_preview(&self, time_step: f64) -> AppliedMotion {
-            AppliedMotion { data: self.data.motion_preview(time_step) }
-        }
-
-        #[getter]
-        /// The current velocity of the reference frame, in the global coordinate system. A new value
-        /// given to `set_motion` is only used, and returned, from the next time step.
-        pub fn reference_frame_velocity(&self) -> [f64; 3] {
-            self.data.reference_frame_velocity().raw().0
+        /// The motion that the next time step will have, with the given time step and reference
+        /// frame velocity, without changing the state: the pending motion from `set_motion`, if
+        /// any, with the velocities that `do_step` would find with the same arguments. E.g., to set
+        /// the pose and the velocity of inflow corrections that are applied to the freestream of
+        /// the next time step.
+        #[pyo3(signature=(
+            time_step,
+            reference_frame_velocity = [0.0, 0.0, 0.0],
+        ))]
+        pub fn motion_preview(
+            &self,
+            time_step: f64,
+            reference_frame_velocity: [f64; 3],
+        ) -> AppliedMotion {
+            AppliedMotion {
+                data: self.data.motion_preview(
+                    time_step,
+                    FrameVector::from_raw(SpatialVector::from(reference_frame_velocity)),
+                )
+            }
         }
 
         /// Restarts the simulation at the next time step: the wake is built again from the inflow of
@@ -357,17 +362,33 @@ simulation_class!(
             self.data.restart();
         }
 
+        /// Steps the simulation forward in time by one time step, with the motion from
+        /// `set_motion`, if any.
+        ///
+        /// Args:
+        ///     time: the current time of the simulation.
+        ///     time_step: the time since the previous time step, used both for the finite
+        ///         differences and to move the wake.
+        ///     freestream_velocity: the air velocity relative to the ground (the true wind), in
+        ///         the global coordinate system, at the points from
+        ///         `get_freestream_velocity_points`.
+        ///     reference_frame_velocity: the velocity of the reference frame relative to the
+        ///         ground in this time step, in the global coordinate system, e.g., the velocity of
+        ///         a ship. Default zero, i.e., a reference frame that is fixed to the ground. It is
+        ///         not kept between the time steps, so it must be given in every call.
         #[pyo3(signature=(
             *,
             time,
             time_step,
             freestream_velocity,
+            reference_frame_velocity = [0.0, 0.0, 0.0],
         ))]
         pub fn do_step(
             &mut self,
             time: f64,
             time_step: f64,
             freestream_velocity: Vec<[f64; 3]>,
+            reference_frame_velocity: [f64; 3],
         ) -> SimulationResult {
 
             let rust_freestream_velocity: Vec<SpatialVector> = freestream_velocity.iter().map(
@@ -378,7 +399,8 @@ simulation_class!(
                 data: self.data.do_step(
                     time,
                     time_step,
-                    &rust_freestream_velocity
+                    &rust_freestream_velocity,
+                    FrameVector::from_raw(SpatialVector::from(reference_frame_velocity)),
                 )
             }
         }
@@ -395,7 +417,6 @@ pub(crate) fn motion_input_from_python(
     velocity_linear: Option<[f64; 3]>,
     velocity_angular: Option<[f64; 3]>,
     velocity_in_body_frame: bool,
-    reference_frame_velocity: Option<[f64; 3]>,
     rotation_type: RotationType,
 ) -> PyResult<MotionInput> {
     let velocities_given = velocity_linear.is_some() || velocity_angular.is_some();
@@ -449,13 +470,5 @@ pub(crate) fn motion_input_from_python(
         rotation_type,
     );
 
-    let motion = MotionInput {
-        pose,
-        body_velocity,
-        reference_frame_velocity: reference_frame_velocity.map(
-            |velocity| FrameVector::from_raw(SpatialVector::from(velocity))
-        ),
-    };
-
-    Ok(motion)
+    Ok(MotionInput { pose, body_velocity })
 }

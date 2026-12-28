@@ -4,6 +4,7 @@
 
 //! Tests for the dynamic simulation capabilities of the lifting line module
 
+use stormath::frame::FrameVector;
 use crate::test_utils::tolerance;
 use stormath::type_aliases::Float;
 use stormath::consts::TAU;
@@ -87,13 +88,15 @@ fn right_force_magnitude_with_steady_forward_motion() {
         let result_translation = sim_translation.do_step(
             time, 
             time_step, 
-            &input_freestream_velocity_translation
+            &input_freestream_velocity_translation,
+            FrameVector::zero()
         );
 
         let result_inflow = sim_inflow.do_step(
             time, 
             time_step, 
-            &input_freestream_velocity
+            &input_freestream_velocity,
+            FrameVector::zero()
         );
     
         let cl_translation = result_translation.integrated_forces_sum()[1] / force_factor;
@@ -162,7 +165,7 @@ fn right_sign_of_the_force_when_translating() {
             translation, rotation, RotationType::XYZ
         ))).unwrap();
 
-        let result = sim.do_step(time, time_step, &input_freestream_velocity);
+        let result = sim.do_step(time, time_step, &input_freestream_velocity, FrameVector::zero());
 
         // The velocity used in the simulation, from finite differences of the translation
         let velocity_y = result.motion.linear_velocity_world()[1];
@@ -230,7 +233,7 @@ fn right_sign_of_the_moment_when_rotating() {
             SpatialVector::default(), rotation, RotationType::XYZ
         ))).unwrap();
 
-        let result = sim.do_step(time, time_step, &input_freestream_velocity);
+        let result = sim.do_step(time, time_step, &input_freestream_velocity, FrameVector::zero());
 
         // The velocity used in the simulation, from finite differences of the rotation
         let rotation_vel_x = result.motion.angular_velocity_world()[0];

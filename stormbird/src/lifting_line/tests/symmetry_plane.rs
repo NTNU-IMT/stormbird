@@ -266,7 +266,7 @@ fn axis_plane_and_general_plane_give_identical_results() {
         let mut forces = Vec::new();
 
         for i in 0..5 {
-            let result = sim.do_step(i as Float * 0.1, 0.1, &vec![freestream; nr_points]);
+            let result = sim.do_step(i as Float * 0.1, 0.1, &vec![freestream; nr_points], FrameVector::zero());
 
             forces.push(result.integrated_forces_sum());
         }
@@ -463,9 +463,9 @@ fn body_plane_follows_the_motion_in_the_dynamic_mode() {
         let nr_points = following.get_freestream_velocity_points().len();
         let input = vec![freestream; nr_points];
 
-        let forces_following = following.do_step(time, time_step, &input).integrated_forces_sum();
-        let forces_set = set_from_outside.do_step(time, time_step, &input).integrated_forces_sum();
-        let forces_fixed = fixed.do_step(time, time_step, &input).integrated_forces_sum();
+        let forces_following = following.do_step(time, time_step, &input, FrameVector::zero()).integrated_forces_sum();
+        let forces_set = set_from_outside.do_step(time, time_step, &input, FrameVector::zero()).integrated_forces_sum();
+        let forces_fixed = fixed.do_step(time, time_step, &input, FrameVector::zero()).integrated_forces_sum();
 
         assert!(
             planes_are_close(&following.symmetry_plane().unwrap(), &world_plane),
@@ -500,7 +500,7 @@ fn symmetry_condition_set_from_the_outside() {
         let nr_points = sim.get_freestream_velocity_points().len();
 
         (0..4).map(|i| {
-            sim.do_step(i as Float * 0.1, 0.1, &vec![freestream; nr_points]).integrated_forces_sum()
+            sim.do_step(i as Float * 0.1, 0.1, &vec![freestream; nr_points], FrameVector::zero()).integrated_forces_sum()
         }).collect()
     };
 

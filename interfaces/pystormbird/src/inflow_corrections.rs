@@ -38,8 +38,9 @@ use crate::result_structs::AppliedMotion;
 /// used with a simulation directly, the typical use for each step is:
 ///
 /// 1. `update_from_motion(motion, ctrl_points_air_velocity)`, with the motion of the step (e.g.,
-///    `SimulationDynamic.motion_preview(time_step)`) and the uncorrected air velocity at the
-///    control points, i.e., the first points of `get_freestream_velocity_points`,
+///    `SimulationDynamic.motion_preview(time_step, reference_frame_velocity)`) and the
+///    uncorrected air velocity at the control points, i.e., the first points of
+///    `get_freestream_velocity_points`,
 /// 2. `correct_velocity(points, air_velocity)` for all the freestream points, and give the result
 ///    to the simulation.
 pub struct InflowCorrections {

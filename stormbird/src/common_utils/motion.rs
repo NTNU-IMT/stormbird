@@ -9,8 +9,8 @@
 //!
 //! - The *reference frame* is the [`World`] frame. It never rotates, but may translate with the
 //!   *reference frame velocity* `U_ref` relative to the ground (world axes). `U_ref = 0` gives a
-//!   ground-fixed world frame. The reference frame velocity is state: it keeps its value until it
-//!   is set again.
+//!   ground-fixed world frame. The reference frame velocity is not part of the motion input, but
+//!   given to each time step, together with the freestream velocity.
 //! - The [`Pose`] of the body is relative to the reference frame.
 //! - The *body velocity* `v_B` and `ω_B` is always the *total* velocity of the body origin relative
 //!   to the ground, and the angular velocity of the body, both in body axes. How it follows from
@@ -131,17 +131,14 @@ pub enum BodyVelocityInput {
 /// [`Simulation::set_motion`](crate::lifting_line::simulation::Simulation::set_motion).
 ///
 /// The motion applies to the next time step only. If no motion is set before a time step, no
-/// motion relative to the reference frame is assumed: the pose and the reference frame velocity
-/// are kept, and the body moves with the reference frame.
+/// motion relative to the reference frame is assumed: the pose is kept, and the body moves with
+/// the reference frame. The reference frame velocity is given to each time step, see
+/// [`Simulation::do_step`](crate::lifting_line::simulation::Simulation::do_step).
 pub struct MotionInput {
     /// The pose of the body, relative to the reference frame
     pub pose: PoseInput,
     /// How the velocity of the body is found
     pub body_velocity: BodyVelocityInput,
-    /// New velocity of the reference frame relative to the ground, in world axes. `None` keeps the
-    /// current value (initially the value from the simulation builder, default zero).
-    #[serde(default)]
-    pub reference_frame_velocity: Option<FrameVector<World>>,
 }
 
 impl MotionInput {
@@ -150,7 +147,6 @@ impl MotionInput {
         Self {
             pose,
             body_velocity: BodyVelocityInput::Static,
-            reference_frame_velocity: None,
         }
     }
 
@@ -159,7 +155,6 @@ impl MotionInput {
         Self {
             pose,
             body_velocity: BodyVelocityInput::FiniteDifference,
-            reference_frame_velocity: None,
         }
     }
 
@@ -168,15 +163,7 @@ impl MotionInput {
         Self {
             pose,
             body_velocity: BodyVelocityInput::Given(velocity),
-            reference_frame_velocity: None,
         }
-    }
-
-    /// Sets a new reference frame velocity (world axes), which is kept until it is set again
-    pub fn with_reference_frame_velocity(mut self, velocity: FrameVector<World>) -> Self {
-        self.reference_frame_velocity = Some(velocity);
-
-        self
     }
 }
 

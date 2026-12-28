@@ -4,6 +4,7 @@
 
 //! Tests for the induced velocities and export of the quasi-steady wake
 
+use stormath::frame::FrameVector;
 use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation::Simulation;
@@ -27,7 +28,6 @@ fn quasi_steady_simulation(symmetry_condition: SymmetryCondition) -> Simulation<
     }.build();
 
     SimulationBuilder {
-        reference_frame_velocity: Default::default(),
         line_force_model: line_force_model_builder,
         simulation_settings: SimulationSettings::QuasiSteady(QuasiSteadySettings {
             wake: QuasiSteadyWakeSettings {
@@ -44,7 +44,7 @@ fn do_step(sim: &mut Simulation<Dynamic>) {
 
     let nr_points = sim.get_freestream_velocity_points().len();
 
-    sim.do_step(0.0, 1.0, &vec![freestream_velocity; nr_points]);
+    sim.do_step(0.0, 1.0, &vec![freestream_velocity; nr_points], FrameVector::zero());
 }
 
 #[test]

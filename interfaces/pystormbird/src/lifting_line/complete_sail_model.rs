@@ -357,8 +357,8 @@ complete_sail_model_class!(
             velocity_in_body_frame = true,
         ))]
         /// Sets the motion of the sails for the next time step, with the same arguments as
-        /// `SimulationDynamic.set_motion`, except for the reference frame velocity, which is set
-        /// from the ship velocity in each call to the model. The pose is therefore relative to a
+        /// `SimulationDynamic.set_motion`. The reference frame velocity is set from the ship
+        /// velocity in each call to the model. The pose is therefore relative to a
         /// reference frame that moves with the ship. Given velocities are still the total
         /// velocities of the ship relative to the ground, so the linear velocity must include the
         /// ship velocity.
@@ -378,7 +378,6 @@ complete_sail_model_class!(
                 velocity_linear,
                 velocity_angular,
                 velocity_in_body_frame,
-                None,
                 self.data.lifting_line_simulation.line_force_model.rotation_type,
             )?;
 

@@ -8,7 +8,7 @@ The velocity of the fluid is given in a coordinate system called the **world fra
 The geometry of the wings is given in their own coordinate system, the **body frame**, e.g., fixed to the ship that carries the sails. The *pose* of the body, i.e., a translation and a rotation, places the wings in the world frame. The initial pose is set in the [line force model builder](../line_model/building_line_model.md), and is the identity by default, so that the wings are placed in the world frame exactly as they are given. In the steady mode, the pose can be changed with `set_pose` between the solutions, for instance to give a ship a new heading. All results, such as the forces on the wings, are given in the body frame. The two frames and the pose are explained in detail in the [coordinate systems and motion chapter](./coordinate_systems_and_motion.md#the-two-coordinate-systems).
 
 ## The freestream velocity
-Both `solve` in the steady mode and `do_step` in the dynamic mode take the **freestream velocity** as input. This is the velocity of the fluid relative to the ground, \\( \mathbf{u}\_{air} \\), e.g., the true wind for a sail, in world axes. It is *not* the velocity felt by the wings: the velocity of the wings is added by the simulation, as described in the section on [the felt velocity](#the-felt-velocity) below.
+Both `solve` in the steady mode and `do_step` in the dynamic mode take the **freestream velocity** as input, together with the [reference frame velocity](#the-reference-frame-velocity). This is the velocity of the fluid relative to the ground, \\( \mathbf{u}\_{air} \\), e.g., the true wind for a sail, in world axes. It is *not* the velocity felt by the wings: the velocity of the wings is added by the simulation, as described in the section on [the felt velocity](#the-felt-velocity) below.
 
 The freestream velocity is given as a list of vectors, one for each of the **freestream points** of the simulation. The points are in the world frame, and are found with the `get_freestream_velocity_points` method. Which points this is depends on the wake model:
 
@@ -95,8 +95,10 @@ The **reference frame velocity**, \\( \mathbf{U}\_{ref} \\), is the velocity of 
 
 The world frame never rotates, so the orientation of the body, e.g., the heading of a ship, is always given by the pose, while the reference frame velocity gives the speed and the direction of the motion. For a ship, the reference frame velocity is typically along the heading, but this is not required, e.g., for a ship with a drift angle.
 
+The reference frame velocity is given directly to each `solve` in the steady mode, and to each `do_step` in the dynamic mode, together with the freestream velocity, as the two together describe the motion of the fluid relative to the world frame. It is zero by default in Python, and must always be given in Rust. It is not kept between the calls.
+
 ### In the steady mode
-In the steady mode, the reference frame velocity is given directly to each `solve`, together with the freestream velocity. It is zero by default in Python, and must always be given in Rust. For instance, for a ship that sails with 6 m/s along the x-axis of the world frame, with a heading of 10 degrees relative to the x-axis:
+In the steady mode, for a ship that sails with 6 m/s along the x-axis of the world frame, with a heading of 10 degrees relative to the x-axis:
 
 <div class="code-tabs">
 
@@ -154,19 +156,57 @@ let result = simulation.solve(
 Each solution is independent of the earlier ones, so the reference frame velocity, the pose and the freestream velocity can all be changed between the calls, e.g., to compute the forces for many headings and speeds.
 
 ### In the dynamic mode
-In the dynamic mode, the reference frame velocity is part of the **state** of the simulation: it keeps its value until it is changed. The initial value is set with the `reference_frame_velocity` field in the [simulation builder](./simulation_overview.md#creating-a-simulation), which is zero by default, and only used in the dynamic mode.
+In the dynamic mode, the reference frame velocity is given to each time step in the same way. A body with a **constant velocity** therefore does not need any motion input at all: give the velocity of the body in world axes as the reference frame velocity in every time step, the orientation in the initial pose of the line force model, and the velocity of the fluid relative to the ground as the freestream velocity. For instance, for a ship that sails with 6 m/s along the x-axis:
 
-A body with a **constant velocity** in a dynamic simulation therefore does not need any motion input at all: give the velocity of the body in world axes as the `reference_frame_velocity` in the simulation builder, the orientation in the initial pose of the line force model, and the velocity of the fluid relative to the ground as the freestream velocity. For instance, for a ship that sails with 6 m/s along the x-axis:
+<div class="code-tabs">
 
-```json
-{
-    "line_force_model": { ... },
-    "simulation_settings": { ... },
-    "reference_frame_velocity": {"x": 6.0, "y": 0.0, "z": 0.0}
+```python
+from pystormbird.lifting_line import SimulationDynamic
+
+simulation = SimulationDynamic(setup_string)
+
+for time_step_index in range(nr_time_steps):
+    time = time_step_index * time_step
+
+    # The true wind at the freestream points, which include the dynamic wake
+    freestream_velocity = wind_model(simulation.get_freestream_velocity_points())
+
+    result = simulation.do_step(
+        time = time,
+        time_step = time_step,
+        freestream_velocity = freestream_velocity,
+        reference_frame_velocity = [6.0, 0.0, 0.0],
+    )
+```
+
+```rust,noplayground
+use stormath::frame::FrameVector;
+
+use stormbird::common_utils::simulation_mode::Dynamic;
+use stormbird::lifting_line::simulation::Simulation;
+
+let mut simulation = Simulation::<Dynamic>::new_from_string(setup_string)?;
+
+for time_step_index in 0..nr_time_steps {
+    let time = time_step_index as f64 * time_step;
+
+    // The true wind at the freestream points, which include the dynamic wake
+    let freestream_velocity = wind_model(
+        &simulation.get_freestream_velocity_points()
+    );
+
+    let result = simulation.do_step(
+        time,
+        time_step,
+        &freestream_velocity,
+        FrameVector::new(6.0, 0.0, 0.0),
+    );
 }
 ```
 
-The reference frame velocity can also be changed during a dynamic simulation, through the [motion input](./coordinate_systems_and_motion.md#the-motion-input), e.g., when a ship changes its speed. How it is used together with motion relative to the world frame is explained in the [coordinate systems and motion chapter](./coordinate_systems_and_motion.md#the-reference-frame-velocity-with-motion).
+</div>
+
+The reference frame velocity may change between the time steps, e.g., when a ship changes its speed. How it is used together with motion relative to the world frame is explained in the [coordinate systems and motion chapter](./coordinate_systems_and_motion.md#the-reference-frame-velocity-with-motion).
 
 ### The velocity relative to the body as input
 A freestream velocity that is the velocity *relative to the body*, e.g., the apparent wind for a sail, rather than the velocity relative to the ground, is also possible. The reference frame velocity must then be zero, and the body must have no motion. This is the same as using a world frame that moves with the body, and gives the same felt velocity, and the same forces. The velocity of the body must then not also be given as the reference frame velocity, or as motion, as it would be counted twice.

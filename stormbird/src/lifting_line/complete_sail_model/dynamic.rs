@@ -27,19 +27,9 @@ impl CompleteSailModel<Dynamic> {
     /// scalar ship speed in each call to the model (see
     /// [`reference_frame_velocity_from_ship_speed`](CompleteSailModel::reference_frame_velocity_from_ship_speed)).
     /// The motion input therefore only contains the rest of the motion, e.g., the heading, the
-    /// heel, and the seakeeping motion.
-    ///
-    /// # Errors
-    /// If the motion input contains a reference frame velocity, as the complete sail model sets it
-    /// from the ship speed. Cases that need a general reference frame velocity, e.g., with drift or
-    /// a current, can use the lifting line simulation directly.
+    /// heel, and the seakeeping motion. Cases that need a general reference frame velocity, e.g.,
+    /// with drift or a current, can use the lifting line simulation directly.
     pub fn set_motion(&mut self, motion: MotionInput) -> Result<(), Error> {
-        if motion.reference_frame_velocity.is_some() {
-            return Err(Error::invalid_input(
-                "The motion input to the complete sail model can not contain a reference frame                  velocity, as it is set from the ship speed in each call to the model"
-            ));
-        }
-
         self.lifting_line_simulation.set_motion(motion)
     }
 
@@ -65,7 +55,7 @@ impl CompleteSailModel<Dynamic> {
         if self.inflow_corrections.is_some() {
             let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
-            let motion = self.lifting_line_simulation.motion_preview_with_reference_frame_velocity(
+            let motion = self.lifting_line_simulation.motion_preview(
                 time_step,
                 reference_frame_velocity,
             );
@@ -122,9 +112,6 @@ impl CompleteSailModel<Dynamic> {
     ) -> SimulationResult {
         let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
-        self.lifting_line_simulation
-            .set_reference_frame_velocity_of_next_step(reference_frame_velocity);
-
         let freestream_velocity = self.freestream_velocity(
             wind_condition, current_time, time_step, ship_speed
         );
@@ -132,7 +119,8 @@ impl CompleteSailModel<Dynamic> {
         self.lifting_line_simulation.do_step(
             current_time,
             time_step,
-            &freestream_velocity
+            &freestream_velocity,
+            reference_frame_velocity,
         )
     }
 
@@ -204,7 +192,7 @@ impl CompleteSailModel<Dynamic> {
     ) -> Vec<ControllerInput> {
         let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
 
-        let motion = self.lifting_line_simulation.motion_preview_with_reference_frame_velocity(
+        let motion = self.lifting_line_simulation.motion_preview(
             time_step,
             reference_frame_velocity,
         );

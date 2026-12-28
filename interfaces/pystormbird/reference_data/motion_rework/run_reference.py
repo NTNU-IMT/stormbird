@@ -49,10 +49,22 @@ def prepare_setup(case):
     setup = json.loads(json.dumps(case["setup"]))
     lfm = setup["line_force_model"] if case["kind"] == "Simulation" else setup["lifting_line_simulation"]["line_force_model"]
     lfm["rotation_type"] = case["rotation_type"]
-    if case["kind"] == "Simulation":
-        # The initial velocity of the reference frame is given to the simulation builder
-        setup["reference_frame_velocity"] = case["initial_reference_frame_velocity"]
+    if case["kind"] != "Simulation":
+        move_inflow_corrections(setup)
     return json.dumps(setup)
+
+
+def move_inflow_corrections(setup):
+    """The inflow corrections were in the wind environment when the cases were made. Since the
+    inflow corrections rework (`plans/inflow_corrections_rework.md`), they are a separate part of the
+    complete sail model, with a width. A width of one chord (3 m) gives exactly the tabulated values
+    at the control points, as the sails are 16 m apart. The same as in the Rust adapter."""
+    wind_environment = setup.get("wind_environment")
+    if not isinstance(wind_environment, dict) or "inflow_corrections" not in wind_environment:
+        return
+    inflow_corrections = wind_environment.pop("inflow_corrections")
+    inflow_corrections["width"] = 3.0
+    setup["inflow_corrections"] = inflow_corrections
 
 
 def freestream_at(freestream, point):
@@ -63,7 +75,10 @@ def freestream_at(freestream, point):
     return [v * factor for v in p["velocity"]]
 
 
-def apply_motion(simulation, step):
+def apply_motion(simulation, step, reference_frame_velocity):
+    """Applies the inputs of a step, and returns the reference frame velocity of the step. In the
+    cases, it is kept until a step sets a new value, while the library takes it as an argument to
+    each time step."""
     if "local_wing_angles" in step:
         simulation.set_local_wing_angles(step["local_wing_angles"])
     if "internal_states" in step:
@@ -74,7 +89,10 @@ def apply_motion(simulation, step):
     # A time step without motion keeps the previous pose, with no velocity relative to the
     # reference frame
     if motion is None:
-        return
+        return reference_frame_velocity
+
+    if motion["reference_frame_velocity"] is not None:
+        reference_frame_velocity = motion["reference_frame_velocity"]
 
     body_velocity = motion["body_velocity"]
     velocity = {}
@@ -95,9 +113,10 @@ def apply_motion(simulation, step):
     simulation.set_motion(
         motion["translation"],
         motion["rotation"],
-        reference_frame_velocity=motion["reference_frame_velocity"],
         **velocity,
     )
+
+    return reference_frame_velocity
 
 
 def record(body_result, time, model=None):
@@ -136,17 +155,24 @@ def run_simulation_case(case):
     simulation = SimulationDynamic(prepare_setup(case))
     outputs = []
 
-    for step in case["steps"]:
-        apply_motion(simulation, step)
+    reference_frame_velocity = case["initial_reference_frame_velocity"]
 
-        # The freestream is the true wind, as the velocity of the reference frame is part of the
-        # motion
+    for step in case["steps"]:
+        reference_frame_velocity = apply_motion(simulation, step, reference_frame_velocity)
+
+        # The freestream is the true wind, as the velocity of the reference frame is given
+        # separately
         freestream = [
             freestream_at(case["freestream"], point)
             for point in simulation.get_freestream_velocity_points()
         ]
 
-        result = simulation.do_step(time=step["time"], time_step=step["time_step"], freestream_velocity=freestream)
+        result = simulation.do_step(
+            time=step["time"],
+            time_step=step["time_step"],
+            freestream_velocity=freestream,
+            reference_frame_velocity=reference_frame_velocity,
+        )
         outputs.append(record(result, step["time"]))
 
     return outputs

@@ -131,7 +131,7 @@ fn run_steady_turn(revolutions_per_second: Float) -> Vec<StepResult> {
                     linear: FrameVector::from_raw(body_velocity()),
                     angular: FrameVector::from_raw(yaw_rate_vector()),
                 })
-            ).with_reference_frame_velocity(reference_frame_velocity)
+            )
         ).unwrap();
 
         // Calm air
@@ -140,7 +140,7 @@ fn run_steady_turn(revolutions_per_second: Float) -> Vec<StepResult> {
             simulation.get_freestream_velocity_points().len()
         ];
 
-        let result = simulation.do_step(time, TIME_STEP, &freestream_velocity);
+        let result = simulation.do_step(time, TIME_STEP, &freestream_velocity, reference_frame_velocity);
 
         // The result is in the body frame
         results.push(StepResult {

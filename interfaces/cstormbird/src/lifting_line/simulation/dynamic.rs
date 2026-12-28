@@ -10,7 +10,6 @@ use std::os::raw::c_char;
 
 use crate::error::{
     set_last_error,
-    STORMBIRD_ERROR_INVALID_INPUT,
     STORMBIRD_ERROR_NULL_POINTER,
 };
 use crate::results::{
@@ -357,10 +356,9 @@ pub extern "C" fn lifting_line_simulation_dynamic_has_dynamic_wake(
 /// - `velocity_in_body_frame`: whether the given velocities are in the body fixed coordinate
 ///   system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the global coordinate
 ///   system. Body fixed velocities are converted with the rotation given in the same call.
-/// - `set_reference_frame_velocity` and `reference_frame_velocity`: if the flag is true, the
-///   velocity of the reference frame is set to the 3 doubles in `reference_frame_velocity`. If it
-///   is false, the current value is kept, and `reference_frame_velocity` must be null. The value
-///   persists until it is changed.
+///
+/// The velocity of the reference frame is not part of the motion, but given to each
+/// `lifting_line_simulation_dynamic_do_step`.
 ///
 /// Returns 0 on success, or a negative error code: -20 if a required pointer is null, -3 if the
 /// velocity type is unknown, or if a velocity pointer is given when it is not used.
@@ -369,7 +367,6 @@ pub extern "C" fn lifting_line_simulation_dynamic_has_dynamic_wake(
 /// - `translation` and `rotation` must point to arrays with at least 3 doubles.
 /// - `velocity_linear` and `velocity_angular` must be null or point to arrays with at least 3
 ///   doubles.
-/// - `reference_frame_velocity` must be null or point to an array with at least 3 doubles.
 #[unsafe(no_mangle)]
 pub extern "C" fn lifting_line_simulation_dynamic_set_motion(
     simulation: *mut LiftingLineSimulationDynamic,
@@ -379,8 +376,6 @@ pub extern "C" fn lifting_line_simulation_dynamic_set_motion(
     velocity_linear: *const f64,
     velocity_angular: *const f64,
     velocity_in_body_frame: bool,
-    set_reference_frame_velocity: bool,
-    reference_frame_velocity: *const f64,
 ) -> i32 {
     let function_name = "lifting_line_simulation_dynamic_set_motion";
 
@@ -401,28 +396,6 @@ pub extern "C" fn lifting_line_simulation_dynamic_set_motion(
         Err(code) => return code,
     };
 
-    let reference_frame_velocity = if set_reference_frame_velocity {
-        if reference_frame_velocity.is_null() {
-            set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!(
-                "{}: the reference frame velocity pointer is null", function_name
-            ));
-
-            return -STORMBIRD_ERROR_NULL_POINTER;
-        }
-
-        Some(FrameVector::from_raw(read_vector(reference_frame_velocity)))
-    } else {
-        if !reference_frame_velocity.is_null() {
-            set_last_error(STORMBIRD_ERROR_INVALID_INPUT, format!(
-                "{}: the reference frame velocity must be null when it is not set", function_name
-            ));
-
-            return -STORMBIRD_ERROR_INVALID_INPUT;
-        }
-
-        None
-    };
-
     let rust_simulation = unsafe { simulation_mut(simulation) };
 
     let pose = PoseInput::from_euler_angles(
@@ -431,13 +404,7 @@ pub extern "C" fn lifting_line_simulation_dynamic_set_motion(
         rust_simulation.line_force_model.rotation_type,
     );
 
-    let motion = MotionInput {
-        pose,
-        body_velocity,
-        reference_frame_velocity,
-    };
-
-    match rust_simulation.set_motion(motion) {
+    match rust_simulation.set_motion(MotionInput { pose, body_velocity }) {
         Ok(()) => 0,
         Err(error) => {
             set_last_error(error.code(), format!("{}: {}", function_name, error));
@@ -472,12 +439,19 @@ pub extern "C" fn lifting_line_simulation_dynamic_restart(
 ///
 /// `freestream_velocity` holds 3 doubles per point, for the points returned by
 /// `lifting_line_simulation_dynamic_get_freestream_velocity_points`, and `nr_points` must match
-/// that number exactly.
+/// that number exactly. It is the air velocity relative to the ground (the true wind), in the
+/// global coordinate system.
+///
+/// `reference_frame_velocity` is the velocity of the reference frame relative to the ground in
+/// this time step, as 3 doubles in the global coordinate system, e.g., the velocity of a ship.
+/// Zero gives a reference frame that is fixed to the ground. It is not kept between the time
+/// steps, so it must be given in every call.
 ///
 /// Returns NULL on error, in which case `stormbird_last_error_message` describes what went wrong.
 ///
 /// # Safety
 /// - `freestream_velocity` must point to an array with at least `3 * nr_points` doubles.
+/// - `reference_frame_velocity` must point to an array with at least 3 doubles.
 /// - The returned pointer must be freed with `simulation_result_drop`
 #[unsafe(no_mangle)]
 pub extern "C" fn lifting_line_simulation_dynamic_do_step(
@@ -486,15 +460,30 @@ pub extern "C" fn lifting_line_simulation_dynamic_do_step(
     time_step: f64,
     freestream_velocity: *const f64,
     nr_points: usize,
+    reference_frame_velocity: *const f64,
 ) -> *mut SimulationResult {
+    let function_name = "lifting_line_simulation_dynamic_do_step";
+
     let freestream_velocity_rust = match shared::freestream_velocity_from_c(
-        "lifting_line_simulation_dynamic_do_step", simulation, freestream_velocity, nr_points
+        function_name, simulation, freestream_velocity, nr_points
     ) {
         Ok(velocity) => velocity,
         Err(_) => return std::ptr::null_mut(),
     };
 
-    let result = unsafe { simulation_mut(simulation) }.do_step(time, time_step, &freestream_velocity_rust);
+    if reference_frame_velocity.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, format!(
+            "{}: the reference frame velocity pointer is null", function_name
+        ));
+
+        return std::ptr::null_mut();
+    }
+
+    let reference_frame_velocity = FrameVector::from_raw(read_vector(reference_frame_velocity));
+
+    let result = unsafe { simulation_mut(simulation) }.do_step(
+        time, time_step, &freestream_velocity_rust, reference_frame_velocity
+    );
 
     box_simulation_result(result)
 }

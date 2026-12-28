@@ -29,8 +29,6 @@ pub struct DynamicState {
     /// The motion input for the next time step, if set. The pose is already applied to the line
     /// force model, so that the freestream velocity points are at the new pose.
     pending_motion: Option<MotionInput>,
-    /// The current velocity of the reference frame relative to the ground, in world axes
-    reference_frame_velocity: FrameVector<World>,
     /// The circulation strength from the previous time step, used as the initial solution of the
     /// iterative solver in the next time step
     pub previous_circulation_strength: Vec<Float>,
@@ -45,20 +43,15 @@ pub struct DynamicState {
 
 impl DynamicState {
     /// Creates the dynamic state before the first time step: the time history starts at the pose
-    /// and the local wing angles of the line force model, with the given reference frame
-    /// velocity, the previous circulation strength is zero, and the state of the dynamic stall
-    /// models, if any, is not initialized.
-    pub(super) fn new(
-        line_force_model: &LineForceModel,
-        reference_frame_velocity: FrameVector<World>,
-    ) -> Self {
+    /// and the local wing angles of the line force model, the previous circulation strength is
+    /// zero, and the state of the dynamic stall models, if any, is not initialized.
+    pub(super) fn new(line_force_model: &LineForceModel) -> Self {
         Self {
             kinematics: KinematicsTracker::new(
                 line_force_model.pose,
                 &line_force_model.local_wing_angles,
             ),
             pending_motion: None,
-            reference_frame_velocity,
             previous_circulation_strength: vec![0.0; line_force_model.nr_span_lines()],
             dynamic_stall: line_force_model.new_dynamic_stall_state(),
             first_time_step_completed: false,
@@ -85,39 +78,15 @@ impl Simulation<Dynamic> {
         Ok(())
     }
 
-    /// The current velocity of the reference frame relative to the ground, in world axes. A new
-    /// value in a pending motion input is only used from the next time step.
-    pub fn reference_frame_velocity(&self) -> FrameVector<World> {
-        self.dynamic_state.reference_frame_velocity
-    }
-
-    /// The reference frame velocity of the next time step, i.e., from the pending motion input, if
-    /// it sets one, or the current value
-    fn next_reference_frame_velocity(&self) -> FrameVector<World> {
-        self.dynamic_state.pending_motion
-            .and_then(|motion| motion.reference_frame_velocity)
-            .unwrap_or(self.dynamic_state.reference_frame_velocity)
-    }
-
     /// The motion that the next time step will use, from the pending motion input (or no motion,
     /// if none is set), without changing the state of the simulation.
     ///
     /// # Arguments
     /// * `time_step` - the time step of the next step, used for finite differences
-    pub fn motion_preview(&self, time_step: Float) -> AppliedMotion {
-        self.dynamic_state.kinematics.resolve(
-            self.dynamic_state.pending_motion.as_ref().map(|motion| &motion.body_velocity),
-            self.line_force_model.pose,
-            self.line_force_model.rotation_type,
-            self.next_reference_frame_velocity(),
-            &self.line_force_model.local_wing_angles,
-            time_step,
-        )
-    }
-
-    /// The same as [`motion_preview`](Simulation::motion_preview), but with the given reference
-    /// frame velocity instead of the one of the next time step
-    pub fn motion_preview_with_reference_frame_velocity(
+    /// * `reference_frame_velocity` - the velocity of the reference frame relative to the ground
+    ///   in the next time step, in world axes, as it will be given to
+    ///   [`do_step`](Simulation::do_step)
+    pub fn motion_preview(
         &self,
         time_step: Float,
         reference_frame_velocity: FrameVector<World>,
@@ -132,32 +101,24 @@ impl Simulation<Dynamic> {
         )
     }
 
-    /// Sets the reference frame velocity of the next time step, in the pending motion input. If no
-    /// motion input is pending, a `Static` input with the current pose is used, which is the same
-    /// as no motion input. Used by the complete sail model, which owns the reference frame velocity.
-    pub(crate) fn set_reference_frame_velocity_of_next_step(
-        &mut self,
-        reference_frame_velocity: FrameVector<World>,
-    ) {
-        let mut motion = self.dynamic_state.pending_motion.unwrap_or(
-            MotionInput::static_pose(PoseInput::Pose(self.line_force_model.pose))
-        );
-
-        motion.reference_frame_velocity = Some(reference_frame_velocity);
-
-        self.dynamic_state.pending_motion = Some(motion);
-    }
-
     /// The motion that the next time step would have with the given pose and finite difference
     /// velocities from the pose of the last time step, without changing the state of the
     /// simulation. Used to compute finite difference velocities before the motion is set, e.g., to
     /// combine them with given velocities.
-    pub fn finite_difference_motion_preview(&self, pose: Pose, time_step: Float) -> AppliedMotion {
+    ///
+    /// The arguments are the same as for [`motion_preview`](Simulation::motion_preview), with the
+    /// pose of the next time step.
+    pub fn finite_difference_motion_preview(
+        &self,
+        pose: Pose,
+        time_step: Float,
+        reference_frame_velocity: FrameVector<World>,
+    ) -> AppliedMotion {
         self.dynamic_state.kinematics.resolve(
             Some(&BodyVelocityInput::FiniteDifference),
             pose,
             self.line_force_model.rotation_type,
-            self.next_reference_frame_velocity(),
+            reference_frame_velocity,
             &self.line_force_model.local_wing_angles,
             time_step,
         )
@@ -171,12 +132,16 @@ impl Simulation<Dynamic> {
     /// Called by [`do_step`](Simulation::do_step). It can also be used to keep track of the motion
     /// in time steps where the simulation is not run, e.g., before a simulation starts.
     ///
-    /// Returns the motion of the time step.
-    pub fn advance_motion(&mut self, time_step: Float) -> AppliedMotion {
-        let motion = self.motion_preview(time_step);
+    /// The arguments are the same as for [`motion_preview`](Simulation::motion_preview). Returns
+    /// the motion of the time step.
+    pub fn advance_motion(
+        &mut self,
+        time_step: Float,
+        reference_frame_velocity: FrameVector<World>,
+    ) -> AppliedMotion {
+        let motion = self.motion_preview(time_step, reference_frame_velocity);
 
         self.dynamic_state.pending_motion = None;
-        self.dynamic_state.reference_frame_velocity = motion.reference_frame_velocity;
 
         self.dynamic_state.kinematics.commit_motion(motion.clone(), &self.line_force_model.local_wing_angles);
 
@@ -184,12 +149,11 @@ impl Simulation<Dynamic> {
     }
 
     /// Continues the motion from another simulation of the same body, e.g., when a model is
-    /// replaced by another during a simulation. The pose, the reference frame velocity and the
-    /// motion history are taken from the other simulation, so that the finite differences stay
-    /// continuous. The flow history, the wake and the wing angles are not changed.
+    /// replaced by another during a simulation. The pose and the motion history are taken from the
+    /// other simulation, so that the finite differences stay continuous. The flow history, the
+    /// wake and the wing angles are not changed.
     pub fn continue_motion_from(&mut self, other: &Simulation<Dynamic>) {
         self.line_force_model.set_pose(other.line_force_model.pose);
-        self.dynamic_state.reference_frame_velocity = other.dynamic_state.reference_frame_velocity;
         self.dynamic_state.pending_motion = None;
 
         self.dynamic_state.kinematics.continue_motion_from(&other.dynamic_state.kinematics, other.line_force_model.pose);
@@ -225,13 +189,19 @@ impl Simulation<Dynamic> {
     ///   and to move the wake.
     /// - `freestream_velocity`: The air velocity relative to the ground (the true wind), in world
     ///   axes, at the points returned by `get_freestream_velocity_points`
+    /// - `reference_frame_velocity`: The velocity of the reference frame (the world frame)
+    ///   relative to the ground in this time step, in world axes, e.g., the velocity of a ship.
+    ///   Zero gives a world frame that is fixed to the ground. The dynamic wake is moved with the
+    ///   air velocity relative to the reference frame, and the reference frame velocity is part of
+    ///   the velocity of the body, see [`BodyVelocityInput`].
     pub fn do_step(
         &mut self,
         time: Float,
         time_step: Float,
         freestream_velocity: &[SpatialVector],
+        reference_frame_velocity: FrameVector<World>,
     ) -> SimulationResult {
-        let motion = self.advance_motion(time_step);
+        let motion = self.advance_motion(time_step, reference_frame_velocity);
 
         let first_time_step = !self.dynamic_state.first_time_step_completed;
 

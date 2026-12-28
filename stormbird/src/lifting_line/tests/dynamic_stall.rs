@@ -73,7 +73,7 @@ fn forces_during_ramp(simulation: &mut Simulation<Dynamic>, max_angle: Float, nr
 
         let nr_points = simulation.get_freestream_velocity_points().len();
 
-        let result = simulation.do_step(time, TIME_STEP, &vec![freestream_velocity; nr_points]);
+        let result = simulation.do_step(time, TIME_STEP, &vec![freestream_velocity; nr_points], FrameVector::zero());
 
         forces.push(result.integrated_forces_sum());
     }
@@ -133,7 +133,8 @@ fn the_new_state_is_the_state_in_the_force_input() {
         let nr_points = simulation.get_freestream_velocity_points().len();
 
         let result = simulation.do_step(
-            i as Float * TIME_STEP, TIME_STEP, &vec![freestream_velocity; nr_points]
+            i as Float * TIME_STEP, TIME_STEP, &vec![freestream_velocity; nr_points],
+            FrameVector::zero()
         );
 
         let states_in_input = &result.force_input.dynamic_stall_states;
@@ -328,7 +329,7 @@ fn rotor_forces_during_step(simulation: &mut Simulation<Dynamic>, nr_time_steps:
 
         let nr_points = simulation.get_freestream_velocity_points().len();
 
-        simulation.do_step(i as Float * TIME_STEP, TIME_STEP, &vec![freestream_velocity; nr_points])
+        simulation.do_step(i as Float * TIME_STEP, TIME_STEP, &vec![freestream_velocity; nr_points], FrameVector::zero())
             .integrated_forces_sum()
     }).collect()
 }

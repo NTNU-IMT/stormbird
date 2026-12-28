@@ -17,6 +17,7 @@
 //! checksums are sums of many terms, so a change of the summation order may change the last few
 //! digits, but not more.
 
+use stormath::frame::FrameVector;
 use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 
@@ -105,7 +106,7 @@ fn run_time_steps(sim: &mut Simulation<Dynamic>, nr_time_steps: usize, time_step
     let input_freestream_velocity = vec![freestream_velocity; nr_points];
 
     for i in 0..nr_time_steps {
-        sim.do_step(i as Float * time_step, time_step, &input_freestream_velocity);
+        sim.do_step(i as Float * time_step, time_step, &input_freestream_velocity, FrameVector::zero());
     }
 }
 

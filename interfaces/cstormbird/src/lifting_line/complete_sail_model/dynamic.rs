@@ -282,7 +282,7 @@ pub extern "C" fn complete_sail_model_dynamic_reference_frame_velocity_from_ship
 /// Sets the motion of the ship for the next time step, see `lifting_line_simulation_dynamic_set_motion`
 /// for the arguments. The pose is relative to a reference frame that moves with the ship speed,
 /// which is given in each call to the model, so the motion only contains the rest of the motion,
-/// e.g., the heading, the heel and the seakeeping motion, and no reference frame velocity.
+/// e.g., the heading, the heel and the seakeeping motion.
 ///
 /// Returns 0 on success, or a negative error code: -20 if a required pointer is null, -3 if the
 /// velocity type is unknown, or if a velocity pointer is given when it is not used.
@@ -328,13 +328,7 @@ pub extern "C" fn complete_sail_model_dynamic_set_motion(
         rust_model.lifting_line_simulation.line_force_model.rotation_type,
     );
 
-    let motion = MotionInput {
-        pose,
-        body_velocity,
-        reference_frame_velocity: None,
-    };
-
-    match rust_model.set_motion(motion) {
+    match rust_model.set_motion(MotionInput { pose, body_velocity }) {
         Ok(()) => 0,
         Err(error) => {
             set_last_error(error.code(), format!("{}: {}", function_name, error));

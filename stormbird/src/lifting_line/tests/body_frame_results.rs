@@ -109,7 +109,7 @@ fn run_with_snapshots(
 
         let freestream = vec![wind; simulation.get_freestream_velocity_points().len()];
 
-        let result = simulation.do_step(time, TIME_STEP, &freestream);
+        let result = simulation.do_step(time, TIME_STEP, &freestream, FrameVector::zero());
 
         let world_ctrl_points = FramePoint::slice_as_raw(
             &simulation.line_force_model.world_geometry.ctrl_points

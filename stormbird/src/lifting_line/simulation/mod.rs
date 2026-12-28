@@ -49,9 +49,9 @@ use crate::section_models::dynamic_stall::DynamicStallState;
 /// In the dynamic mode, the motion of the body that carries the wings is given once per time
 /// step, as a complete [`MotionInput`], with [`set_motion`](Simulation::set_motion) before
 /// [`do_step`](Simulation::do_step). The motion applies to the next time step only. If no motion
-/// is set before a time step, no motion relative to the reference frame is assumed: the pose and
-/// the reference frame velocity are kept. See the [motion module](crate::common_utils::motion) for
-/// the definitions.
+/// is set before a time step, no motion relative to the reference frame is assumed: the pose is
+/// kept. The reference frame velocity is given to each `do_step`, together with the freestream
+/// velocity. See the [motion module](crate::common_utils::motion) for the definitions.
 ///
 /// In the steady mode, the body is at rest relative to the reference frame, at the pose set with
 /// [`set_pose`](Simulation::set_pose), and the reference frame velocity is given to each
@@ -85,20 +85,15 @@ impl<M: SimulationMode> Simulation<M> {
 
     /// Creates the simulation from its parts. Used by the [`SimulationBuilder`].
     ///
-    /// In the dynamic mode, the dynamic state is created from the line force model and the initial
-    /// reference frame velocity, see [`DynamicState::new`]. In the steady mode, it does not exist,
-    /// and the reference frame velocity is not used.
+    /// In the dynamic mode, the dynamic state is created from the line force model, see
+    /// [`DynamicState::new`]. In the steady mode, it does not exist.
     pub(crate) fn from_parts(
         line_force_model: LineForceModel,
-        reference_frame_velocity: FrameVector<World>,
         wake_data: M::LiftingLineWake,
         frozen_wake: FrozenWake,
         solver: Solver,
     ) -> Self {
-        let dynamic_state = M::dynamic_only(|| DynamicState::new(
-            &line_force_model,
-            reference_frame_velocity,
-        ));
+        let dynamic_state = M::dynamic_only(|| DynamicState::new(&line_force_model));
 
         Self {
             line_force_model,

@@ -6,7 +6,6 @@
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
-use stormath::frame::FrameVector;
 
 use crate::common_utils::motion::{BodyVelocityInput, MotionInput, PoseInput};
 use crate::common_utils::simulation_mode::{SimulationMode, Steady, Dynamic};
@@ -173,11 +172,11 @@ fn ship_speed_is_the_reference_frame_velocity() {
 
     assert!(freestream.iter().all(|velocity| velocity.length() == 0.0));
 
-    model.do_step(0.0, 0.1, &no_wind, SHIP_VELOCITY);
+    let result = model.do_step(0.0, 0.1, &no_wind, SHIP_VELOCITY);
 
     // The default thrust direction is (-1, 0, 0), i.e., opposite of the default zero direction
     // vector, so the apparent wind from the ship velocity is along the zero direction vector
-    let reference_frame_velocity = model.lifting_line_simulation.reference_frame_velocity().raw();
+    let reference_frame_velocity = result.motion.reference_frame_velocity.raw();
 
     assert!((reference_frame_velocity - SpatialVector::new(-SHIP_VELOCITY, 0.0, 0.0)).length() < 1e-12);
 }
@@ -204,16 +203,6 @@ fn ship_velocity_is_horizontal_along_the_heading() {
         "U_ref: {:?}, expected: {:?}", reference_frame_velocity, expected
     );
     assert_eq!(reference_frame_velocity[2], 0.0);
-}
-
-#[test]
-fn motion_input_with_a_reference_frame_velocity_is_an_error() {
-    let mut model = model::<Dynamic>(None);
-
-    let motion = MotionInput::static_pose(PoseInput::Pose(model.lifting_line_simulation.line_force_model.pose))
-        .with_reference_frame_velocity(FrameVector::new(-5.0, 0.0, 0.0));
-
-    assert!(model.set_motion(motion).is_err());
 }
 
 fn relative_difference(a: SpatialVector, b: SpatialVector) -> Float {
@@ -415,7 +404,6 @@ fn controller_inputs_from_freestream_and_from_the_result_agree_with_motion() {
                 rotation_type,
             ),
             body_velocity: BodyVelocityInput::FiniteDifference,
-            reference_frame_velocity: None,
         }).unwrap();
 
         let freestream = model.freestream_velocity(&wind, time, time_step, SHIP_VELOCITY);

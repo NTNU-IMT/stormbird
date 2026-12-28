@@ -9,6 +9,9 @@ use cstormbird::lifting_line::simulation::*;
 use cstormbird::results::*;
 
 /// A quasi-steady setup with a single wing, used by most of the tests.
+/// No velocity of the reference frame, for the time steps where it is not relevant
+static ZERO_REFERENCE_FRAME_VELOCITY: [f64; 3] = [0.0; 3];
+
 const QUASI_STEADY_SETUP: &str = r#"{
     "line_force_model": {
         "wing_builders": [
@@ -148,7 +151,8 @@ fn a_time_step_produces_forces_on_the_sail() {
         0.0,
         1.0,
         freestream.as_ptr(),
-        freestream.len() / 3
+        freestream.len() / 3,
+        ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
     );
 
     assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
@@ -198,7 +202,8 @@ fn the_wing_angle_changes_the_forces() {
             0.0,
             1.0,
             freestream.as_ptr(),
-            nr_points
+            nr_points,
+            ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
         );
 
         assert!(!result.is_null());
@@ -249,7 +254,8 @@ fn the_velocity_of_the_sails_is_felt_as_a_change_in_the_inflow() {
         0.0,
         1.0,
         freestream.as_ptr(),
-        nr_points
+        nr_points,
+        ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
     );
 
     let mut force_without_motion = [0.0; 3];
@@ -269,8 +275,6 @@ fn the_velocity_of_the_sails_is_felt_as_a_change_in_the_inflow() {
             velocity.as_ptr(),
             zero.as_ptr(),
             false,
-            false,
-            std::ptr::null(),
         ),
         0
     );
@@ -280,7 +284,8 @@ fn the_velocity_of_the_sails_is_felt_as_a_change_in_the_inflow() {
         1.0,
         1.0,
         freestream.as_ptr(),
-        nr_points
+        nr_points,
+        ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
     );
 
     let mut force_with_motion = [0.0; 3];
@@ -319,8 +324,6 @@ fn force_with_heading_and_motion_velocity(
             linear_velocity.as_ptr(),
             angular_velocity.as_ptr(),
             in_body_fixed_frame,
-            false,
-            std::ptr::null(),
         ),
         0
     );
@@ -329,7 +332,8 @@ fn force_with_heading_and_motion_velocity(
     let nr_points = freestream.len() / 3;
 
     let result = lifting_line_simulation_dynamic_do_step(
-        simulation, 0.0, 1.0, freestream.as_ptr(), nr_points
+        simulation, 0.0, 1.0, freestream.as_ptr(), nr_points,
+        ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
     );
 
     assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
@@ -406,39 +410,29 @@ fn null_pointers_return_the_null_pointer_error_code() {
     let vector = [0.0; 3];
     let null_vector = std::ptr::null();
 
-    let calls: [(&str, *mut LiftingLineSimulationDynamic, [*const f64; 4], i32, bool); 5] = [
-        ("null simulation", null, [vector.as_ptr(); 4], STORMBIRD_BODY_VELOCITY_STATIC, false),
+    let calls: [(&str, *mut LiftingLineSimulationDynamic, [*const f64; 4], i32); 4] = [
+        ("null simulation", null, [vector.as_ptr(); 4], STORMBIRD_BODY_VELOCITY_STATIC),
         (
             "null translation",
             simulation,
             [null_vector, vector.as_ptr(), null_vector, null_vector],
-            STORMBIRD_BODY_VELOCITY_STATIC,
-            false
+            STORMBIRD_BODY_VELOCITY_STATIC
         ),
         (
             "null rotation",
             simulation,
             [vector.as_ptr(), null_vector, null_vector, null_vector],
-            STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE,
-            false
+            STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE
         ),
         (
             "null given velocity",
             simulation,
             [vector.as_ptr(), vector.as_ptr(), vector.as_ptr(), null_vector],
-            STORMBIRD_BODY_VELOCITY_GIVEN,
-            false
-        ),
-        (
-            "null reference frame velocity",
-            simulation,
-            [vector.as_ptr(), vector.as_ptr(), null_vector, null_vector],
-            STORMBIRD_BODY_VELOCITY_STATIC,
-            true
+            STORMBIRD_BODY_VELOCITY_GIVEN
         ),
     ];
 
-    for (description, simulation_pointer, [translation, rotation, linear, angular], velocity_type, set_reference) in calls {
+    for (description, simulation_pointer, [translation, rotation, linear, angular], velocity_type) in calls {
         stormbird_clear_last_error();
 
         let result = lifting_line_simulation_dynamic_set_motion(
@@ -449,8 +443,6 @@ fn null_pointers_return_the_null_pointer_error_code() {
             linear,
             angular,
             false,
-            set_reference,
-            null_vector,
         );
 
         assert_eq!(result, -STORMBIRD_ERROR_NULL_POINTER, "{}", description);
@@ -477,8 +469,6 @@ fn set_static_pose(
         std::ptr::null(),
         std::ptr::null(),
         false,
-        false,
-        std::ptr::null(),
     )
 }
 
@@ -499,8 +489,6 @@ fn invalid_motion_input_is_reported() {
         vector.as_ptr(),
         vector.as_ptr(),
         false,
-        false,
-        std::ptr::null(),
     );
 
     assert_eq!(result, -STORMBIRD_ERROR_INVALID_INPUT);
@@ -517,23 +505,6 @@ fn invalid_motion_input_is_reported() {
         std::ptr::null(),
         std::ptr::null(),
         false,
-        false,
-        std::ptr::null(),
-    );
-
-    assert_eq!(result, -STORMBIRD_ERROR_INVALID_INPUT);
-
-    // A reference frame velocity pointer when the value is not set
-    let result = lifting_line_simulation_dynamic_set_motion(
-        simulation,
-        vector.as_ptr(),
-        vector.as_ptr(),
-        STORMBIRD_BODY_VELOCITY_STATIC,
-        std::ptr::null(),
-        std::ptr::null(),
-        false,
-        false,
-        vector.as_ptr(),
     );
 
     assert_eq!(result, -STORMBIRD_ERROR_INVALID_INPUT);
@@ -550,7 +521,7 @@ fn invalid_motion_input_is_reported() {
 /// the reference frame, so a reference frame velocity along the flow should reduce the force, in
 /// the same way as a given velocity of the sails.
 fn reference_frame_velocity_is_felt_by_the_sails() {
-    let force_with = |reference_frame_velocity: Option<[f64; 3]>, given_velocity: Option<[f64; 3]>| {
+    let force_with = |reference_frame_velocity: [f64; 3], given_velocity: Option<[f64; 3]>| {
         let simulation = new_simulation(QUASI_STEADY_SETUP);
 
         let angles = [10.0_f64.to_radians()];
@@ -563,11 +534,6 @@ fn reference_frame_velocity_is_felt_by_the_sails() {
             None => (STORMBIRD_BODY_VELOCITY_STATIC, std::ptr::null(), std::ptr::null()),
         };
 
-        let (set_reference, reference) = match &reference_frame_velocity {
-            Some(velocity) => (true, velocity.as_ptr()),
-            None => (false, std::ptr::null()),
-        };
-
         assert_eq!(
             lifting_line_simulation_dynamic_set_motion(
                 simulation,
@@ -577,8 +543,6 @@ fn reference_frame_velocity_is_felt_by_the_sails() {
                 linear,
                 angular,
                 false,
-                set_reference,
-                reference,
             ),
             0,
             "{}", last_error_message().unwrap_or_default()
@@ -588,7 +552,7 @@ fn reference_frame_velocity_is_felt_by_the_sails() {
         let nr_points = freestream.len() / 3;
 
         let result = lifting_line_simulation_dynamic_do_step(
-            simulation, 0.0, 1.0, freestream.as_ptr(), nr_points
+            simulation, 0.0, 1.0, freestream.as_ptr(), nr_points, reference_frame_velocity.as_ptr()
         );
 
         assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
@@ -602,9 +566,9 @@ fn reference_frame_velocity_is_felt_by_the_sails() {
         force
     };
 
-    let with_reference_frame = force_with(Some([5.0, 0.0, 0.0]), None);
-    let with_given_velocity = force_with(None, Some([5.0, 0.0, 0.0]));
-    let without_motion = force_with(None, None);
+    let with_reference_frame = force_with([5.0, 0.0, 0.0], None);
+    let with_given_velocity = force_with([0.0; 3], Some([5.0, 0.0, 0.0]));
+    let without_motion = force_with([0.0; 3], None);
 
     for i in 0..3 {
         assert!(
@@ -624,7 +588,9 @@ fn a_wrong_number_of_freestream_velocity_points_is_reported() {
 
     let too_few = vec![0.0; 3 * 4];
 
-    let result = lifting_line_simulation_dynamic_do_step(simulation, 0.0, 1.0, too_few.as_ptr(), 4);
+    let result = lifting_line_simulation_dynamic_do_step(
+        simulation, 0.0, 1.0, too_few.as_ptr(), 4, ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
+    );
 
     assert!(result.is_null());
 
@@ -632,6 +598,29 @@ fn a_wrong_number_of_freestream_velocity_points_is_reported() {
 
     assert!(message.contains("4 points"), "message was: {}", message);
     assert!(message.contains("8 points"), "message was: {}", message);
+
+    lifting_line_simulation_dynamic_drop(simulation);
+}
+
+#[test]
+/// The reference frame velocity is required in every time step, so a null pointer is an error
+fn a_null_reference_frame_velocity_is_reported() {
+    let simulation = new_simulation(QUASI_STEADY_SETUP);
+
+    let freestream = uniform_freestream(simulation, [10.0, 0.0, 0.0]);
+
+    stormbird_clear_last_error();
+
+    let result = lifting_line_simulation_dynamic_do_step(
+        simulation, 0.0, 1.0, freestream.as_ptr(), freestream.len() / 3, std::ptr::null()
+    );
+
+    assert!(result.is_null());
+    assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_NULL_POINTER);
+
+    let message = last_error_message().expect("a failed call should store a message");
+
+    assert!(message.contains("reference frame velocity"), "message was: {}", message);
 
     lifting_line_simulation_dynamic_drop(simulation);
 }
@@ -681,7 +670,8 @@ fn induced_velocities_are_available_for_a_quasi_steady_wake() {
         0.0,
         1.0,
         freestream.as_ptr(),
-        freestream.len() / 3
+        freestream.len() / 3,
+        ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
     );
 
     assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
@@ -733,7 +723,8 @@ fn a_dynamic_simulation_needs_the_freestream_velocity_in_the_wake_as_well() {
         0.0,
         1.0,
         freestream.as_ptr(),
-        nr_points as usize
+        nr_points as usize,
+        ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
     );
 
     assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
@@ -868,8 +859,6 @@ fn results_are_converted_to_the_world_frame() {
             std::ptr::null(),
             std::ptr::null(),
             true,
-            false,
-            std::ptr::null(),
         ),
         0
     );
@@ -879,7 +868,8 @@ fn results_are_converted_to_the_world_frame() {
     let nr_points = freestream.len() / 3;
 
     let result = lifting_line_simulation_dynamic_do_step(
-        simulation, 0.0, 1.0, freestream.as_ptr(), nr_points
+        simulation, 0.0, 1.0, freestream.as_ptr(), nr_points,
+        ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
     );
 
     assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
@@ -960,7 +950,8 @@ fn a_restart_repeats_the_first_time_step() {
         let freestream = uniform_freestream(simulation, [-10.0, 0.0, 0.0]);
 
         let result = lifting_line_simulation_dynamic_do_step(
-            simulation, time, 0.1, freestream.as_ptr(), freestream.len() / 3
+            simulation, time, 0.1, freestream.as_ptr(), freestream.len() / 3,
+            ZERO_REFERENCE_FRAME_VELOCITY.as_ptr()
         );
 
         assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
@@ -1024,8 +1015,6 @@ fn result_contains_the_applied_motion() {
             linear_velocity.as_ptr(),
             angular_velocity.as_ptr(),
             true,
-            true,
-            reference_frame_velocity.as_ptr(),
         ),
         0
     );
@@ -1034,7 +1023,7 @@ fn result_contains_the_applied_motion() {
     let nr_points = freestream.len() / 3;
 
     let result = lifting_line_simulation_dynamic_do_step(
-        simulation, 0.7, 0.1, freestream.as_ptr(), nr_points
+        simulation, 0.7, 0.1, freestream.as_ptr(), nr_points, reference_frame_velocity.as_ptr()
     );
 
     assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
@@ -1120,7 +1109,7 @@ fn the_symmetry_plane_follows_the_body_and_invalid_conditions_are_reported() {
     assert_eq!(set_static_pose(simulation, [0.0, 0.0, 3.0], [0.0; 3]), 0);
 
     let freestream = uniform_freestream(simulation, [8.0, 2.0, 0.0]);
-    let result = lifting_line_simulation_dynamic_do_step(simulation, 0.0, 0.1, freestream.as_ptr(), freestream.len() / 3);
+    let result = lifting_line_simulation_dynamic_do_step(simulation, 0.0, 0.1, freestream.as_ptr(), freestream.len() / 3, ZERO_REFERENCE_FRAME_VELOCITY.as_ptr());
     assert!(!result.is_null(), "{}", last_error_message().unwrap_or_default());
     simulation_result_drop(result);
 

@@ -86,10 +86,10 @@ The functions that only exist for `CompleteSailModelSteady`:
 The functions that only exist for `CompleteSailModelDynamic`:
 
 - `complete_sail_model_dynamic_do_step` and `complete_sail_model_dynamic_do_multiple_steps`: time-domain simulations with the current sail settings.
-- `complete_sail_model_dynamic_set_motion`: the motion of the ship for the next time step (pose and body velocity, see `lifting_line_simulation_dynamic_set_motion`), without the reference frame velocity, which follows the ship speed.
+- `complete_sail_model_dynamic_set_motion`: the motion of the ship for the next time step (pose and body velocity, see `lifting_line_simulation_dynamic_set_motion`). The reference frame velocity follows the ship speed given to each call.
 - `complete_sail_model_dynamic_apply_controller_based_on_wind_condition`, `_based_on_freestream` and `_based_on_simulation_result`: updates of the sail settings with the controller.
 
-The ship velocity is given as a scalar ship speed in each call. The ship moves along the `thrust_direction` in the settings of the model (body axes), rotated with the current pose and projected onto the horizontal plane of the wind environment, so that it follows the heading, but not the roll and the pitch. The ship velocity is the velocity of the reference frame that the pose is relative to, which `*_reference_frame_velocity_from_ship_speed` returns. For a general velocity of the ship, e.g., from an external motion simulation, the steady state functions have versions that end with `_with_reference_frame_velocity`, which take the velocity as a vector of 3 doubles in world axes: `complete_sail_model_steady_simulate_with_reference_frame_velocity` and `complete_sail_model_steady_simulate_optimal_with_reference_frame_velocity`. In the time domain, a general reference frame velocity is set on a `LiftingLineSimulationDynamic` with `lifting_line_simulation_dynamic_set_motion`.
+The ship velocity is given as a scalar ship speed in each call. The ship moves along the `thrust_direction` in the settings of the model (body axes), rotated with the current pose and projected onto the horizontal plane of the wind environment, so that it follows the heading, but not the roll and the pitch. The ship velocity is the velocity of the reference frame that the pose is relative to, which `*_reference_frame_velocity_from_ship_speed` returns. For a general velocity of the ship, e.g., from an external motion simulation, the steady state functions have versions that end with `_with_reference_frame_velocity`, which take the velocity as a vector of 3 doubles in world axes: `complete_sail_model_steady_simulate_with_reference_frame_velocity` and `complete_sail_model_steady_simulate_optimal_with_reference_frame_velocity`. In the time domain, a general reference frame velocity is given to each `lifting_line_simulation_dynamic_do_step` of a `LiftingLineSimulationDynamic`.
 
 ```c
 #include "cstormbird.h"
@@ -175,7 +175,9 @@ The motion of the sails is set with `lifting_line_simulation_dynamic_set_motion`
 - `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE`: the velocity is computed from the change in the pose since the previous time step, over the time step given to `lifting_line_simulation_dynamic_do_step`.
 - `STORMBIRD_BODY_VELOCITY_GIVEN`: the linear and angular velocity are given, either in the body fixed coordinate system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the global coordinate system.
 
-The velocity of the reference frame, e.g., a constant ship velocity, can be set in the same call, and is kept until it is changed. A time step without a call to `lifting_line_simulation_dynamic_set_motion` keeps the previous pose, with no velocity relative to the reference frame.
+A time step without a call to `lifting_line_simulation_dynamic_set_motion` keeps the previous pose, with no velocity relative to the reference frame.
+
+The velocity of the reference frame, e.g., the velocity of a ship, is not part of the motion, but given to every `lifting_line_simulation_dynamic_do_step` as 3 doubles in world axes, next to the freestream velocity, in the same way as for `lifting_line_simulation_steady_solve`. It is not kept between the time steps.
 
 ```c
 LiftingLineSimulationDynamic *simulation = lifting_line_simulation_dynamic_new(setup_json_string);
@@ -185,15 +187,17 @@ double rotation[3] = {0.0, 0.0, 0.1};
 
 lifting_line_simulation_dynamic_set_motion(
     simulation, translation, rotation, STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE,
-    NULL, NULL, false, false, NULL
+    NULL, NULL, false
 );
 
 int nr_points = lifting_line_simulation_dynamic_get_number_of_freestream_velocity_points(simulation);
 double *freestream = malloc(3 * nr_points * sizeof(double));
 /* fill in the freestream velocity at each point, 3 doubles per point */
 
+double reference_frame_velocity[3] = {-5.0, 0.0, 0.0};
+
 SimulationResult *result = lifting_line_simulation_dynamic_do_step(
-    simulation, time, time_step, freestream, nr_points
+    simulation, time, time_step, freestream, nr_points, reference_frame_velocity
 );
 
 double force[3];
