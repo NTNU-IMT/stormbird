@@ -377,6 +377,7 @@ fn controller_rate_limit_limits_the_wing_angle_rate() {
             use_input_velocity_for_apparent_wind_direction: false,
         }),
         settings: Default::default(),
+        inflow_corrections: None,
     }.build::<Dynamic>().unwrap();
 
     let wind = WindCondition::new_constant(Float::to_radians(60.0), 8.0);

@@ -13,6 +13,7 @@ pub mod lifting_line;
 pub mod actuator_line;
 pub mod controller;
 pub mod wind;
+pub mod inflow_corrections;
 pub mod error;
 pub mod io_utils;
 pub mod elliptic_wing_theory;

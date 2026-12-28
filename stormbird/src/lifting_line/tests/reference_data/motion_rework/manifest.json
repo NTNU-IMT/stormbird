@@ -68,6 +68,30 @@
       "plan": "simulation_mode",
       "step": 2,
       "reason": "The time of a steady result is zero, instead of the controller iteration number. Only the time is changed, by editing the file; the values are unchanged."
+    },
+    {
+      "file": "bug6_corrections_with_ship_velocity_as_translation.json",
+      "plan": "inflow_corrections_rework",
+      "step": 2,
+      "reason": "The inflow corrections are interpolated on the magnitude factor and the angle, instead of the corrected vectors, between the tabulated apparent wind directions, and are applied at all freestream points (also the dynamic wake). The adapter moves the corrections out of the wind environment, with the Wendland weight and a width of 3 m, which gives exactly the tabulated values at the control points: with the old vector interpolation, the quasi-steady cases are unchanged."
+    },
+    {
+      "file": "bug11_corrections_with_heading_and_roll.json",
+      "plan": "inflow_corrections_rework",
+      "step": 2,
+      "reason": "The inflow corrections are interpolated on the magnitude factor and the angle, instead of the corrected vectors, between the tabulated apparent wind directions, and are applied at all freestream points (also the dynamic wake). The adapter moves the corrections out of the wind environment, with the Wendland weight and a width of 3 m, which gives exactly the tabulated values at the control points: with the old vector interpolation, the quasi-steady cases are unchanged."
+    },
+    {
+      "file": "csm_steady_state_identity_pose.json",
+      "plan": "inflow_corrections_rework",
+      "step": 2,
+      "reason": "The inflow corrections are interpolated on the magnitude factor and the angle, instead of the corrected vectors, between the tabulated apparent wind directions, and are applied at all freestream points (also the dynamic wake). The adapter moves the corrections out of the wind environment, with the Wendland weight and a width of 3 m, which gives exactly the tabulated values at the control points: with the old vector interpolation, the quasi-steady cases are unchanged."
+    },
+    {
+      "file": "csm_time_domain_controller_corrections_no_relative_motion.json",
+      "plan": "inflow_corrections_rework",
+      "step": 2,
+      "reason": "The inflow corrections are interpolated on the magnitude factor and the angle, instead of the corrected vectors, between the tabulated apparent wind directions, and are applied at all freestream points (also the dynamic wake). The adapter moves the corrections out of the wind environment, with the Wendland weight and a width of 3 m, which gives exactly the tabulated values at the control points: with the old vector interpolation, the quasi-steady cases are unchanged."
     }
   ]
 }

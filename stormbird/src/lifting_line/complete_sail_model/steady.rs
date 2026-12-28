@@ -9,6 +9,7 @@
 use stormath::frame::FrameVector;
 use stormath::{
     type_aliases::Float,
+    spatial_vector::SpatialVector,
     array_generation,
 };
 
@@ -40,6 +41,49 @@ impl CompleteSailModel<Steady> {
     /// other motion than the ship speed.
     pub fn set_pose(&mut self, pose: PoseInput) {
         self.lifting_line_simulation.set_pose(pose);
+    }
+
+    /// The freestream velocity of a steady simulation, in world axes, at the freestream velocity
+    /// points of the lifting line simulation: the steady part of the true wind from the wind
+    /// condition (without gusts), with the inflow corrections, if any, applied for a ship at rest
+    /// relative to the reference frame, with the reference frame velocity from the ship speed (see
+    /// [`apply_inflow_corrections`](CompleteSailModel::apply_inflow_corrections)).
+    ///
+    /// This is the freestream that [`simulate`](Self::simulate) gives to the simulation, with the
+    /// same arguments.
+    pub fn freestream_velocity(
+        &mut self,
+        wind_condition: &WindCondition,
+        ship_speed: Float,
+    ) -> Vec<SpatialVector> {
+        let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
+
+        self.freestream_velocity_with_reference_frame_velocity(wind_condition, reference_frame_velocity)
+    }
+
+    /// The same as [`freestream_velocity`](Self::freestream_velocity), but with a general velocity
+    /// of the ship, given as the reference frame velocity in world axes
+    pub fn freestream_velocity_with_reference_frame_velocity(
+        &mut self,
+        wind_condition: &WindCondition,
+        reference_frame_velocity: FrameVector<World>,
+    ) -> Vec<SpatialVector> {
+        let mut freestream_velocity = self.true_wind_velocity_internal(wind_condition, None);
+
+        if self.inflow_corrections.is_some() {
+            let line_force_model = &self.lifting_line_simulation.line_force_model;
+
+            let motion = AppliedMotion::at_rest(
+                line_force_model.pose,
+                line_force_model.rotation_type,
+                reference_frame_velocity,
+                line_force_model.nr_wings(),
+            );
+
+            self.apply_inflow_corrections(&mut freestream_velocity, &motion);
+        }
+
+        freestream_velocity
     }
 
     /// Runs multiple `simulate` calls with different loadings, and chooses
@@ -220,7 +264,9 @@ impl CompleteSailModel<Steady> {
     ) -> SimulationResult {
         let loading_used = controller_loading.clamp(0.0, 1.0);
 
-        let freestream_velocity = self.freestream_velocity_internal(wind_condition, None);
+        let freestream_velocity = self.freestream_velocity_with_reference_frame_velocity(
+            wind_condition, reference_frame_velocity
+        );
 
         // Apply initial controller settings based on the wind conditions alone, which neglects the
         // lift-induced velocities. This is only an initial guess, so the target output is used

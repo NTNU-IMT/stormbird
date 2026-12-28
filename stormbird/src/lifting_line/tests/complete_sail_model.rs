@@ -82,6 +82,7 @@ fn model<M: SimulationMode>(controller: Option<ControllerBuilder>) -> CompleteSa
         lifting_line_simulation: simulation_builder(),
         wind_environment: WindEnvironment::default(),
         controller,
+        inflow_corrections: None,
         settings: Default::default(),
     }.build().unwrap()
 }
@@ -96,6 +97,7 @@ fn controller_and_wind_environment_are_optional_in_json() {
         lifting_line_simulation: simulation_builder(),
         wind_environment: WindEnvironment::default(),
         controller: None,
+        inflow_corrections: None,
         settings: Default::default(),
     };
 
@@ -167,7 +169,7 @@ fn ship_speed_is_the_reference_frame_velocity() {
 
     let no_wind = WindCondition::new_constant(0.0, 0.0);
 
-    let freestream = model.freestream_velocity(&no_wind, 0.0);
+    let freestream = model.true_wind_velocity(&no_wind, 0.0);
 
     assert!(freestream.iter().all(|velocity| velocity.length() == 0.0));
 
@@ -241,6 +243,7 @@ fn steady_state_with_damping_converges_to_the_same_result() {
             },
             wind_environment: WindEnvironment::default(),
             controller: Some(effective_controller(damping_factor)),
+            inflow_corrections: None,
             settings: CompleteSailModelSettings {
                 max_controller_iterations: 200,
                 allowed_angle_error: 1e-5,
@@ -361,6 +364,7 @@ fn steady_state_result_matches_the_final_sail_settings() {
             ..controller_builder()
         }),
         settings: Default::default(),
+        inflow_corrections: None,
     };
 
     let mut model = builder.build::<Steady>().unwrap();
@@ -414,7 +418,7 @@ fn controller_inputs_from_freestream_and_from_the_result_agree_with_motion() {
             reference_frame_velocity: None,
         }).unwrap();
 
-        let freestream = model.freestream_velocity(&wind, time);
+        let freestream = model.freestream_velocity(&wind, time, time_step, SHIP_VELOCITY);
 
         let from_freestream = model.controller_inputs_from_freestream(
             time_step, loading, SHIP_VELOCITY, &freestream
@@ -519,6 +523,7 @@ fn model_with_added_mass<M: SimulationMode>() -> CompleteSailModel<M> {
         lifting_line_simulation,
         wind_environment: WindEnvironment::default(),
         controller: None,
+        inflow_corrections: None,
         settings: Default::default(),
     }.build().unwrap()
 }

@@ -364,7 +364,7 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
 
             if let Some(update) = controller {
                 if update.source == ControllerSource::Freestream {
-                    let freestream_velocity = model.freestream_velocity(wind_condition, time);
+                    let freestream_velocity = model.freestream_velocity(wind_condition, time, time_step, ship_speed);
 
                     model.apply_controller_based_on_freestream(
                         time, time_step, update.loading as Float, ship_speed, &freestream_velocity
@@ -387,6 +387,25 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
     }
 }
 
+/// The inflow corrections were in the wind environment when the cases were made. Since the inflow
+/// corrections rework (`plans/inflow_corrections_rework.md`), they are a separate part of the
+/// complete sail model, with a width. The Wendland weight with a width of one chord (3 m) gives
+/// exactly the tabulated values at the control points, as the sails are 16 m apart.
+fn move_inflow_corrections(setup: &mut Value) {
+    let Some(wind_environment) = setup.get_mut("wind_environment").and_then(|value| value.as_object_mut()) else {
+        return;
+    };
+
+    let Some(mut inflow_corrections) = wind_environment.remove("inflow_corrections") else {
+        return;
+    };
+
+    inflow_corrections["width"] = serde_json::json!(3.0);
+    inflow_corrections["weight_function"] = serde_json::json!("Wendland");
+
+    setup["inflow_corrections"] = inflow_corrections;
+}
+
 /// Runs a complete sail model case with a model in the given mode, where `run_step` runs the action
 /// of a step, with the wind condition and the ship speed of the step
 fn run_complete_sail_model_case_in_mode<M: SimulationMode>(
@@ -395,6 +414,7 @@ fn run_complete_sail_model_case_in_mode<M: SimulationMode>(
 ) -> Vec<StepOutputs> where Simulation<M>: SetMotion {
     let mut setup = case.setup.clone();
     prepare_line_force_model_setup(&mut setup["lifting_line_simulation"]["line_force_model"], case);
+    move_inflow_corrections(&mut setup);
 
     let mut model = CompleteSailModel::<M>::new_from_string(&setup.to_string())
         .unwrap_or_else(|e| panic!("Could not build the case {}: {:?}", case.name, e));

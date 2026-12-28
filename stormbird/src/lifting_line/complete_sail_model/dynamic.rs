@@ -43,6 +43,39 @@ impl CompleteSailModel<Dynamic> {
         self.lifting_line_simulation.set_motion(motion)
     }
 
+    /// The freestream velocity for the next time step, in world axes, at the freestream velocity
+    /// points of the lifting line simulation: the true wind from the wind condition at the given
+    /// time (see [`true_wind_velocity`](CompleteSailModel::true_wind_velocity)), with the inflow
+    /// corrections, if any, applied with the motion that the next time step will use (see
+    /// [`apply_inflow_corrections`](CompleteSailModel::apply_inflow_corrections)). The motion is
+    /// the pending motion input, with the reference frame velocity from the ship speed, see
+    /// [`Simulation::motion_preview`](crate::lifting_line::simulation::Simulation::motion_preview).
+    ///
+    /// This is the freestream that [`do_step`](Self::do_step) gives to the simulation, with the
+    /// same arguments.
+    pub fn freestream_velocity(
+        &mut self,
+        wind_condition: &WindCondition,
+        time: Float,
+        time_step: Float,
+        ship_speed: Float,
+    ) -> Vec<SpatialVector> {
+        let mut freestream_velocity = self.true_wind_velocity(wind_condition, time);
+
+        if self.inflow_corrections.is_some() {
+            let reference_frame_velocity = self.reference_frame_velocity_from_ship_speed(ship_speed);
+
+            let motion = self.lifting_line_simulation.motion_preview_with_reference_frame_velocity(
+                time_step,
+                reference_frame_velocity,
+            );
+
+            self.apply_inflow_corrections(&mut freestream_velocity, &motion);
+        }
+
+        freestream_velocity
+    }
+
     /// Simulate a condition for the sail, specified by a wind condition and a ship speed, from
     /// time zero to the end time
     pub fn do_multiple_steps(
@@ -78,7 +111,8 @@ impl CompleteSailModel<Dynamic> {
     /// [`set_motion`](CompleteSailModel::set_motion), if any, and the reference frame velocity
     /// from the ship speed (see
     /// [`reference_frame_velocity_from_ship_speed`](CompleteSailModel::reference_frame_velocity_from_ship_speed)),
-    /// with the pose of the time step. The controller is not applied.
+    /// with the pose of the time step, and the freestream from
+    /// [`freestream_velocity`](Self::freestream_velocity). The controller is not applied.
     pub fn do_step(
         &mut self,
         current_time: Float,
@@ -91,7 +125,9 @@ impl CompleteSailModel<Dynamic> {
         self.lifting_line_simulation
             .set_reference_frame_velocity_of_next_step(reference_frame_velocity);
 
-        let freestream_velocity = self.freestream_velocity(wind_condition, current_time);
+        let freestream_velocity = self.freestream_velocity(
+            wind_condition, current_time, time_step, ship_speed
+        );
 
         self.lifting_line_simulation.do_step(
             current_time,
@@ -110,7 +146,9 @@ impl CompleteSailModel<Dynamic> {
         ship_speed: Float,
         controller_loading: Float,
     ) {
-        let freestream_velocity = self.freestream_velocity(wind_condition, current_time);
+        let freestream_velocity = self.freestream_velocity(
+            wind_condition, current_time, time_step, ship_speed
+        );
 
         self.apply_controller_based_on_freestream(
             current_time,
@@ -121,9 +159,9 @@ impl CompleteSailModel<Dynamic> {
         );
     }
 
-    /// Updates the controller, based on the given freestream velocity (the true wind at the
-    /// freestream points, see [`freestream_velocity`](CompleteSailModel::freestream_velocity)) and
-    /// ship speed. Does nothing if there is no controller. The controller input is given by
+    /// Updates the controller, based on the given freestream velocity (the air velocity at the
+    /// freestream points, with the inflow corrections, see
+    /// [`freestream_velocity`](Self::freestream_velocity)) and ship speed. Does nothing if there is no controller. The controller input is given by
     /// [`controller_inputs_from_freestream`](Self::controller_inputs_from_freestream).
     pub fn apply_controller_based_on_freestream(
         &mut self,
@@ -144,11 +182,12 @@ impl CompleteSailModel<Dynamic> {
         self.update_controller(current_time, time_step, &controller_inputs);
     }
 
-    /// The controller input from the given freestream velocity (the true wind at the freestream
-    /// points) and ship speed, for the next time step.
+    /// The controller input from the given freestream velocity (the air velocity at the freestream
+    /// points, with the inflow corrections, see [`freestream_velocity`](Self::freestream_velocity))
+    /// and ship speed, for the next time step.
     ///
     /// The input is measured on the felt freestream velocity at the control points, without the
-    /// induced velocities, with the inflow corrections, if any, and with the motion that the next
+    /// induced velocities, and with the motion that the next
     /// time step will use: the pending motion input (see
     /// [`Simulation::motion_preview`](crate::lifting_line::simulation::Simulation::motion_preview)), with the reference
     /// frame velocity from the ship speed, and the wing angle rates from the current local wing

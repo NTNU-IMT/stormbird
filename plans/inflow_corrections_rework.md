@@ -6,8 +6,9 @@ Branch: `v0.15.0_inflow_corrections` (from `v0.15.0_induced_velocity`). Order of
 Rust core library first, then the interfaces (stormbird_setup, pystormbird, cstormbird, FMUs).
 Book changes are **not** made here; they are listed in `book_v0.15.0_updates.md`.
 
-**Status: draft.** The velocity that is corrected is decided (see [Decisions](#decisions)); the
-other [open questions](#open-questions) are waiting for the user.
+**Status: in progress.** All questions are decided (see [Decisions](#decisions)); the
+[open questions](#open-questions) are kept for the record. Where the implementation differs from
+the proposal in [Design](#design-proposal), the decisions and the steps are the source of truth.
 
 ## Goal
 
@@ -313,9 +314,51 @@ Settled with the user (2026-12-28):
    dependence on the body origin is small in practice (the sails are set up with the body origin
    of the ship), and is only documented.
 
-## Steps (after the decisions)
+2. **The parts communicate through the velocity**, and do not know about each other unless
+   necessary (question 1: option A). The corrections are applied to the freestream by the complete
+   sail model; the simulation and the line force model know nothing about them. Following this,
+   the builder does **not** take a `LineForceModel`: `InflowCorrectionsBuilder::build` takes the
+   span lines of each sail (`&[Vec<[SpatialVector; 2]>]`), and the complete sail model gives the
+   reference span lines of its line force model.
+3. **The pose** (question 2): the structure has its own pose, with a generic setter
+   (`set_pose`, plus `update(pose, linear_velocity, ctrl_points_air_velocity)`), so that it can be
+   used from custom scripts, where the user keeps the poses in sync. The complete sail model always
+   syncs it with the line force model (the pose of the motion of the step); no frame setting and
+   no external pose there. One pose.
+4. **The weight** (question 3): both the Gaussian (default) and the compactly supported Wendland
+   C² function, as `weight_function: Gaussian | Wendland`. The `width` is in meters in the
+   structure (σ for the Gaussian, the support radius for Wendland), and is a **required** field in
+   Rust, so there is no Rust default to conflict with. stormbird_setup gives a default of one chord
+   length when it sets up the corrections.
+5. **Interpolation** (question 4): the magnitude factor and the angle are interpolated, not the
+   vectors.
+6. **The apparent wind direction** (question 5): interpolated from the uncorrected air velocity at
+   the control points, as before.
+7. **Names** (question 6): as proposed. The tables are in `inflow_corrections::tables`, the
+   weight in `inflow_corrections::weight`.
+8. **Interfaces** (question 7): no standalone handle in cstormbird and no changes in the FMUs
+   beyond what the complete sail model needs; pystormbird gets direct access to the structure; a
+   dedicated part in stormbird_setup.
+9. **Results** (question 8): no export of the correction field for now.
 
-### Step 1: the standalone structure `[ ]`
+## Implementation notes
+
+- Complete sail model API: `true_wind_velocity(wind_condition, time)` (generic, the true wind);
+  `apply_inflow_corrections(&mut freestream, &motion)` (generic, with the pose and the total
+  linear body velocity of the motion); dynamic `freestream_velocity(wind_condition, time,
+  time_step, ship_speed)` (true wind + corrections with the motion preview); steady
+  `freestream_velocity(wind_condition, ship_speed)` and
+  `freestream_velocity_with_reference_frame_velocity` (steady wind + corrections at rest).
+- Verification: with the old vector interpolation (temporary switch, not committed), the three
+  quasi-steady reference cases of the motion rework with corrections reproduce the old reference
+  within the harness tolerance (Wendland, width 3 m, sails 16 m apart), so the field is exact at
+  the control points and the pose and linear velocity are handled as before. Only the dynamic-wake
+  case differs in addition, as its wake points are corrected now. The four references are
+  regenerated with the parameter interpolation, recorded in `manifest.json`.
+
+## Steps
+
+### Step 1: the standalone structure `[x]`
 
 - New module `inflow_corrections/` with the builder, the tables, the field and the state, moved
   from `wind/inflow_corrections.rs`.
@@ -323,7 +366,7 @@ Settled with the user (2026-12-28):
   from the wings; a rotated pose gives the rotated field; `V` is respected (an air velocity equal
   to the ship velocity is not changed); direction lookup as now; checks of the input.
 
-### Step 2: the complete sail model, and removal from the line force model and wind environment `[ ]`
+### Step 2: the complete sail model, and removal from the line force model and wind environment `[x]`
 
 - Member and JSON field in the complete sail model, application on all freestream points with
   the pose and velocity of the step (per the answer to question 1), the pose setter (question 2).
@@ -346,8 +389,9 @@ Settled with the user (2026-12-28):
 
 ### Step 4: C interface and FMUs `[ ]`
 
-- cstormbird and the FMUs as in question 7, with change logs, and the FMU reference data
-  (`generate_fmu_cases.py`).
+- Only what the complete sail model changes need (decision 8): the new `freestream_velocity`
+  arguments in cstormbird, the FMUs applying the corrections to their freestream, and the JSON
+  location in the FMU reference data (`generate_fmu_cases.py`), with change logs.
 
 ### Step 5: clean-up `[ ]`
 

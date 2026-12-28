@@ -14,7 +14,6 @@ use serde::{Serialize, Deserialize};
 use serde_json;
 
 use crate::error::Error;
-use super::inflow_corrections::InflowCorrections;
 use super::wind_condition::WindCondition;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,12 +44,6 @@ pub struct WindEnvironment {
     /// a model for the atmospheric boundary, for instance to allow the sails to be defined in a 
     /// different coordinate system than using the water plane as z=0.0
     pub water_plane_height: Float,
-    #[serde(default)]
-    /// Optional empirical inflow corrections to use when calculating the effective inflow to each 
-    /// sail. They are defined in the body frame, i.e., relative to the ship, see
-    /// [`InflowCorrections`]. Used by the complete sail model, which gives them to the line force
-    /// model.
-    pub inflow_corrections: Option<InflowCorrections>,
 }
 
 impl Default for WindEnvironment {
@@ -60,7 +53,6 @@ impl Default for WindEnvironment {
             wind_rotation_axis: Self::default_wind_rotation_axis(),
             zero_direction_vector: Self::default_zero_direction_vector(),
             water_plane_height: 0.0,
-            inflow_corrections: None
         }
     }
 }
@@ -198,7 +190,7 @@ impl WindEnvironment {
     /// direction is measured from the `zero_direction_vector`, around the `wind_rotation_axis`.
     ///
     /// **Note**: this is the direction relative to the world axes. The
-    /// [inflow corrections](super::inflow_corrections::InflowCorrections) are looked up with a
+    /// [inflow corrections](crate::inflow_corrections::InflowCorrections) are looked up with a
     /// direction relative to the ship, in the body frame.
     pub fn apparent_wind_direction_from_condition_and_linear_velocity(
         &self,

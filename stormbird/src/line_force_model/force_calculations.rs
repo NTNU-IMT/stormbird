@@ -146,24 +146,16 @@ impl LineForceModel {
     }
 
     /// The felt freestream velocity at the control points, from the air velocity at the control
-    /// points. This is the velocity that the solver, the controller and the inflow checks use.
+    /// points. This is the velocity that the solver, the controller and the inflow checks use. See
+    /// [`felt_freestream_velocity`](LineForceModel::felt_freestream_velocity).
     ///
-    /// It is the [felt freestream velocity](LineForceModel::felt_freestream_velocity), with the
-    /// [inflow corrections](LineForceModel::inflow_corrections), if any, applied to the
-    /// translational part, before the velocity from the rotation of the body and the wings is
-    /// subtracted:
-    ///
-    /// ```text
-    /// u_felt_B = C(Rᵀ u_air_W − v_B) − ω_B × x_B − ω_k a_k × (x_B − p_k)
-    /// ```
-    ///
-    /// The corrections model the disturbance from the ship, so they are looked up with the
-    /// apparent wind direction of the translational part, relative to the ship (see
-    /// [`InflowCorrections`]).
+    /// Empirical corrections of the air velocity, e.g., the
+    /// [inflow corrections](crate::inflow_corrections), are applied to the air velocity before it
+    /// is given here.
     ///
     /// # Arguments
-    /// * `air_velocity` - the air velocity relative to the ground (the true wind) at each control
-    ///   point, in world axes
+    /// * `air_velocity` - the air velocity relative to the ground at each control point, in world
+    ///   axes
     /// * `motion` - the motion of the time step, with the total velocity of the body in body axes,
     ///   and the wing angle rates
     pub fn felt_ctrl_points_freestream_velocity(
@@ -173,43 +165,13 @@ impl LineForceModel {
     ) -> Vec<FrameVector<Body>> {
         let wing_indices = self.ctrl_points_wing_indices();
 
-        let Some(inflow_corrections) = &self.inflow_corrections else {
-            return self.felt_freestream_velocity(
-                &self.body_geometry.ctrl_points, &wing_indices, air_velocity, motion
-            );
-        };
-
-        let to_body = self.pose.inverse().rotation_matrix();
-
-        let mut translational_velocity: Vec<SpatialVector> = air_velocity.iter()
-            .map(|air| to_body.apply(air.raw()) - motion.body_velocity.linear.raw())
-            .collect();
-
-        // The heights are measured on the reference geometry, so that they do not depend on the
-        // motion or the wing angles
-        let reference_ctrl_points: Vec<SpatialVector> = self.reference_span_lines.iter()
-            .map(|line| line.ctrl_point().raw())
-            .collect();
-
-        inflow_corrections.correct_velocity(
-            &mut translational_velocity,
-            &reference_ctrl_points,
-            &self.wing_indices,
-        );
-
-        translational_velocity.iter()
-            .zip(&self.body_geometry.ctrl_points)
-            .zip(wing_indices)
-            .map(|((velocity, point), wing_index)| {
-                FrameVector::from_raw(*velocity) -
-                    self.rotational_motion_velocity(*point, wing_index, motion)
-            })
-            .collect()
+        self.felt_freestream_velocity(
+            &self.body_geometry.ctrl_points, &wing_indices, air_velocity, motion
+        )
     }
 
     /// The [felt freestream velocity](LineForceModel::felt_freestream_velocity) at the span
-    /// points, from the air velocity at the span points. The inflow corrections are not applied,
-    /// as they are defined at the control points.
+    /// points, from the air velocity at the span points.
     pub fn felt_span_points_freestream_velocity(
         &self,
         air_velocity: &[FrameVector<World>],

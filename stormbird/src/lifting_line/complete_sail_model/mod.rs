@@ -26,7 +26,7 @@ pub mod dynamic;
 
 use std::marker::PhantomData;
 
-use stormath::frame::FrameVector;
+use stormath::frame::{FramePoint, FrameVector};
 use crate::common_utils::frames::{Body, World};
 use crate::common_utils::motion::AppliedMotion;
 use crate::common_utils::simulation_mode::SimulationMode;
@@ -43,6 +43,7 @@ use crate::controller::{
     measurements::SpanwiseMeasurement,
 };
 use crate::line_force_model::LineForceModel;
+use crate::inflow_corrections::InflowCorrections;
 
 use crate::common_utils::results::simulation::SimulationResult;
 
@@ -59,8 +60,13 @@ use crate::line_force_model::wing_internal_state::WingInternalState;
 #[derive(Debug, Clone)]
 /// Collection of the necessary functionality to simulate a *complete sail system* using the lifting
 /// line model. This means combining a lifting line model of the sails with a model of the wind
-/// environment and an optional control system that adjust the control parameters of the sails
-/// based on the wind conditions.
+/// environment, optional empirical corrections of the inflow for the disturbances from the ship,
+/// and an optional control system that adjust the control parameters of the sails based on the
+/// wind conditions.
+///
+/// The parts only communicate through the velocity: the freestream that is given to the lifting
+/// line simulation is the true wind from the wind environment, corrected with the inflow
+/// corrections, see [`apply_inflow_corrections`](Self::apply_inflow_corrections).
 ///
 /// The type parameter is the [simulation mode](crate::common_utils::simulation_mode): the steady
 /// methods are only available for `CompleteSailModel<Steady>`, and the time-domain methods only for
@@ -74,6 +80,10 @@ pub struct CompleteSailModel<M: SimulationMode> {
     /// local wing angles and internal states that are set directly on the model, and the controller
     /// loading has no effect.
     pub controller: Option<Controller<M>>,
+    /// Optional empirical corrections of the inflow to the sails, for the disturbances from the
+    /// ship. They always follow the pose of the line force model, and are applied to the freestream
+    /// at all freestream points, see [`apply_inflow_corrections`](Self::apply_inflow_corrections).
+    pub inflow_corrections: Option<InflowCorrections>,
     /// Settings that are specific to the complete sail model
     pub settings: CompleteSailModelSettings,
     /// Spanwise measurement used for the flow measurements when there is no controller
@@ -168,20 +178,21 @@ impl<M: SimulationMode> CompleteSailModel<M> {
     /// Returns the true wind, i.e., the air velocity relative to the ground, in world axes, at the
     /// freestream velocity points of the lifting line simulation (see
     /// [`get_freestream_velocity_points`](LiftingLineSimulation::get_freestream_velocity_points)),
-    /// from the given wind condition. This is the freestream input to the simulation. The ship
-    /// speed, the motion and the inflow corrections are applied in the simulation.
-    pub fn freestream_velocity(
+    /// from the given wind condition, without the inflow corrections. The freestream that is given
+    /// to the simulation is the true wind with the inflow corrections applied, see
+    /// [`apply_inflow_corrections`](Self::apply_inflow_corrections), and the `freestream_velocity`
+    /// methods of each mode.
+    pub fn true_wind_velocity(
         &self,
         wind_condition: &WindCondition,
         time: Float,
     ) -> Vec<SpatialVector> {
-        self.freestream_velocity_internal(wind_condition, Some(time))
+        self.true_wind_velocity_internal(wind_condition, Some(time))
     }
 
-    /// Returns the freestream velocity, see [`freestream_velocity`](Self::freestream_velocity).
-    /// If the time is `None`, only the steady part of the wind condition is used, i.e., without
-    /// gusts.
-    fn freestream_velocity_internal(
+    /// Returns the true wind, see [`true_wind_velocity`](Self::true_wind_velocity). If the time is
+    /// `None`, only the steady part of the wind condition is used, i.e., without gusts.
+    pub(super) fn true_wind_velocity_internal(
         &self,
         wind_condition: &WindCondition,
         time: Option<Float>,
@@ -199,6 +210,55 @@ impl<M: SimulationMode> CompleteSailModel<M> {
                 ),
             })
             .collect()
+    }
+
+    /// Applies the inflow corrections, if any, to the air velocity at the freestream velocity
+    /// points of the lifting line simulation, in place. Does nothing without inflow corrections.
+    ///
+    /// The corrections follow the pose of the motion, which is the pose of the line force model in
+    /// the step that the freestream is for, and act on the air velocity relative to the total linear
+    /// velocity of the body in the motion, however that velocity is given (the reference frame
+    /// velocity, a changing translation, or a given body velocity). The velocity from the rotation
+    /// of the body is not corrected. The apparent wind direction of each sail is updated from the
+    /// uncorrected velocity at the control points.
+    ///
+    /// # Arguments
+    /// * `freestream_velocity` - the air velocity relative to the ground, in world axes, at the
+    ///   points of [`get_freestream_velocity_points`](LiftingLineSimulation::get_freestream_velocity_points)
+    /// * `motion` - the motion of the step that the freestream is for
+    ///
+    /// # Panics
+    /// If there is not one velocity for each freestream point.
+    pub fn apply_inflow_corrections(
+        &mut self,
+        freestream_velocity: &mut [SpatialVector],
+        motion: &AppliedMotion,
+    ) {
+        let Some(inflow_corrections) = &mut self.inflow_corrections else {
+            return;
+        };
+
+        let points = self.lifting_line_simulation.get_freestream_velocity_points();
+
+        assert_eq!(
+            points.len(), freestream_velocity.len(),
+            "The freestream velocity must be given at each freestream velocity point"
+        );
+
+        let nr_ctrl_points = self.lifting_line_simulation.line_force_model.nr_span_lines();
+
+        let linear_velocity = motion.pose.apply_vector(motion.body_velocity.linear);
+
+        inflow_corrections.update(
+            motion.pose,
+            linear_velocity,
+            FrameVector::slice_from_raw(&freestream_velocity[0..nr_ctrl_points]),
+        );
+
+        inflow_corrections.correct_velocity(
+            FramePoint::slice_from_raw(&points),
+            FrameVector::slice_from_raw_mut(freestream_velocity),
+        );
     }
 
     /// Returns the flow conditions measured on each sail for the given simulation result, in the
