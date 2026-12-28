@@ -294,3 +294,83 @@ class LineForceModelBuilder(StormbirdSetupBaseModel):
             raise ValueError("The mean chord length requires wings with a span larger than zero")
 
         return sum(self.projected_areas()) / total_span
+
+    def minimum_distance_between_wings(self) -> float | None:
+        '''
+        The smallest distance between the line segments of two different wings, from the section
+        points, or `None` if there are less than two wings. The local wing angles are not included,
+        as the line segments are the span lines of the wings before they are rotated.
+        '''
+        if len(self.wing_builders) < 2:
+            return None
+
+        segments = [
+            [
+                (wing.section_points[i], wing.section_points[i + 1])
+                for i in range(len(wing.section_points) - 1)
+            ]
+            for wing in self.wing_builders
+        ]
+
+        return min(
+            _distance_between_segments(segment_a, segment_b)
+            for index_a, segments_a in enumerate(segments)
+            for segments_b in segments[index_a + 1:]
+            for segment_a in segments_a
+            for segment_b in segments_b
+        )
+
+
+def _distance_between_segments(
+    segment_a: tuple[SpatialVector, SpatialVector],
+    segment_b: tuple[SpatialVector, SpatialVector]
+) -> float:
+    '''
+    The smallest distance between two line segments, from the closest points on the segments, see
+    Ericson (2005), Real-Time Collision Detection, section 5.1.9.
+    '''
+    p1, q1 = segment_a
+    p2, q2 = segment_b
+
+    d1 = q1 - p1
+    d2 = q2 - p2
+    r = p1 - p2
+
+    a = d1.dot(d1)
+    e = d2.dot(d2)
+    f = d2.dot(r)
+
+    def clamp(value: float) -> float:
+        return min(max(value, 0.0), 1.0)
+
+    if a == 0.0 and e == 0.0:
+        return r.length()
+
+    if a == 0.0:
+        s = 0.0
+        t = clamp(f / e)
+    else:
+        c = d1.dot(r)
+
+        if e == 0.0:
+            t = 0.0
+            s = clamp(-c / a)
+        else:
+            b = d1.dot(d2)
+            denominator = a * e - b * b
+
+            # Parallel segments: any s, here the start of the first segment
+            s = clamp((b * f - c * e) / denominator) if denominator > 0.0 else 0.0
+            t = (b * s + f) / e
+
+            if t < 0.0:
+                t = 0.0
+                s = clamp(-c / a)
+            elif t > 1.0:
+                t = 1.0
+                s = clamp((b - c) / a)
+
+    closest_a = p1 + d1 * s
+    closest_b = p2 + d2 * t
+
+    return (closest_a - closest_b).length()

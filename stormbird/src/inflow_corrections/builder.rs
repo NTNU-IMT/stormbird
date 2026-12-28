@@ -15,7 +15,6 @@ use crate::error::Error;
 
 use super::InflowCorrections;
 use super::tables::InflowCorrectionsSingleDirection;
-use super::weight::WeightFunction;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,12 +26,11 @@ pub struct InflowCorrectionsBuilder {
     /// The corrections for each apparent wind direction
     pub corrections: Vec<InflowCorrectionsSingleDirection>,
     /// The width of the region around each sail where the corrections are applied, in meters,
-    /// see the [`weight_function`](Self::weight_function)
+    /// i.e., the distance from the span lines of a sail where the weight of its corrections
+    /// becomes zero, see [`wendland_weight`](super::weight::wendland_weight). Should be smaller
+    /// than the distance between the sails, so that the corrections are exactly the tabulated
+    /// values at the control points.
     pub width: Float,
-    /// The function that gives the weight of the corrections of a sail from the distance to the
-    /// sail. The default is a Gaussian.
-    #[serde(default)]
-    pub weight_function: WeightFunction,
     /// The direction, in the frame of the corrections, where the apparent wind direction is zero.
     /// The default is `(1, 0, 0)`, so that a head wind on a ship that sails in the negative
     /// x-direction has an apparent wind direction of zero.
@@ -157,7 +155,6 @@ impl InflowCorrectionsBuilder {
             apparent_wind_directions: self.apparent_wind_directions.clone(),
             corrections: self.corrections.clone(),
             width: self.width,
-            weight_function: self.weight_function,
             reference_direction: self.reference_direction,
             rotation_axis: self.rotation_axis,
             apparent_wind_reference_height: self.apparent_wind_reference_height,

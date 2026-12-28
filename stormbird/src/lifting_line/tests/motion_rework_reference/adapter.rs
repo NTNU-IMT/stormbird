@@ -389,8 +389,8 @@ fn run_complete_sail_model_case(case: &Case) -> Vec<StepOutputs> {
 
 /// The inflow corrections were in the wind environment when the cases were made. Since the inflow
 /// corrections rework (`plans/inflow_corrections_rework.md`), they are a separate part of the
-/// complete sail model, with a width. The Wendland weight with a width of one chord (3 m) gives
-/// exactly the tabulated values at the control points, as the sails are 16 m apart.
+/// complete sail model, with a width. A width of one chord (3 m) gives exactly the tabulated
+/// values at the control points, as the sails are 16 m apart.
 fn move_inflow_corrections(setup: &mut Value) {
     let Some(wind_environment) = setup.get_mut("wind_environment").and_then(|value| value.as_object_mut()) else {
         return;
@@ -401,7 +401,6 @@ fn move_inflow_corrections(setup: &mut Value) {
     };
 
     inflow_corrections["width"] = serde_json::json!(3.0);
-    inflow_corrections["weight_function"] = serde_json::json!("Wendland");
 
     setup["inflow_corrections"] = inflow_corrections;
 }

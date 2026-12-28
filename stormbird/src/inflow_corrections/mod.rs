@@ -11,10 +11,11 @@
 //! without any sails present, or tuned from force measurements of sails on a real ship.
 //!
 //! The values are tabulated for each sail as functions of the height and the apparent wind
-//! direction, and are extended to any point in space with a [weight](weight::WeightFunction) that
-//! is one at the span line of the sail, and goes smoothly to zero away from it. The corrected
-//! velocity is therefore the same as the tabulated correction at the control points of the sails,
-//! and goes smoothly to the uncorrected velocity away from them, e.g., in the wake.
+//! direction, and are extended to any point in space with a [weight](weight::wendland_weight) that
+//! is one at the span line of the sail, and goes smoothly to exactly zero at the distance `width`
+//! from it. The corrected velocity is therefore the same as the tabulated correction at the
+//! control points of the sails, as long as the other sails are at least the width away, and goes
+//! smoothly to the uncorrected velocity away from them, e.g., in the wake.
 //!
 //! # Frame and motion
 //!
@@ -81,7 +82,7 @@ use stormath::rotation::Quaternion;
 use crate::common_utils::frames::{Body, World, Pose};
 
 use tables::InflowCorrectionsSingleDirection;
-use weight::WeightFunction;
+use weight::wendland_weight;
 
 pub use builder::InflowCorrectionsBuilder;
 
@@ -102,10 +103,9 @@ pub struct InflowCorrections {
     pub apparent_wind_directions: Vec<Float>,
     /// The corrections for each apparent wind direction
     pub corrections: Vec<InflowCorrectionsSingleDirection>,
-    /// The width of the region around each sail where the corrections are applied, in meters
+    /// The width of the region around each sail where the corrections are applied, in meters,
+    /// i.e., the distance from the span lines where the weight becomes zero
     pub width: Float,
-    /// The function that gives the weight of the corrections of a sail
-    pub weight_function: WeightFunction,
     /// The direction, in the frame of the corrections, where the apparent wind direction is zero
     pub reference_direction: SpatialVector,
     /// The axis, in the frame of the corrections, that the apparent wind direction is measured
@@ -337,7 +337,7 @@ impl InflowCorrections {
                     .map(|[start, end]| distance_to_segment(point.raw(), *start, *end))
                     .fold(Float::INFINITY, Float::min);
 
-                self.weight_function.weight(distance, self.width)
+                wendland_weight(distance, self.width)
             })
             .collect()
     }

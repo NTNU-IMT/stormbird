@@ -34,7 +34,6 @@ fn builder() -> InflowCorrectionsBuilder {
         apparent_wind_directions: vec![0.0, 0.5 * PI],
         corrections: vec![single_direction(0.8, 0.05), single_direction(1.2, -0.1)],
         width: 3.0,
-        weight_function: WeightFunction::Gaussian,
         reference_direction: InflowCorrectionsBuilder::default_reference_direction(),
         rotation_axis: InflowCorrectionsBuilder::default_rotation_axis(),
         apparent_wind_reference_height: InflowCorrectionsBuilder::default_apparent_wind_reference_height(),
@@ -73,7 +72,6 @@ fn defaults_are_read_from_json() {
     assert_eq!(builder.reference_direction, SpatialVector::new(1.0, 0.0, 0.0));
     assert_eq!(builder.rotation_axis, SpatialVector::new(0.0, 0.0, -1.0));
     assert_eq!(builder.apparent_wind_reference_height, 10.0);
-    assert_eq!(builder.weight_function, WeightFunction::Gaussian);
 
     let corrections = builder.build(&[sail_lines(0.0)]).unwrap();
 
@@ -205,69 +203,74 @@ fn apparent_wind_direction_is_interpolated_at_the_reference_height() {
 }
 
 #[test]
-/// Away from the sail, the correction goes smoothly to no correction
+/// Away from the sail, the correction goes smoothly to no correction, which is reached at the
+/// width
 fn corrections_go_to_zero_away_from_the_sail() {
-    for weight_function in [WeightFunction::Gaussian, WeightFunction::Wendland] {
-        let corrections = InflowCorrectionsBuilder { weight_function, ..builder() }
-            .build(&[sail_lines(0.0)])
-            .unwrap();
+    let corrections = single_sail();
 
-        // Downstream from the middle of the sail, above the tip and below the root
-        for (start, direction) in [
-            (SpatialVector::new(0.0, 0.0, 15.0), SpatialVector::new(1.0, 0.0, 0.0)),
-            (SpatialVector::new(0.0, 0.0, 30.0), SpatialVector::new(0.0, 0.0, 1.0)),
-            (SpatialVector::new(0.0, 0.0, 0.0), SpatialVector::new(0.0, 0.0, -1.0)),
-        ] {
-            let mut previous_deviation = Float::INFINITY;
+    let width = corrections.width;
 
-            for i in 0..=60 {
-                let point = FramePoint::from_raw(start + 0.25 * i as Float * direction);
+    // Downstream from the middle of the sail, above the tip and below the root
+    for (start, direction) in [
+        (SpatialVector::new(0.0, 0.0, 15.0), SpatialVector::new(1.0, 0.0, 0.0)),
+        (SpatialVector::new(0.0, 0.0, 30.0), SpatialVector::new(0.0, 0.0, 1.0)),
+        (SpatialVector::new(0.0, 0.0, 0.0), SpatialVector::new(0.0, 0.0, -1.0)),
+    ] {
+        let mut previous_deviation = Float::INFINITY;
 
-                let (magnitude, angle) = corrections.local_correction(point);
+        for i in 0..=60 {
+            let distance = 0.1 * i as Float;
 
-                let deviation = (magnitude - 1.0).abs() + angle.abs();
+            let point = FramePoint::from_raw(start + distance * direction);
 
-                assert!(deviation <= previous_deviation + 1e-12, "{:?}: not decreasing", weight_function);
+            let (magnitude, angle) = corrections.local_correction(point);
 
-                previous_deviation = deviation;
+            let deviation = (magnitude - 1.0).abs() + angle.abs();
+
+            assert!(deviation <= previous_deviation + 1e-12, "not decreasing at {}", distance);
+
+            if distance >= 1.001 * width {
+                assert_eq!(deviation, 0.0, "not zero at {}", distance);
+            } else if distance <= 0.999 * width {
+                assert!(deviation > 0.0, "zero at {}", distance);
             }
 
-            // 15 m, i.e., 5 widths, away
-            assert!(previous_deviation < 1e-5, "{:?}: {}", weight_function, previous_deviation);
+            previous_deviation = deviation;
         }
-
-        // Far away, the velocity is not changed at all
-        let velocity = FrameVector::new(3.0, -7.0, 1.0);
-
-        let far_away = corrections.corrected_velocity(FramePoint::new(200.0, 0.0, 15.0), velocity);
-
-        assert!((far_away - velocity).length() < tolerance(1e-12, 1e-5));
     }
+
+    // Away from the sail, the velocity is not changed at all
+    let velocity = FrameVector::new(3.0, -7.0, 1.0);
+
+    let far_away = corrections.corrected_velocity(FramePoint::new(200.0, 0.0, 15.0), velocity);
+
+    assert!((far_away - velocity).length() < tolerance(1e-12, 1e-5));
+}
+
+/// Corrections for two sails, where the second has a large correction that is constant in height
+fn two_sails(distance: Float) -> InflowCorrections {
+    let mut two_sails_builder = builder();
+
+    for corrections in &mut two_sails_builder.corrections {
+        corrections.height_values = [corrections.height_values.clone(), corrections.height_values.clone()].concat();
+        corrections.magnitude_corrections = [corrections.magnitude_corrections.clone(), vec![2.0, 2.0]].concat();
+        corrections.angle_corrections = [corrections.angle_corrections.clone(), vec![0.3, 0.3]].concat();
+        corrections.wing_indices = vec![0..2, 2..4];
+    }
+
+    two_sails_builder.build(&[sail_lines(0.0), sail_lines(distance)]).unwrap()
 }
 
 #[test]
-/// The Wendland weight gives exactly the tabulated values at the control points of a sail when the
-/// other sails are further away than the width, while the Gaussian gives a small difference (here
-/// `exp(−12² / (2 · 3²)) ≈ 3·10⁻⁴`, with sails that are close compared to the width)
-fn other_sails_change_the_control_points_only_with_the_gaussian() {
-    for (weight_function, max_difference) in [
-        (WeightFunction::Wendland, 0.0),
-        (WeightFunction::Gaussian, 1e-3),
-    ] {
-        let single = InflowCorrectionsBuilder { weight_function, ..builder() }
-            .build(&[sail_lines(0.0)])
-            .unwrap();
+/// The corrections are exactly the tabulated values at the control points of a sail when the
+/// other sails are at least the width away, but not when they are closer
+fn other_sails_change_the_control_points_only_when_closer_than_the_width() {
+    let single = single_sail();
 
-        let mut two_sails_builder = InflowCorrectionsBuilder { weight_function, ..builder() };
+    let width = single.width;
 
-        for corrections in &mut two_sails_builder.corrections {
-            corrections.height_values = [corrections.height_values.clone(), corrections.height_values.clone()].concat();
-            corrections.magnitude_corrections = [corrections.magnitude_corrections.clone(), vec![2.0, 2.0]].concat();
-            corrections.angle_corrections = [corrections.angle_corrections.clone(), vec![0.3, 0.3]].concat();
-            corrections.wing_indices = vec![0..2, 2..4];
-        }
-
-        let two_sails = two_sails_builder.build(&[sail_lines(0.0), sail_lines(12.0)]).unwrap();
+    for (distance, exact) in [(4.0 * width, true), (width, true), (0.5 * width, false)] {
+        let two_sails = two_sails(distance);
 
         for point in single.ctrl_points() {
             let (magnitude_single, angle_single) = single.local_correction(point);
@@ -275,10 +278,10 @@ fn other_sails_change_the_control_points_only_with_the_gaussian() {
 
             let difference = (magnitude_single - magnitude_two).abs() + (angle_single - angle_two).abs();
 
-            assert!(difference <= max_difference, "{:?}: {}", weight_function, difference);
-
-            if weight_function == WeightFunction::Gaussian {
-                assert!(difference > 0.0);
+            if exact {
+                assert_eq!(difference, 0.0, "distance {}", distance);
+            } else {
+                assert!(difference > 0.01, "distance {}: {}", distance, difference);
             }
         }
     }

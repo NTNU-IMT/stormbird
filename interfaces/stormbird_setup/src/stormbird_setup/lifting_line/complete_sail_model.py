@@ -15,7 +15,7 @@ from .simulation_builder import SimulationBuilder, QuasiSteadySettings
 from .wake import QuasiSteadyWakeSettings, SymmetryCondition, SymmetryConditionInput, SymmetryPlane
 from ..wind import WindEnvironment
 from ..controller import ControllerBuilder
-from ..inflow_corrections.inflow_corrections import InflowCorrections
+from ..inflow_corrections.inflow_corrections import InflowCorrections, default_width, check_width
 
 if TYPE_CHECKING:
     # Only imported for type checking, as the default sails depend on the lifting line module
@@ -39,21 +39,24 @@ class CompleteSailModelBuilder(StormbirdSetupBaseModel):
     """
     Corrections of the freestream velocity around the sails, for the disturbances from the ship.
     The corrections follow the body of the ship. If the width of the corrections is not set, it is
-    set to the mean chord length of the sails.
+    set with `default_width` (two mean chord lengths, but not more than the smallest distance
+    between the sails). The width must not be larger than the smallest distance between the sails,
+    see `check_width`.
     """
 
     @field_validator("inflow_corrections")
     @classmethod
-    def set_default_inflow_corrections_width(
+    def set_and_check_inflow_corrections_width(
         cls,
         inflow_corrections: InflowCorrections | None,
         info: ValidationInfo
     ) -> InflowCorrections | None:
         '''
-        Sets the width of the inflow corrections to the mean chord length of the sails, when it is
-        not given. Returns a copy, so that the input is not changed.
+        Sets the width of the inflow corrections with `default_width` when it is not given, and
+        checks that it is not larger than the smallest distance between the sails, see
+        `check_width`. Returns a copy when the width is set, so that the input is not changed.
         '''
-        if inflow_corrections is None or inflow_corrections.width is not None:
+        if inflow_corrections is None:
             return inflow_corrections
 
         lifting_line_simulation = info.data.get("lifting_line_simulation")
@@ -62,11 +65,16 @@ class CompleteSailModelBuilder(StormbirdSetupBaseModel):
             # The lifting line simulation is not valid, which gives its own error
             return inflow_corrections
 
-        return inflow_corrections.model_copy(
-            update = {
-                "width": lifting_line_simulation.line_force_model.mean_chord_length()
-            }
-        )
+        line_force_model = lifting_line_simulation.line_force_model
+
+        if inflow_corrections.width is None:
+            return inflow_corrections.model_copy(
+                update = {"width": default_width(line_force_model)}
+            )
+
+        check_width(inflow_corrections.width, line_force_model)
+
+        return inflow_corrections
 
     @classmethod
     def new_from_default_sail(

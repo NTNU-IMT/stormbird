@@ -4,7 +4,6 @@ Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 """
 
-from enum import Enum
 from typing import Any
 
 from pydantic import Field
@@ -13,25 +12,55 @@ from ..base_model import StormbirdSetupBaseModel
 from ..spatial_vector import SpatialVector
 from ..range import Range
 from ..wind import WindEnvironment, WindCondition
+from ..line_force_model import LineForceModelBuilder
 
 
-class WeightFunction(Enum):
+DEFAULT_WIDTH_IN_CHORD_LENGTHS = 2.0
+"""
+The default width of the inflow corrections, in mean chord lengths of the sails, see
+`default_width`
+"""
+
+
+def default_width(line_force_model: LineForceModelBuilder) -> float:
     '''
-    The function that gives the weight of the corrections of a sail from the distance to the span
-    line of the sail, see the inflow corrections in Stormbird.
+    The default width of the inflow corrections for the sails in a line force model: two mean chord
+    lengths, but not more than the smallest distance between the sails, so that the corrections are
+    exactly the tabulated values at the control points, see `check_width`.
     '''
-    Gaussian = "Gaussian"
-    """
-    A Gaussian, where the width is the standard deviation. Smooth everywhere, but never exactly
-    zero, so the corrections of the other sails change the values at the control points of a sail
-    very slightly.
-    """
-    Wendland = "Wendland"
-    """
-    The Wendland C² function, where the width is the radius where the weight becomes zero. Gives
-    exactly the tabulated values at the control points when the sails are further apart than the
-    width.
-    """
+    width = DEFAULT_WIDTH_IN_CHORD_LENGTHS * line_force_model.mean_chord_length()
+
+    distance = line_force_model.minimum_distance_between_wings()
+
+    if distance is not None:
+        width = min(width, distance)
+
+    return width
+
+
+def check_width(width: float, line_force_model: LineForceModelBuilder) -> None:
+    '''
+    Checks that the width of the inflow corrections is not larger than the smallest distance
+    between the sails in a line force model. The corrections of a sail become zero at the width
+    from the sail, so a smaller width gives exactly the tabulated corrections at the control points
+    of each sail. With a larger width, the corrections of a sail also change the velocity at the
+    control points of the sails close to it, which differs from the tabulated values.
+
+    Raises a `ValueError` if the width is too large.
+    '''
+    distance = line_force_model.minimum_distance_between_wings()
+
+    if distance is None:
+        return
+
+    if width > distance * (1.0 + 1e-9):
+        raise ValueError(
+            f"The width of the inflow corrections ({width} m) is larger than the smallest distance "
+            f"between the sails ({distance} m), so the corrections of a sail would change the "
+            "velocity at the control points of the sails close to it. Use a width that is at most "
+            "the distance between the sails."
+        )
+
 
 class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
     height_values: list[float]
@@ -186,21 +215,18 @@ class InflowCorrections(StormbirdSetupBaseModel):
     '''
     Inflow corrections, for a set of apparent wind directions, in the body frame, i.e., relative
     to the ship. The tabulated corrections of each sail are applied at its control points, and go
-    smoothly to no correction away from the sail. See the inflow corrections in Stormbird for the
+    smoothly to no correction at the `width` from the sail. See the inflow corrections in Stormbird for the
     details.
     '''
     apparent_wind_directions: list[float]
     corrections: list[InflowCorrectionsSingleDirection]
     width: float | None = None
     """
-    The width of the region around each sail where the corrections are applied, in meters, see
-    the `weight_function`. Required in Stormbird. When not set, the complete sail model builder sets
-    it to the mean chord length of the sails, which is a reasonable starting point.
-    """
-    weight_function: WeightFunction | None = None
-    """
-    The function that gives the weight of the corrections of a sail from the distance to the sail.
-    The default in Stormbird is `WeightFunction.Gaussian`.
+    The width of the region around each sail where the corrections are applied, in meters, i.e.,
+    the distance from the span lines of a sail where its corrections become zero. Required in
+    Stormbird. When not set, the complete sail model builder sets it with `default_width`. The
+    complete sail model builder also checks that it is not larger than the smallest distance
+    between the sails, see `check_width`.
     """
     reference_direction: SpatialVector = Field(
         default_factory=lambda: SpatialVector(x=1.0)

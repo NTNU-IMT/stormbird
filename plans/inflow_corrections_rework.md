@@ -325,8 +325,12 @@ Settled with the user (2026-12-28):
    used from custom scripts, where the user keeps the poses in sync. The complete sail model always
    syncs it with the line force model (the pose of the motion of the step); no frame setting and
    no external pose there. One pose.
-4. **The weight** (question 3): both the Gaussian (default) and the compactly supported Wendland
-   C² function, as `weight_function: Gaussian | Wendland`. The `width` is in meters in the
+4. **The weight** (question 3): ~~both the Gaussian (default) and the compactly supported Wendland
+   C² function, as `weight_function: Gaussian | Wendland`.~~ **Revised** (2026-12-28): only the
+   Wendland C² function, as the Gaussian never becomes zero, so the other sails change the values
+   at the control points. stormbird_setup defaults the width to two mean chord lengths, capped at
+   the smallest distance between the sails, and gives an error for a larger width
+   (`default_width`, `check_width`). Original text: The `width` is in meters in the
    structure (σ for the Gaussian, the support radius for Wendland), and is a **required** field in
    Rust, so there is no Rust default to conflict with. stormbird_setup gives a default of one chord
    length when it sets up the corrections.
@@ -390,9 +394,9 @@ Settled with the user (2026-12-28):
   model; `set_pose`, `set_linear_velocity`, `update_from_motion`, `correct_velocity`,
   `correction_at`), `SimulationDynamic.motion_preview`, and `true_wind_velocity` /
   mode-specific `freestream_velocity` on the complete sail models. In stormbird_setup, the new
-  package `stormbird_setup.inflow_corrections` (models, `WeightFunction`, force tuning), with
-  `width: float | None`, filled with `LineForceModelBuilder.mean_chord_length()` by a field
-  validator in `CompleteSailModelBuilder` (and by the force tuner) when not set. The force tuning
+  package `stormbird_setup.inflow_corrections` (models, force tuning), with `width: float |
+  None`, filled with `default_width` by a field validator in `CompleteSailModelBuilder` (and by
+  the force tuner) when not set, and checked against the sail spacing with `check_width`. The force tuning
   applies the corrections to its own freestream with pystormbird (identity pose, `V` = ship
   velocity). Tested in a temporary venv: exact values at the control points through the complete
   sail model, the dynamic path, and the tuner recovering known corrections.

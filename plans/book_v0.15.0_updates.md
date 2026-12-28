@@ -250,5 +250,6 @@ Items that are found after this document was written are added here, or under th
   the inflow-correction part of the `wind_environment.md` item above; probably a chapter of its
   own. Check the final design in the plan and the change logs when the book is updated. Also:
   the Python classes moved to `stormbird_setup.inflow_corrections` (incl. the force tuner, whose
-  example in `wind_environment.md` imports from `stormbird_setup.wind`), the `width` defaulting to
-  the mean chord in `CompleteSailModelBuilder`, and the new `pystormbird.inflow_corrections`.
+  example in `wind_environment.md` imports from `stormbird_setup.wind`), the Wendland weight, the
+  `width` defaulting to two chords (capped at the sail spacing) and the check that it is not larger
+  than the sail spacing in `CompleteSailModelBuilder`, and the new `pystormbird.inflow_corrections`.

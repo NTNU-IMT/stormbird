@@ -21,7 +21,12 @@ from ..range import Range
 from ..lifting_line.simulation_builder import SimulationBuilder, QuasiSteadySettings
 from ..wind import WindEnvironment, WindCondition
 
-from .inflow_corrections import InflowCorrectionsSingleDirection, InflowCorrections, WeightFunction
+from .inflow_corrections import (
+    InflowCorrectionsSingleDirection,
+    InflowCorrections,
+    default_width,
+    check_width,
+)
 
 
 def _import_pystormbird() -> Any:
@@ -119,13 +124,10 @@ class ForceTuningSettings(StormbirdSetupBaseModel):
     width: float | None = None
     """
     The width of the tuned corrections, in meters, see `InflowCorrections.width`. Not set by
-    default, which means that the mean chord length of the sails in the simulation builder is
-    used, as in the complete sail model builder.
-    """
-    weight_function: WeightFunction | None = None
-    """
-    The weight function of the tuned corrections, see `InflowCorrections.weight_function`. Not set
-    by default, which means that the default in Stormbird is used.
+    default, which means that `default_width` is used for the sails in the simulation builder, as
+    in the complete sail model builder. Must not be larger than the smallest distance between the
+    sails, see `check_width`. The tuned corrections depend on the width, so the same width should
+    be used when the corrections are used.
     """
     thrust_direction: SpatialVector = Field(
         default_factory=lambda: SpatialVector(x=-1.0)
@@ -225,6 +227,8 @@ class InflowCorrectionsForceTuner(StormbirdSetupBaseModel):
                 "The force tuning of the inflow corrections requires quasi-steady simulation settings"
             )
 
+        check_width(self.width(), self.simulation_builder.line_force_model)
+
     def linear_velocity(self, case: ForceTuningCase) -> SpatialVector:
         '''
         Returns the linear velocity that is added to the true wind for the apparent wind of a case
@@ -264,12 +268,18 @@ class InflowCorrectionsForceTuner(StormbirdSetupBaseModel):
             reference_direction = self.settings.reference_direction,
             rotation_axis = self.settings.rotation_axis,
             apparent_wind_reference_height = self.settings.reference_height,
-            width = (
-                self.settings.width if self.settings.width is not None
-                else self.simulation_builder.line_force_model.mean_chord_length()
-            ),
-            weight_function = self.settings.weight_function
+            width = self.width()
         )
+
+    def width(self) -> float:
+        '''
+        The width of the tuned corrections, from the settings, or the default width for the sails
+        in the simulation builder
+        '''
+        if self.settings.width is not None:
+            return self.settings.width
+
+        return default_width(self.simulation_builder.line_force_model)
 
     def sail_forces(
         self,

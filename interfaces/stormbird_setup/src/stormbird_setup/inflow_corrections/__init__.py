@@ -7,7 +7,13 @@ Empirical corrections of the velocity around the sails, for the disturbances fro
 from the deck and the superstructure, and the tuning of the corrections from force measurements.
 """
 
-from .inflow_corrections import InflowCorrectionsSingleDirection, InflowCorrections, WeightFunction
+from .inflow_corrections import (
+    InflowCorrectionsSingleDirection,
+    InflowCorrections,
+    DEFAULT_WIDTH_IN_CHORD_LENGTHS,
+    default_width,
+    check_width,
+)
 
 # The force tuning requires pystormbird, but it is only imported when the tuning is used.
 from .force_tuning import (
@@ -19,7 +25,8 @@ from .force_tuning import (
 )
 
 __all__ = [
-    "InflowCorrectionsSingleDirection", "InflowCorrections", "WeightFunction",
+    "InflowCorrectionsSingleDirection", "InflowCorrections",
+    "DEFAULT_WIDTH_IN_CHORD_LENGTHS", "default_width", "check_width",
     "ForceTuningCase", "ForceTuningSettings", "ForceTuningCaseResult", "ForceTuningResult",
     "InflowCorrectionsForceTuner",
 ]
