@@ -48,6 +48,15 @@ The mode is part of the *type* of the simulation: `Simulation<Steady>` and `Simu
 
 In Rust, calling a method of the wrong mode is a compile error. In Python, the method does not exist on the class, so the error comes when the code is run.
 
+### Which structures have a mode
+Only the structures that run a simulation, or that change in time, have a mode:
+
+- The lifting line simulation, `Simulation<M>`.
+- The [complete sail model](./complete_sail_model.md#the-two-simulation-modes), `CompleteSailModel<M>`, which is built with a simulation of the same mode.
+- The [controller](../utils/control_system.md#the-controller-in-the-two-simulation-modes), `Controller<M>`, which is built in the same mode as the complete sail model.
+
+The other structures are the same in both modes, e.g., the line force model, the section models, the wind environment and the wind conditions, the inflow corrections, the solvers and the wake settings. The builders of the structures with a mode are also mode-free, so the same JSON input can be used in both modes. Settings that only matter in one mode, such as the rate limits of a controller in the steady mode, are allowed in the other mode, but are not used. The only exception is the dynamic wake in the steady mode, which gives an error, as explained above. The actuator line has no mode, as it is always run in time together with a CFD solver.
+
 ## Creating a simulation
 A simulation is created from a `SimulationBuilder`. An overview of the fields in the builder is shown below:
 

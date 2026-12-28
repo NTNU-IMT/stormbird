@@ -1,6 +1,6 @@
 # Complete sail model
 
-A lifting line [simulation](./simulation_overview.md) needs the freestream velocity at every relevant point, and the sail settings, such as the local wing angles and the internal states, must be set from the outside. The **complete sail model** combines a lifting line simulation with a [wind environment](../utils/wind_environment.md), optional inflow corrections and an optional [control system](../utils/control_system.md), so that the sails can be simulated as a *complete unit*. The input is then a wind condition and a ship speed, and the output is the forces and the input power for each sail, with the sails operated as the control system dictates.
+A lifting line [simulation](./simulation_overview.md) needs the freestream velocity at every relevant point, and the sail settings, such as the local wing angles and the internal states, must be set from the outside. The **complete sail model** combines a lifting line simulation with a [wind environment](../utils/wind_environment.md), optional [inflow corrections](../utils/inflow_corrections.md) and an optional [control system](../utils/control_system.md), so that the sails can be simulated as a *complete unit*. The input is then a wind condition and a ship speed, and the output is the forces and the input power for each sail, with the sails operated as the control system dictates.
 
 The typical use case is to predict the performance of a sail system in many different conditions, for instance in power prediction or voyage simulation tools. The model can also be used in time-domain simulations, e.g., with gusts or with the motion of the ship. It is available in Rust, in [pystormbird](../different_versions/python_interface.md), and through the [C interface](../different_versions/c_interface.md). It is also the model that is used in the [FMUs](../different_versions/fmu_version.md), as explained [below](#use-in-the-fmus).
 
@@ -55,7 +55,7 @@ pub struct CompleteSailModelSettings {
 - `lifting_line_simulation`: the [simulation builder](./simulation_overview.md#creating-a-simulation) for the sails.
 - `wind_environment`: the [wind environment](../utils/wind_environment.md), which defines how a wind condition is turned into the true wind at each point. The default wind environment is used if it is not given.
 - `controller`: the optional [controller builder](../utils/control_system.md), with one set of set points for each sail. Without a controller, the sails are operated with the local wing angles and internal states that are set directly on the model, with `set_local_wing_angles` and `set_internal_state`, and the controller loading has no effect.
-- `inflow_corrections`: optional empirical corrections of the inflow to the sails, for the disturbances from the ship. The corrections follow the pose of the ship, and are applied to the true wind before it is given to the lifting line simulation.
+- `inflow_corrections`: optional empirical [inflow corrections](../utils/inflow_corrections.md) of the inflow to the sails, for the disturbances from the ship. The corrections follow the pose of the ship, and are applied to the true wind before it is given to the lifting line simulation.
 - `settings`: settings that are specific to the complete sail model, explained in the sections below. The `thrust_direction` is given in the body frame, and also sets the direction that the ship moves in, as explained in the next section.
 
 The model is created from a JSON string with the data for the builder, e.g., made with the `CompleteSailModelBuilder` in [stormbird_setup](#default-sail-models):
@@ -396,7 +396,7 @@ builder.to_json_file("sail_model.json")
 ```
 
 - `positions`: the bottom of each sail, in the body frame. All sails use the same model and size.
-- `symmetry_condition`: the symmetry condition of the [wake](./wake.md). With `SymmetryCondition.Z`, the plane at z = 0 represents the water surface. A sail with the base on the plane continues as a mirror image below it, which is detected from the position. A sail above the plane, as on the deck of a ship, gets a gap between the base and its mirror image.
+- `symmetry_condition`: the symmetry condition of the [wake](./wake.md). With `SymmetryCondition.Z`, the plane at z = 0 represents the water surface. A sail with the base on the plane continues as a mirror image below it, which is detected from the position. A sail above the plane, as on the deck of a ship, gets a gap between the base and its mirror image. A general `SymmetryPlane`, e.g., a plane that follows the deck, is checked in the same way, at the pose when the model is built, where the body frame and the world frame are the same.
 - `wind_environment` and `settings`: optional, see the [coordinate system](#coordinate-system) section below.
 - `inflow_corrections`: optional inflow corrections, with one set of corrections for each sail.
 

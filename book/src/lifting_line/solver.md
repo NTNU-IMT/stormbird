@@ -4,6 +4,8 @@ The job of the lifting line solver is to find the right circulation strength on 
 
 Two solvers currently exist: a linearized solver with viscous corrections and a full non-linear solver based on dampened iterations.
 
+The solvers work in the [body frame](./coordinate_systems_and_motion.md#the-two-coordinate-systems). The geometry of the wings, the felt velocity at the control points, and the wake points are all given in body axes when the solver is called, so the solution does not depend on how the body is placed or rotated in the world frame. The motion of the body only enters through the felt velocity.
+
 ## Linearized solver with a simple viscous correction
 
 The linearized solver creates an equation system like the original lifting line method. The lift-induced velocities are assumed to only affect the angle of attack and the lift as a function of angle of attack is assumed to be linear. More in depth explanations may be found in text books like Anderson (2005).

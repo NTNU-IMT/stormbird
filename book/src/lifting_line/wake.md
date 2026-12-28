@@ -39,10 +39,117 @@ pub enum SymmetryCondition {
     X,
     Y,
     Z,
+    Plane {
+        point: SpatialVector,
+        normal: SpatialVector,
+        frame: SymmetryPlaneFrame, // Default: World
+    },
+}
+
+pub enum SymmetryPlaneFrame {
+    World,
+    Body,
 }
 ```
 
-The default is `NoSymmetry`. The other variants place a symmetry plane through the origin, normal to the given axis. For instance, `Z` gives a symmetry plane at \\( z = 0 \\), which is typically used to model the sea surface or a deck below the sails, so that the wings must be placed above or below this plane. The symmetry is modeled with the method of images: the induced velocity is computed both at the actual point and at the point mirrored in the symmetry plane, and the two are added, with the sign of the component normal to the plane flipped for the mirrored contribution. This gives zero velocity through the symmetry plane.
+The default is `NoSymmetry`. The variants `X`, `Y` and `Z` place a symmetry plane through the origin of the world frame, normal to the given axis. For instance, `Z` gives a symmetry plane at \\( z = 0 \\), which is typically used to model the sea surface, the ground, or a deck below the wings, so that the wings must be placed above or below this plane.
+
+The `Plane` variant is a general plane, given by a point on the plane and a normal. The normal does not need to be of unit length, but can not be zero, and either direction gives the same plane. The `frame` decides how the plane moves:
+
+- `World`: the plane is fixed in the [world frame](./coordinate_systems_and_motion.md#the-two-coordinate-systems), like the planes normal to the axes. This is the default.
+- `Body`: the plane is fixed in the body frame, i.e., it moves with the pose of the body, exactly like the wings. This can, for instance, be used for the deck of a ship that moves in waves.
+
+As an example, a plane 2.5 meters below the origin of the body frame, that follows the body, can be given like this in a JSON input:
+
+```json
+{
+    "Plane": {
+        "point": {"x": 0.0, "y": 0.0, "z": -2.5},
+        "normal": {"x": 0.0, "y": 0.0, "z": 1.0},
+        "frame": "Body"
+    }
+}
+```
+
+In the Python setup library, the same plane is made with the `SymmetryPlane` class, which can be used everywhere a `SymmetryCondition` can be used:
+
+<div class="code-tabs">
+
+```python
+from stormbird_setup.spatial_vector import SpatialVector
+from stormbird_setup.lifting_line.wake import (
+    SymmetryPlane, SymmetryPlaneFrame
+)
+
+symmetry_condition = SymmetryPlane(
+    point = SpatialVector(z = -2.5),
+    normal = SpatialVector(z = 1.0),
+    frame = SymmetryPlaneFrame.Body
+)
+```
+
+```rust,noplayground
+use stormbird::lifting_line::singularity_elements::symmetry_condition::{
+    SymmetryCondition, SymmetryPlaneFrame
+};
+
+let symmetry_condition = SymmetryCondition::Plane {
+    point: SpatialVector::new(0.0, 0.0, -2.5),
+    normal: SpatialVector::new(0.0, 0.0, 1.0),
+    frame: SymmetryPlaneFrame::Body,
+};
+```
+
+</div>
+
+The symmetry plane can also be changed during a simulation, with the `set_symmetry_condition` method on the simulation. This is useful when the plane moves in another way than the body, e.g., the ground under a body that moves over a terrain, where the height and the slope of the ground change over time. The new condition replaces the old one completely, and is used from the next solution or time step. The current plane, in the world frame, is returned by `symmetry_plane`:
+
+<div class="code-tabs">
+
+```python
+new_condition = SymmetryPlane(
+    point = SpatialVector(z = ground_height),
+    normal = ground_normal
+)
+
+simulation.set_symmetry_condition(new_condition.to_json_string())
+
+# A tuple with a point and the unit normal, or None if there is no symmetry
+point, normal = simulation.symmetry_plane()
+```
+
+```rust,noplayground
+let new_condition = SymmetryCondition::Plane {
+    point: SpatialVector::new(0.0, 0.0, ground_height),
+    normal: ground_normal,
+    frame: SymmetryPlaneFrame::World,
+};
+
+simulation.set_symmetry_condition(new_condition)?;
+
+// Some(SymmetryPlane), or None if there is no symmetry
+if let Some(plane) = simulation.symmetry_plane() {
+    println!("{:?}, {:?}", plane.point(), plane.normal());
+}
+```
+
+</div>
+
+The symmetry is modeled with the method of images. For a plane through the point \\( \mathbf{o} \\), with the unit normal \\( \mathbf{n} \\), the point \\( \mathbf{p} \\) is mirrored in the plane as:
+
+\\[
+    \mathbf{p}\_m = \mathbf{p} - 2 \left( (\mathbf{p} - \mathbf{o}) \cdot \mathbf{n} \right) \mathbf{n}
+\\]
+
+The induced velocity is computed both at the actual point and at the mirrored point. The velocity at the mirrored point is then reflected in the plane, i.e., the sign of the component normal to the plane is flipped, before the two are added:
+
+\\[
+    \mathbf{u} = \mathbf{u}(\mathbf{p}) + \mathbf{u}(\mathbf{p}\_m) - 2 \left( \mathbf{u}(\mathbf{p}\_m) \cdot \mathbf{n} \right) \mathbf{n}
+\\]
+
+This gives zero velocity through the symmetry plane.
+
+**Warning:** the motion of the wings is not checked against the symmetry plane. It is up to the user to make sure that the wings and the wake stay on one side of the plane.
 
 ### Viscous core length
 The value of the lift-induced velocity will go to infinity, according to potential theory, if one tries to evaluate it too close to a vortex line. This may cause problems when the vortex lines from one wing pass close to another wing, or close to the wake points of a dynamic wake. To handle this, Stormbird uses a viscous core model for all vortex lines. The induced velocity from a vortex line is multiplied by the factor:
@@ -100,7 +207,7 @@ The dynamic wake consists of a structured grid of points behind each wing. For e
 For each time step, the following happens with the wake:
 
 1) The first points in the wake are moved to the current position of the wings, which may have moved since the last time step.
-2) The rest of the wake points are moved downstream. Each point is moved to the previous position of the point in front of it, integrated with the velocity at that point over the time step: \\( \mathbf{p}\_{i}^{n+1} = \mathbf{p}\_{i-1}^{n} + \Delta t \\\, \mathbf{u}\_{i-1}^{n} \\). The velocity is the freestream velocity at the wake points, given as [input](./coordinate_systems_and_motion.md#the-freestream-velocity) to the simulation, minus the [reference frame velocity](./coordinate_systems_and_motion.md#the-reference-frame-velocity), as the wake is in the world frame. The induced velocities are optionally added.
+2) The rest of the wake points are moved downstream. Each point is moved to the previous position of the point in front of it, integrated with the velocity at that point over the time step: \\( \mathbf{p}\_{i}^{n+1} = \mathbf{p}\_{i-1}^{n} + \Delta t \\\, \mathbf{u}\_{i-1}^{n} \\). The velocity is the freestream velocity at the wake points, given as [input](./coordinate_systems_and_motion.md#the-freestream-velocity) to the simulation, minus the [reference frame velocity](./coordinate_systems_and_motion.md#the-reference-frame-velocity), as the wake is in the world frame. The induced velocities are optionally added. The two parts come from different times: the freestream part is the input of the new time step, sampled at the positions of the wake points before they are moved, and with the reference frame velocity of the new time step, while the induced part is computed at the end of the previous time step, after the solver is done. The induced velocities are first included after the first four time steps, as the wake is still short and close to its initial shape before that.
 3) The first free points behind the wings are placed at a fixed distance from the wings, in a direction given by the `first_wake_points_direction`. The last points in the wake are placed at a fixed distance from the second to last points, in the same direction as the previous panel. See the explanation of the parameters below.
 4) The strength of the panels is shifted one panel downstream, so that the strengths follow the wake points.
 5) The solver finds the new circulation strength on the wings, using the frozen wake.

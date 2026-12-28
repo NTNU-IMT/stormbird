@@ -36,6 +36,7 @@
     - [Scripted setup](./actuator_line/scripted_setup.md)
 - [Other functionalities](./utils/utils_intro.md)
     - [Wind environment](./utils/wind_environment.md)
+    - [Inflow corrections](./utils/inflow_corrections.md)
     - [Control system](./utils/control_system.md)
 - [Literature](./literature/literature_intro.md)
     - [Simulation methods](./literature/simulation_methods.md)

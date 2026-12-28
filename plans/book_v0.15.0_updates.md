@@ -32,18 +32,20 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
 
 ## General, across chapters
 
-- [ ] New names of the types and functions per simulation mode, in all examples and text (SM 1–2):
+- [x] New names of the types and functions per simulation mode, in all examples and text (SM 1–2):
   Rust `CompleteSailModel<Steady>` / `<Dynamic>` and `Simulation<Steady>` / `<Dynamic>` with
   `build::<M>()`; Python `CompleteSailModelSteady` / `CompleteSailModelDynamic` and
   `SimulationSteady` / `SimulationDynamic`; C `CompleteSailModelSteady*` / `CompleteSailModelDynamic*`
   and `LiftingLineSimulationSteady*` / `LiftingLineSimulationDynamic*` with the function prefixes
   per mode. The old names (`CompleteSailModel`, `Simulation`, `simulate_steady_state_condition*`,
   `do_steady_state_step`, `steady_mode`) are gone.
-- [~] A description of the two simulation modes (SM 0–4): what `Steady` and `Dynamic` mean, which
+  - Done 2026-12-28: a grep of the book finds no old names.
+- [x] A description of the two simulation modes (SM 0–4): what `Steady` and `Dynamic` mean, which
   structures have a mode (complete sail model, simulation, controller), which stay mode-free (line
   force model, wind environment, solvers, wakes, actuator line), that settings are allowed and
   unused in a mode where they do not matter, and the one exception (a dynamic wake in the steady
   mode is an error). Where in the book this goes is to be decided.
+  - Done 2026-12-28: the new section "Which structures have a mode" in `lifting_line/simulation_overview.md` (simulation, complete sail model, controller; the mode-free structures and builders; settings allowed and unused; the dynamic wake exception; the actuator line has no mode). The complete sail model and the controller pages describe their modes.
   - Started: `coordinate_systems_and_motion.md` has a short section ("Simulation modes and motion") on how the
     mode decides the motion input (`set_pose`/`solve` against `set_motion`/`do_step`) and on the
     type-state pattern, with examples in both languages. The full description is still missing.
@@ -58,15 +60,19 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     2026-12-28, as it builds on the lifting line simulation; links from other pages updated): the two frames, the pose and the
     rotation types, results in the body frame and `to_world()`, the typed frames in Rust, the felt
     velocity, and the reference frame velocity.
-- [ ] Remove `output_coordinate_system`, `CoordinateSystem` and the `Global`/`Body` output choice
+- [x] Remove `output_coordinate_system`, `CoordinateSystem` and the `Global`/`Body` output choice
   everywhere (MR 6).
-- [ ] Remove the `RigidBodyMotion` struct and the `rigid_body_motion` field everywhere (MR 4, 9).
-- [ ] The `SpatialVector` Euler-angle rotation functions are removed from stormath; rotations use
+  - Done 2026-12-28: a grep of the book finds no uses.
+- [x] Remove the `RigidBodyMotion` struct and the `rigid_body_motion` field everywhere (MR 4, 9).
+  - Done 2026-12-28: a grep of the book finds no uses.
+- [x] The `SpatialVector` Euler-angle rotation functions are removed from stormath; rotations use
   the `rotation` and `frame` modules (MR 9).
-- [ ] The result JSON format: `motion` (pose as a quaternion with the Euler angles, body
+  - Done 2026-12-28: a grep of the book finds no uses.
+- [x] The result JSON format: `motion` (pose as a quaternion with the Euler angles, body
   velocities, reference frame velocity, consistency residual, wing angle rates) instead of
   `rigid_body_motion`; no `coordinate_system` tags; `dynamic_stall_states` in the force input
   (MR 4, 6, 7; SM 4).
+  - Done 2026-12-28: `force_calculations.md` shows `motion` in the result and `dynamic_stall_states` in the force input (left out of the JSON when empty), with no `coordinate_system`.
 
 ## Different versions (`different_versions/`)
 
@@ -75,7 +81,8 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
 - [x] `io_overview.md`: check against the new motion input and the body-frame results (MR, common
   chapter). Checked 2026-12-28: nothing about motion or frames on the page; the example JSON is
   still valid.
-- [ ] `python_interface.md` (MR 4–8, SM 1b, 2):
+- [x] `python_interface.md` (MR 4–8, SM 1b, 2):
+  - Done 2026-12-28: a new section "Modules and classes" (a table of the modules, the classes per mode, the main methods per mode, the results in the body frame with `to_world`, `motion` and `time`, quaternions as `[w, x, y, z]`, `LineForceModel` taking world axes), and the Rust equivalent of the `stormbird_setup` VaryingFoil example in tabs (checked by compiling it). `set_inflow_corrections` does not exist in pystormbird; the corrections are a standalone `InflowCorrections` class, see the inflow corrections chapter.
   - the class names per mode (see General);
   - `SimulationDynamic.set_motion(translation, rotation, body_velocity=..., velocity_linear,
     velocity_angular, velocity_in_body_frame, reference_frame_velocity)` replaces the seven
@@ -89,13 +96,14 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     `reference_frame_velocity_from_ship_speed`, the `_with_reference_frame_velocity` steady
     methods (replace `_with_ship_velocity_vector`), and `Simulation*.set_inflow_corrections`;
   - `LineForceModel.angles_of_attack` and `circulation_strength` take world axes.
-- [~] `c_interface.md` (MR 4–8, SM 1c, 2): the same changes for C: the opaque types and prefixes
+- [x] `c_interface.md` (MR 4–8, SM 1c, 2): the same changes for C: the opaque types and prefixes
   per mode, `lifting_line_simulation_dynamic_set_motion` with the `STORMBIRD_BODY_VELOCITY_*`
   constants, `..._restart`, `..._has_dynamic_wake` (dynamic only), the steady `set_pose` and
   `solve`, `simulation_result_to_world`, the `simulation_result_motion_*` functions (MR 11),
   `complete_sail_model_dynamic_set_motion`, and the removed
   `_with_ship_velocity_vector` and `reset_previous_circulation_strength` functions. The cstormbird
   README is up to date and can be used as the source.
+  - Done 2026-12-28: a list of the main functions per type (steady `set_pose`/`solve`, dynamic `set_motion` with the `STORMBIRD_BODY_VELOCITY_*` constants, `restart`, `has_dynamic_wake`, the symmetry functions, the dynamic complete sail model `set_motion`), and the results with `simulation_result_to_world` and the `simulation_result_motion_*` functions. The full list stays in the README.
   - 2026-12-28: the entry points are the four types per mode, and the example uses the steady
     complete sail model. The page links to the README for the full list of functions, so the rest
     is only needed if the page should list more.
@@ -170,7 +178,8 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
   - the FMU paragraph (around line 44): `motion_velocity_in_body_fixed_frame` is removed, the
     inputs are always body-fixed;
   - the force input also holds the evaluated dynamic stall states (around line 42).
-- [~] `force_calculations.md` (MR 4–6, 9):
+- [x] `force_calculations.md` (MR 4–6, 9):
+  - Done 2026-12-28: the new section "Input to the force calculations" (the `SectionalForcesInput` listing and each field, in body axes), the flow acceleration (world-axes history, second-order backward difference for non-uniform steps, rotated to body axes, zero in the first two steps, after a restart and in the steady mode), the chord projected into the section plane with the full chord in the reference mass, the limitations of the added mass model, the gyroscopic moment from the body angular velocity only, and the moments about the body origin.
   - 2026-12-28: the `SimulationResult` listing has `motion`, the results are said to be in the body
     frame with `to_world`, and `coordinate_system` is removed from `SectionalForces`. The rest below
     is still open.
@@ -217,7 +226,8 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     methods per mode), the builder with `reference_frame_velocity`, the settings with the
     optional solver and the defaults per mode, `solve` and `do_step` with the step ordering and
     `restart`, all examples in Python and Rust (checked by running them).
-- [~] `solver.md` (MR 5, SM 2e):
+- [x] `solver.md` (MR 5, SM 2e):
+  - Done 2026-12-28: a paragraph saying that the solvers work in the body frame.
   - 2026-12-28: `SolverBuilder` / `IterativeBuilder` with the defaults per mode, the damping limit
     as advice, and `use_raw_circulation_during_iterations` for both wakes. Still open: that the
     solvers work in the body frame (not mentioned on the page).
@@ -229,7 +239,8 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     `use_raw_circulation_during_iterations` also with the quasi-steady wake;
   - the convergence limit of the damping factor against the strip width relative to the chord
     (SM 2, item 38), as advice to users.
-- [~] `wake.md` (MR 5):
+- [x] `wake.md` (MR 5):
+  - Done 2026-12-28: the update of the wake points (the freestream of the new time step at the old positions, the induced part from the end of the previous step, induced velocities from the fifth time step), and the rewritten "Symmetry condition" section (the `Plane` variant with `SymmetryPlaneFrame`, JSON, Python `SymmetryPlane` and Rust in tabs, `set_symmetry_condition` and `symmetry_plane` in both languages, the method of images for a general plane, the warning that the motion is not checked). Also `complete_sail_model.md` (a general plane is checked at the build pose) and `actuator_line/corrections.md` (the `Plane` variant, the body plane at the builder pose).
   - 2026-12-28: the `WakeData` listing, the wake types per mode, and the wake points moved with the
     freestream minus `U_ref` (also in the first time step). Still open: the details of the update
     below, and the symmetry condition section.
@@ -284,14 +295,17 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
   the body frame, the written results and pystormflow's `get_stormbird_simulation_result` are in
   the world frame (`world_simulation_result`); the dynamic stall state is owned by the actuator
   line and committed from the force input of the last result (around line 47).
-- [ ] `force_projection.md` (MR 10): the projected forces are in the world frame.
+- [x] `force_projection.md` (MR 10): the projected forces are in the world frame.
+  - Done 2026-12-28: a paragraph saying that the projection is done in the world frame, with the forces rotated from the body frame.
 - [x] `stormflow.md` (MR 10, done 2026-12-28): the limitation about moving wings: motion is not supported in the
   actuator line at all.
-- [ ] `openfoam_interface.md`: check (MR 11).
+- [x] `openfoam_interface.md`: check (MR 11).
+  - Done 2026-12-28: the only change for users is that the written csv and JSON results are in the world frame, with the moments about the case origin; a paragraph says so.
 
 ## Other functionalities (`utils/`)
 
-- [ ] `wind_environment.md` (MR 8):
+- [x] `wind_environment.md` (MR 8):
+  - Done 2026-12-28: the vectors are in the world frame, the defaults, the height above the water plane (clamped at zero) used for both the height variation and the apparent wind direction, the inflow corrections moved to their own chapter (with a note on the pre-0.15 location), and a new "Gusts" section (the three components, `DiscretizedSpectrum` and its formula, uniform in space, only used in the unsteady wind of the dynamic mode, the spectra in `stormbird_setup.wind.gust_spectrums` with `discretize`, the setters in pystormbird and C), with Python and Rust examples (checked by running them).
   - `zero_direction_vector`, `wind_rotation_axis`, `up_direction` and the water plane are
     world-frame quantities that define the wind;
   - the inflow corrections in the body frame: the new fields `reference_direction`,
@@ -301,7 +315,8 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     lookup in the body frame, and the corrections applied to the translational part of the felt
     velocity;
   - the apparent wind direction uses the height above the water plane.
-- [~] `control_system.md` (MR 7, 8; SM 3):
+- [x] `control_system.md` (MR 7, 8; SM 3):
+  - Done 2026-12-28: the struct listing uses `ControllerSetPointsBuilder` with the damping factors, a new section on the two modes (`output` / `update`, the order target, damping and rate limits), a new "Damping" section, the apparent wind direction around the rotation axis from the reference chord in body axes, the measurements in body axes, and the bursts and spikes with the link to the wing angle rate section.
   - 2026-12-28: the rate limits, update frequency, start time and moving average are only used in
     the dynamic mode (replaces the old note on quasi-steady simulations). The rest is still open.
   - `Controller<M>` and `ControllerSetPoints<M>`: the steady `output` (no rate limits, filters or
@@ -324,7 +339,7 @@ Items that are found after this document was written are added here, or under th
 - [x] `actuator_line/corrections.md`: the first wake points of the lifting line correction no longer
   mention removing the motion of the wing, as the actuator line has no motion (2026-12-28).
 
-- [ ] Inflow corrections rework (IC, `plans/inflow_corrections_rework.md`): the corrections are a
+- [x] Inflow corrections rework (IC, `plans/inflow_corrections_rework.md`): the corrections are a
   standalone structure in their own module (no longer in the wind environment or the line force
   model), a smooth 3D correction of the velocity field that also acts on the wake points, with a
   pose that can follow the ship, and a new JSON location in the complete sail model. Replaces
@@ -334,3 +349,4 @@ Items that are found after this document was written are added here, or under th
   example in `wind_environment.md` imports from `stormbird_setup.wind`), the Wendland weight, the
   `width` defaulting to two chords (capped at the sail spacing) and the check that it is not larger
   than the sail spacing in `CompleteSailModelBuilder`, and the new `pystormbird.inflow_corrections`.
+  - Done 2026-12-28: the new chapter `utils/inflow_corrections.md` (in SUMMARY after the wind environment): the builder and tables, frame and motion with the correction formula, the apparent wind direction of each sail, the Wendland weight and the width (default and check in stormbird_setup), setup in Python and Rust (checked by running them), use without the complete sail model with pystormbird, and the two tuning approaches with the imports from `stormbird_setup.inflow_corrections`. Links from the complete sail model, the actuator line intro and the controller page.
