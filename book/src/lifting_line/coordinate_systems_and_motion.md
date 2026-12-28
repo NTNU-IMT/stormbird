@@ -1,11 +1,11 @@
 # Coordinate systems and motion
 
-Lifting surfaces are often simulated while they move. The wings can be mounted on a body that moves, for instance a ship, a vehicle or a test rig, or the motion can be part of the problem itself, for instance for a kite or an oscillating wing. In some cases, the motion comes from another model, such as a rigid body solver, and the forces on the wings are given back to that model. This chapter describes the two coordinate systems in Stormbird, how the velocity felt by the wings is defined, how the freestream velocity is given as input, and how motion is applied to a lifting line simulation. It also covers the local wing angles, which rotate each wing relative to the body. The other control variable of the wings, the internal state, does not change the geometry, and is described in the [internal states chapter](../line_model/internal_states.md).
+Lifting surfaces are often simulated while they move. The wings can be mounted on a body that moves, for instance a ship, a vehicle or a test rig, or the motion can be part of the problem itself, for instance for a kite or an oscillating wing. In some cases, the motion comes from another model, such as a rigid body solver, and the forces on the wings are given back to that model. This chapter builds on the [velocity input chapter](./velocity_input.md), which explains the freestream velocity and the reference frame velocity for wings that are at rest relative to a frame that moves with a constant velocity. Here, the same input is extended to wings with arbitrary motion. The chapter describes the two coordinate systems in Stormbird, the general definition of the velocity felt by the wings, and how motion is applied to a lifting line simulation. It also covers the motion from the local wing angles, which rotate each wing relative to the body. The local wing angles themselves, and the other control variable of the wings, the internal state, are described in the [internal states chapter](../line_model/internal_states.md).
 
 ## The two coordinate systems
 Stormbird uses exactly two coordinate systems, called *frames* in the code:
 
-- The **world frame** never rotates. It is either fixed to the ground, or moves with a constant or time-varying velocity relative to the ground, called the [reference frame velocity](#the-reference-frame-velocity). A typical choice is a frame that follows the mean motion of the wings, e.g., the forward speed of a ship. The freestream velocity field (e.g., the wind), the wakes, the [symmetry plane](./wake.md#symmetry-condition), the freestream points of a simulation and the positions given to and from CFD solvers are all in the world frame.
+- The **world frame** never rotates. It is either fixed to the ground, or moves with a constant or time-varying velocity relative to the ground, called the [reference frame velocity](./velocity_input.md#the-reference-frame-velocity). A typical choice is a frame that follows the mean motion of the wings, e.g., the forward speed of a ship. The freestream velocity field (e.g., the wind), the wakes, the [symmetry plane](./wake.md#symmetry-condition), the freestream points of a simulation and the positions given to and from CFD solvers are all in the world frame.
 - The **body frame** is fixed to the body that carries the wings, e.g., a ship, a vehicle or a test rig. If there is no such body, it is simply a frame that moves with the wings. **The core of the simulation works in the body frame.** This includes the geometry of the wings, the felt velocities, the angles of attack, the solver, all the force calculations, the measurements used by the [controller](../utils/control_system.md), the inflow corrections, and all results.
 
 The only connection between the two frames is the **pose** of the body, which is a rotation, \\( R \\), and a translation, \\( \mathbf{t} \\), that map a point in the body frame to the world frame:
@@ -95,38 +95,26 @@ The forces on each line element depend on the velocity of the fluid, typically a
 
 where:
 
-- \\( \mathbf{u}\_{air} \\) is the velocity of the fluid relative to the ground, e.g., the *true wind* for a sail, in world axes, at the world position of the point. This is the [freestream velocity](#the-freestream-velocity) that is given as input to the simulation.
+- \\( \mathbf{u}\_{air} \\) is the velocity of the fluid relative to the ground, e.g., the *true wind* for a sail, in world axes, at the world position of the point. This is the [freestream velocity](./velocity_input.md#the-freestream-velocity) that is given as input to the simulation.
 - \\( \mathbf{v}\_B \\) is the *total* linear velocity of the body origin relative to the ground, in body axes. For a body that moves with a forward speed, e.g., a ship, this includes that speed.
 - \\( \boldsymbol{\omega}\_B \\) is the angular velocity of the body, in body axes.
-- \\( \omega\_k \\), \\( \mathbf{a}\_k \\) and \\( \mathbf{p}\_k \\) are the rate of change of the local wing angle, and the direction and a point on the rotation axis of the wing. See [local wing angles](#local-wing-angles) below.
+- \\( \omega\_k \\), \\( \mathbf{a}\_k \\) and \\( \mathbf{p}\_k \\) are the rate of change of the local wing angle, and the direction and a point on the rotation axis of the wing. See [local wing angles and motion](#local-wing-angles-and-motion) below.
 
 The velocity at the control points that is used to compute the forces is the felt freestream velocity, plus the induced velocities from the wakes in the case of a lifting line simulation (the induced velocity will automatically be part of the freestream in an actuator line simulation). This total felt velocity is stored in the force input of the result.
 
-### The reference frame velocity
-The felt velocity only depends on the total velocity of the body relative to the ground. The wakes, on the other hand, are in the world frame, and must be moved with the fluid *relative to the world frame*. If the world frame moves, this is \\( \mathbf{u}\_{air} - \mathbf{U}\_{ref} \\), where \\( \mathbf{U}\_{ref} \\) is the **reference frame velocity**: the velocity of the world frame relative to the ground, in world axes.
+For wings that are at rest relative to the world frame, the body velocity is \\( \mathbf{v}\_B = R^T \mathbf{U}\_{ref} \\), and there is no rotation, so the definition reduces to the [felt velocity in the velocity input chapter](./velocity_input.md#the-felt-velocity), \\( R^T (\mathbf{u}\_{air} - \mathbf{U}\_{ref}) \\).
 
-The reference frame velocity is the part of the velocity of the body that is *not* represented by changes in the pose. Two typical cases:
+### The reference frame velocity with motion
+The [reference frame velocity](./velocity_input.md#the-reference-frame-velocity), \\( \mathbf{U}\_{ref} \\), is the velocity of the world frame relative to the ground. The felt velocity above only depends on the *total* velocity of the body relative to the ground. The wakes, on the other hand, are in the world frame, and are moved with the fluid velocity relative to the world frame, \\( \mathbf{u}\_{air} - \mathbf{U}\_{ref} \\).
+
+When the body moves relative to the world frame, the reference frame velocity is the part of the velocity of the body that is *not* represented by changes in the pose. Two typical cases:
 
 - **The pose describes all the motion**, e.g., a fully integrated trajectory. The reference frame velocity is then zero, and the translation of the pose grows with the distance that the body has traveled.
 - **The pose only describes the motion relative to a frame that follows the mean motion of the body**. The mean velocity of the body, e.g., the forward speed of a ship, is then the reference frame velocity, and the translation of the pose stays small. This is a common way to describe oscillations around a mean motion.
 
 Both give the same felt velocity, and therefore the same forces. The difference is only in where the wakes and the wings are in the world frame. The second case also keeps the numbers in the translation small in long simulations.
 
-The reference frame velocity is part of the **state** of the simulation: it keeps its value until it is changed. The initial value is set with the `reference_frame_velocity` field in the simulation builder (default zero), and it can be changed through the [motion input](#the-motion-input). It may vary in time, e.g., to follow the current mean velocity of the body, but the world frame never rotates, so the orientation of the body, e.g., the heading, is always part of the pose.
-
-A body with a **constant velocity** therefore does not need any motion input at all: give the velocity of the body in world axes as the `reference_frame_velocity` in the simulation builder, the orientation in the initial pose of the line force model, and the velocity of the fluid relative to the ground as the freestream velocity. For instance, for a ship that sails with 6 m/s along the x-axis:
-
-```json
-{
-    "line_force_model": { ... },
-    "simulation_settings": { ... },
-    "reference_frame_velocity": {"x": 6.0, "y": 0.0, "z": 0.0}
-}
-```
-
-The reference frame velocity only affects the dynamic wake. The quasi-steady wake is rebuilt in every time step from the felt velocity, and is therefore not affected.
-
-A freestream velocity that is the velocity *relative to the body*, e.g., the apparent wind for a sail, rather than the velocity relative to the ground, is also possible, as long as the body has no motion and the reference frame velocity is zero. This is the same as using a world frame that moves with the body, and gives the same forces. The velocity of the body must then not also be given as motion, as it would be counted twice.
+The reference frame velocity keeps its value until it is changed, and can be changed through the [motion input](#the-motion-input). It may vary in time, e.g., to follow the current mean velocity of the body, but the world frame never rotates, so the orientation of the body, e.g., the heading, is always part of the pose.
 
 ## Simulation modes and motion
 A lifting line simulation is built either in the steady mode or in the dynamic mode, and the mode decides how the motion is given:
@@ -214,94 +202,6 @@ let result = dynamic.do_step(time, time_step, &freestream_velocity);
 </div>
 
 The rest of this chapter is mostly about the dynamic mode. The [complete sail model](./complete_sail_model.md) has the same two modes, and its dynamic version has a `set_motion` method with the same input. Actuator line simulations do not support motion: the wings are fixed at the initial pose from the line force model builder, which places them in the CFD domain.
-
-## The freestream velocity
-Both `solve` in the steady mode and `do_step` in the dynamic mode take the **freestream velocity** as input. This is the velocity of the fluid relative to the ground, \\( \mathbf{u}\_{air} \\), e.g., the true wind for a sail, in world axes. It is *not* the velocity felt by the wings: the motion of the body and the wings is added by the simulation, as described in the [felt velocity](#the-felt-velocity) section.
-
-The freestream velocity is given as a list of vectors, one for each of the **freestream points** of the simulation. The points are in the world frame, and are found with the `get_freestream_velocity_points` method. Which points this is depends on the wake model:
-
-- With a **quasi-steady wake**, the points are only the control points of the line force model, as the wake is built from the felt velocity at the control points in every time step.
-- With a **dynamic wake**, the points are the control points, followed by the points of the wake. The wake points are moved with the freestream velocity at each point, minus the reference frame velocity, as explained in the [wake chapter](./wake.md).
-
-The points move with the pose, so the freestream velocity must be computed after the pose is set in each time step. See [when the motion is applied](#when-the-motion-is-applied) below.
-
-### Why spatially varying input?
-The freestream velocity is given at each point, rather than as a single vector, so that velocity fields that vary in space can be used in the simulations. Some examples are:
-
-- **Atmospheric boundary layer model:** the wind speed, and possibly also the direction, varies with the height above the ground or the sea. A model of the boundary layer can be used to give a different velocity at each point.
-- **Simplified models of viscous wakes:** the flow around the wings is often affected by separated flow from other parts of the structure, e.g., the superstructure and deck equipment on a ship, or from other wings. There exist simplified models to account for this, which can be connected to the lifting line simulations through the freestream velocity. In that case, the position of each point matters for how the velocity should be affected.
-- **CFD data as input:** a velocity field from a CFD simulation of the surroundings without the wings, e.g., the hull and superstructure of a ship, can be used to make an interpolation model, which then gives the freestream velocity at each point.
-
-### Code example
-Generating the freestream velocity consists of two steps: get the freestream points from the simulation, and compute the velocity at each point. The example below uses a dynamic simulation, but the steady mode works the same way. See the [code examples](https://github.com/NTNU-IMT/stormbird/tree/main/interfaces/pystormbird/examples) for more.
-
-<div class="code-tabs">
-
-```python
-from pystormbird.lifting_line import SimulationDynamic
-
-simulation = SimulationDynamic(setup_string)
-
-# Assumes a class that models the variation in wind velocity with the height
-wind_model = AtmosphericBoundaryLayer(
-    reference_wind_velocity = wind_velocity,
-    wind_direction = wind_direction,
-)
-
-time = 0.0
-time_step = 0.1
-
-while time < end_time:
-    # Any motion is set here, before the points are found
-
-    # Query the simulation for the right points, in the world frame
-    points = simulation.get_freestream_velocity_points()
-
-    # The velocity at each point, as a list such as [u_x, u_y, u_z]
-    freestream_velocity = [wind_model.get_velocity(point) for point in points]
-
-    result = simulation.do_step(
-        time = time,
-        time_step = time_step,
-        freestream_velocity = freestream_velocity,
-    )
-
-    time += time_step
-```
-
-```rust,noplayground
-use stormath::spatial_vector::SpatialVector;
-
-use stormbird::common_utils::simulation_mode::Dynamic;
-use stormbird::lifting_line::simulation::Simulation;
-
-let mut simulation = Simulation::<Dynamic>::new_from_string(setup_string)?;
-
-// Assumes a type that models the variation in wind velocity with the height
-let wind_model = AtmosphericBoundaryLayer::new(wind_velocity, wind_direction);
-
-let mut time = 0.0;
-let time_step = 0.1;
-
-while time < end_time {
-    // Any motion is set here, before the points are found
-
-    // Query the simulation for the right points, in the world frame
-    let points = simulation.get_freestream_velocity_points();
-
-    // The velocity at each point
-    let freestream_velocity: Vec<SpatialVector> = points
-        .iter()
-        .map(|point| wind_model.get_velocity(*point))
-        .collect();
-
-    let result = simulation.do_step(time, time_step, &freestream_velocity);
-
-    time += time_step;
-}
-```
-
-</div>
 
 ## Motion in the dynamic mode
 
@@ -699,39 +599,16 @@ The motion input is the same in all interfaces that support motion:
 - The [C interface](../different_versions/c_interface.md) has `lifting_line_simulation_dynamic_set_motion` and `complete_sail_model_dynamic_set_motion`, where the way the velocity is found is given with the `STORMBIRD_BODY_VELOCITY_STATIC`, `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE` and `STORMBIRD_BODY_VELOCITY_GIVEN` constants.
 - The dynamic [FMU](../different_versions/fmu_version.md) sets the motion in every time step from its inputs. The velocity inputs are always the total velocities in body axes, i.e., (u, v, w) and (p, q, r).
 
-## Local wing angles
-Two types of control variables can be set for the wings, in both simulation modes: the local wing angle and the [internal state](../line_model/internal_states.md) of each wing. They are typically set by a [controller](../utils/control_system.md), but can also be set directly. Only the local wing angle changes the geometry of the wings, and is therefore part of the motion.
-
-The local wing angle rotates a wing around its own **rotation axis**, relative to the body. The rotation axis is a point and a direction in the body frame, set with the optional `rotation_axis` field in the [wing builder](../line_model/building_line_model.md#wing-builder). The default is the axis through the first section point, along the direction from the first to the second section point, i.e., the span axis of a straight wing. The positive direction of the wing angle follows the right-hand rule around the direction of the axis. The rotation axis can not be changed after the model is built.
-
-The wing angle rotates the whole wing around the axis, i.e., the span lines, the control points and the chord vectors. For a straight wing with the default axis, the span lines are on the axis, so only the chord vectors change. A rotation axis that is away from the wing is allowed, but then the wing angle also moves the wing.
-
-The local wing angles are set with one value per wing, in radians:
-
-<div class="code-tabs">
-
-```python
-simulation.set_local_wing_angles(
-    np.radians([40.0, 35.0, 30.0]).tolist()
-)
-```
-
-```rust,noplayground
-simulation.line_force_model.set_local_wing_angles(&[
-    40.0_f64.to_radians(),
-    35.0_f64.to_radians(),
-    30.0_f64.to_radians(),
-]);
-```
-
-</div>
+## Local wing angles and motion
+The [local wing angles](../line_model/internal_states.md#local-wing-angles) rotate each wing around its own rotation axis, relative to the body. As the angles change the geometry of the wings, a change in an angle is also a motion of the wing, which is added to the motion of the body. This is the last term in the [felt velocity](#the-felt-velocity), \\( \omega\_k \\, \mathbf{a}\_k \times (\mathbf{x}\_B - \mathbf{p}\_k) \\), and also enters the flow acceleration used for the added mass. The new geometry is applied at once when the angles are set, so the freestream points follow it, in the same way as for the pose.
 
 ### The wing angle rate
-In the dynamic mode, the rate of change of each wing angle, \\( \omega\_k \\), is computed with a finite difference of the wing angles since the previous time step. It is part of the felt velocity, as shown [above](#the-felt-velocity), and of the flow acceleration used for the added mass. Some details:
+In the dynamic mode, the rate of change of each wing angle, \\( \omega\_k \\), is computed with a finite difference of the wing angles since the previous time step. Some details:
 
 - The difference is taken across ±π, so that a change from 179 to -179 degrees is a change of 2 degrees, not -358 degrees.
 - In the first time step, the rate is taken against the initial wing angles from the line force model builder, in the same way as the pose.
 - There is no input for the wing angle rate, as the wing angles are typically set by a controller, which has no other source for it. In the steady mode, the rate is always zero.
 - For a straight wing with the default rotation axis, the control points are on the axis, so the rate does not change the felt velocity at the control points.
+- The rates that were used in a time step are stored in the `wing_angle_rates` of the [motion in the result](#the-motion-in-the-result).
 
 For wings that are not straight, or that have a rotation axis away from the span, the wing angle rate does give a velocity at the control points. A controller changes the wing angles in steps, which can then give spikes in the velocity and the added mass forces when the wing angle changes a lot in a single time step. This is limited with the `max_local_wing_angle_change_rate` in the [controller](../utils/control_system.md). Note that the rate limit is applied over the time since the last update of the controller, so with `time_steps_between_updates` larger than one, the change that is allowed over several time steps is applied in a single time step. The motion is then correct on average, but applied in bursts.

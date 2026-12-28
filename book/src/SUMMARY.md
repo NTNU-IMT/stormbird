@@ -24,6 +24,7 @@
     - [Simulation overview](./lifting_line/simulation_overview.md)
     - [Solver](./lifting_line/solver.md)
     - [Wake](./lifting_line/wake.md)
+    - [Velocity input](./lifting_line/velocity_input.md)
     - [Coordinate systems and motion](./lifting_line/coordinate_systems_and_motion.md)
     - [Complete sail model](./lifting_line/complete_sail_model.md)
 - [Actuator line simulations](./actuator_line/actuator_line.md)

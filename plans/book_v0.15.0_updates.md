@@ -338,6 +338,20 @@ Items that are found after this document was written are added here, or under th
   types (2026-12-28).
 - [x] `actuator_line/corrections.md`: the first wake points of the lifting line correction no longer
   mention removing the motion of the wing, as the actuator line has no motion (2026-12-28).
+- [x] `lifting_line/velocity_input.md` (2026-12-28): the velocity input for wings at rest relative to
+  a frame with a constant velocity is a chapter of its own again, before the coordinate systems and
+  motion chapter: where the wings are (a short intro to the frames and the pose), the freestream
+  velocity (moved from the motion chapter), the felt velocity `Rᵀ(u_air − U_ref)`, and the
+  reference frame velocity in the steady mode (an argument to `solve`, examples in both languages,
+  checked by running them) and in the dynamic mode (the builder field, which is only used there),
+  and the velocity relative to the body as input. The motion chapter keeps the general felt
+  velocity (with a note on how it reduces to the steady case) and a section "The reference frame
+  velocity with motion"; the links from other pages point to the new chapter.
+- [x] Local wing angles (2026-12-28): the description (rotation axis, what is rotated, setting the
+  angles, the initial angles in the line force model builder, reading them) is moved to the
+  section "Local wing angles" in `line_model/internal_states.md`, as they are a control variable
+  like the internal state. The motion chapter keeps a short section "Local wing angles and motion"
+  (the term in the felt velocity, the geometry applied at once) with the wing angle rate details.
 
 - [x] Inflow corrections rework (IC, `plans/inflow_corrections_rework.md`): the corrections are a
   standalone structure in their own module (no longer in the wind environment or the line force

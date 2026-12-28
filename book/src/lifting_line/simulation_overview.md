@@ -12,7 +12,7 @@ The steady mode solves for a steady-state condition, where the wings are at rest
 - The wake is always a quasi-steady wake, which is built again for the current input in each solution.
 - The solver starts from scratch in each solution, without the solution from an earlier call. The default solver is the linearized solver, see the [solver chapter](./solver.md).
 - There is no added mass, as the flow acceleration is zero, and no dynamic stall. If the line force model has [dynamic stall models](../sectional_models/dynamic_stall.md), the static values of the section models are used.
-- The [pose](./coordinate_systems_and_motion.md#the-pose) of the body is set with `set_pose`, and the velocity of the body is given directly to each `solve`, as the [reference frame velocity](./coordinate_systems_and_motion.md#the-reference-frame-velocity).
+- The [pose](./coordinate_systems_and_motion.md#the-pose) of the body is set with `set_pose`, and the velocity of the body is given directly to each `solve`, as the [reference frame velocity](./velocity_input.md#the-reference-frame-velocity).
 
 The steady mode is the natural choice when many independent conditions are computed, for instance for a polar of the forces as a function of the wind direction, or for an optimization of the wing angles.
 
@@ -68,7 +68,7 @@ pub struct SimulationBuilder {
 }
 ```
 
-The only field that must be given is the [builder for the line force model](../line_model/building_line_model.md). The `simulation_settings` default to a quasi-steady wake with default settings, see [below](#simulation-settings). The `reference_frame_velocity` is the initial velocity of the reference frame in the dynamic mode, with zero as the default. It is not used in the steady mode, where the reference frame velocity is given to each solution instead. See the [coordinate systems and motion chapter](./coordinate_systems_and_motion.md#the-reference-frame-velocity) for more.
+The only field that must be given is the [builder for the line force model](../line_model/building_line_model.md). The `simulation_settings` default to a quasi-steady wake with default settings, see [below](#simulation-settings). The `reference_frame_velocity` is the initial velocity of the reference frame in the dynamic mode, with zero as the default. It is not used in the steady mode, where the reference frame velocity is given to each solution instead. See the [coordinate systems and motion chapter](./velocity_input.md#the-reference-frame-velocity) for more.
 
 The builder itself does not depend on the mode, so the same builder can be used to build simulations in both modes. In Rust, the mode is given as a type parameter to `build`. In Python, the simulation is created from a JSON string with the data for the builder, which is most easily made with the `SimulationBuilder` in the [stormbird_setup](https://github.com/NTNU-IMT/stormbird/tree/main/interfaces/stormbird_setup) library. The mode is chosen with the class that is used:
 
@@ -140,7 +140,7 @@ The solver is optional. If it is not given, the default solver of the simulation
 In JSON, the variant is given as the name of the variant, e.g., `{"QuasiSteady": {"wake": { ... }}}` or `{"Dynamic": {"wake": { ... }}}`. With stormbird_setup, the variant is chosen with the `QuasiSteadySettings` or the `DynamicSettings` class.
 
 ## Running a simulation
-Both modes take the freestream velocity at all the freestream points of the simulation as input. This is the velocity of the fluid relative to the ground, in world axes. See the [freestream velocity section](./coordinate_systems_and_motion.md#the-freestream-velocity) for more on how this input is defined and how to generate it.
+Both modes take the freestream velocity at all the freestream points of the simulation as input. This is the velocity of the fluid relative to the ground, in world axes. See the [freestream velocity section](./velocity_input.md#the-freestream-velocity) for more on how this input is defined and how to generate it.
 
 The return value in both modes is a [SimulationResult](../line_model/force_calculations.md), which contains the forces, the circulation strength and the velocities at the control points, among other things. The results are given in the body frame, as explained in the [coordinate systems and motion chapter](./coordinate_systems_and_motion.md#results-are-given-in-the-body-frame). The result structure has a Python implementation as well, with some helper methods to interpret the results.
 
@@ -216,7 +216,7 @@ for wind_direction in wind_directions {
 
 </div>
 
-The freestream points only change when the [pose](./coordinate_systems_and_motion.md#the-pose) or the [local wing angles](./coordinate_systems_and_motion.md#local-wing-angles) are changed, so they can be found once in this example.
+The freestream points only change when the [pose](./coordinate_systems_and_motion.md#the-pose) or the [local wing angles](../line_model/internal_states.md#local-wing-angles) are changed, so they can be found once in this example.
 
 ### Running in the dynamic mode
 In the dynamic mode, the simulation is run one time step at a time with the `do_step` method. The input is the current time, the time step, and the freestream velocity. The time step is the time since the previous time step. It is used both to move the wake and for the finite differences, e.g., for the flow acceleration, so it may vary between time steps. The signatures are[^note1]:
