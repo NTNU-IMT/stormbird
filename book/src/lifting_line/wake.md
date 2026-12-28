@@ -100,7 +100,7 @@ The dynamic wake consists of a structured grid of points behind each wing. For e
 For each time step, the following happens with the wake:
 
 1) The first points in the wake are moved to the current position of the wings, which may have moved since the last time step.
-2) The rest of the wake points are moved downstream. Each point is moved to the previous position of the point in front of it, integrated with the velocity at that point over the time step: \\( \mathbf{p}\_{i}^{n+1} = \mathbf{p}\_{i-1}^{n} + \Delta t \\\, \mathbf{u}\_{i-1}^{n} \\). The velocity is the freestream velocity at the wake points, given as [input](./velocity_input.md) to the simulation, optionally with the induced velocities added.
+2) The rest of the wake points are moved downstream. Each point is moved to the previous position of the point in front of it, integrated with the velocity at that point over the time step: \\( \mathbf{p}\_{i}^{n+1} = \mathbf{p}\_{i-1}^{n} + \Delta t \\\, \mathbf{u}\_{i-1}^{n} \\). The velocity is the freestream velocity at the wake points, given as [input](./coordinate_systems_and_motion.md#the-freestream-velocity) to the simulation, optionally with the induced velocities added.
 3) The first free points behind the wings are placed at a fixed distance from the wings, in a direction given by the `first_wake_points_direction`. The last points in the wake are placed at a fixed distance from the second to last points, in the same direction as the previous panel. See the explanation of the parameters below.
 4) The strength of the panels is shifted one panel downstream, so that the strengths follow the wake points.
 5) The solver finds the new circulation strength on the wings, using the frozen wake.

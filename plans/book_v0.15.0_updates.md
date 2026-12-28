@@ -7,6 +7,20 @@ the changes in version 0.15.0, so that none of them is forgotten. It is a **trac
 plan**: how the book is updated (structure, scope, rewrites versus small edits) is decided by the
 user when the work starts, and this document is then extended with those decisions.
 
+**Way of working (decided by the user, 2026-12-28).** The book is updated together with the user,
+one page at a time: the user names the page, it is updated, and the user reads it over (and may
+edit it) before the next page. Parts of the book are outdated in the meantime. Small errors that
+are found on a page are fixed when that page is updated. Items are marked here when they are done,
+with a short note of where they ended up.
+
+**Code examples in Python and Rust (decided 2026-12-28, tried on `coordinate_systems_and_motion.md` first).**
+Examples that exist in both languages are wrapped in `<div class="code-tabs">` (with an empty line
+after the opening tag and before the closing tag), so that only one language is shown, with
+buttons to switch. The script is `book/code_tabs.js` (registered as `additional-js` in
+`book/book.toml`) and the style is in `book/custom.css`. The chosen language is shared by all
+examples and stored in the browser. Rust examples use `rust,noplayground`, as they can not run on
+the Rust playground. Whether to use the pattern on other pages is decided later.
+
 **The book is updated last**, after the other plans (`motion_rework.md`, `simulation_mode.md`) and
 the other changes of 0.15.0 are done. Until then, new items are added here whenever a change makes
 the book out of date, instead of being written into the other plans. The sources of truth for the
@@ -25,14 +39,22 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
   and `LiftingLineSimulationSteady*` / `LiftingLineSimulationDynamic*` with the function prefixes
   per mode. The old names (`CompleteSailModel`, `Simulation`, `simulate_steady_state_condition*`,
   `do_steady_state_step`, `steady_mode`) are gone.
-- [ ] A description of the two simulation modes (SM 0–4): what `Steady` and `Dynamic` mean, which
+- [~] A description of the two simulation modes (SM 0–4): what `Steady` and `Dynamic` mean, which
   structures have a mode (complete sail model, simulation, controller), which stay mode-free (line
   force model, wind environment, solvers, wakes, actuator line), that settings are allowed and
   unused in a mode where they do not matter, and the one exception (a dynamic wake in the steady
   mode is an error). Where in the book this goes is to be decided.
-- [ ] Frames and motion (MR, design sections): the world frame (possibly moving with the reference
+  - Started: `coordinate_systems_and_motion.md` has a short section ("Simulation modes and motion") on how the
+    mode decides the motion input (`set_pose`/`solve` against `set_motion`/`do_step`) and on the
+    type-state pattern, with examples in both languages. The full description is still missing.
+- [x] Frames and motion (MR, design sections): the world frame (possibly moving with the reference
   frame velocity `U_ref`) and the body frame, the pose as the only bridge, results always in the
   body frame with moments about the body origin, and `to_world()` for the world frame.
+  - Done in `lifting_line/coordinate_systems_and_motion.md` "Coordinate systems and motion"
+    (renamed from `line_model/move_line_models.md`, and moved to the lifting line part on
+    2026-12-28, as it builds on the lifting line simulation; links from other pages updated): the two frames, the pose and the
+    rotation types, results in the body frame and `to_world()`, the typed frames in Rust, the felt
+    velocity, and the reference frame velocity.
 - [ ] Remove `output_coordinate_system`, `CoordinateSystem` and the `Global`/`Body` output choice
   everywhere (MR 6).
 - [ ] Remove the `RigidBodyMotion` struct and the `rigid_body_motion` field everywhere (MR 4, 9).
@@ -105,7 +127,13 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     types in the dynamic mode (SM 4).
 - [ ] `circulation_strength.md` (around line 49): the force coefficients after the solve take the
   evaluated dynamic stall inputs, and the state is an explicit argument (SM 4).
-- [ ] `move_line_models.md` — **rewrite** (MR 3, 4, 7, 9; SM 4, 1g):
+- [x] `move_line_models.md` — **rewrite** (MR 3, 4, 7, 9; SM 4, 1g). Done 2026-12-28, as
+  "Coordinate systems and motion", in the renamed file `coordinate_systems_and_motion.md`, with all the points below. The `SectionalForcesInput` listing
+  was moved out of the page (see `force_calculations.md`).
+  The internal state section ("Update the internal state") was moved out on 2026-12-28 to the new
+  page `line_model/internal_states.md` "Internal states", which links to the motion chapter; the
+  local wing angles stay in the motion chapter. The links to `#update-the-internal-state` now go
+  to the new page.
   - the removed setters (`set_translation_and_rotation_with_finite_difference_for_the_velocity`,
     `set_translation_only`, `set_rotation_only`, `set_velocity_linear/_angular` with
     `in_body_fixed_frame`) and `RigidBodyMotion`; now `MotionInput` (pose, `BodyVelocityInput`
@@ -129,6 +157,11 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     inputs are always body-fixed;
   - the force input also holds the evaluated dynamic stall states (around line 42).
 - [ ] `force_calculations.md` (MR 4–6, 9):
+  - the `SectionalForcesInput` listing and its explanation (velocity, acceleration,
+    `section_models_internal_state`, `amount_of_stall`) were on the old `move_line_models.md`
+    page, and were removed from it in the rewrite. They belong here, with the current struct
+    (`dynamic_stall_states`, no `coordinate_system`), and the velocity and acceleration as the
+    total felt values in body axes;
   - forces always in the body frame, moments about the body origin; `to_world()` for world-frame
     values (moments about the world origin);
   - the `coordinate_system` field of `SectionalForces` is removed;
@@ -187,9 +220,13 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     motion against the plane. Also `complete_sail_model.md` (the `Plane` variant and the base on
     the plane), `actuator_line/corrections.md` (the `Plane` variant in the correction) and
     `python_interface.md` (the setter, if added in pystormbird).
-- [ ] `velocity_input.md` (MR, common chapter): the freestream input is the true wind (air
+- [x] `velocity_input.md` (MR, common chapter): the freestream input is the true wind (air
   velocity relative to the ground) at the freestream points; the felt velocity definition;
   `use_motion_velocity_linear_as_freestream` and the ship velocity in the freestream are gone.
+  - Done 2026-12-28: merged into `lifting_line/coordinate_systems_and_motion.md` as the section
+    "The freestream velocity" (the points, why spatially varying input, a code example in both
+    languages). `velocity_input.md` is deleted, and the links from `simulation_overview.md` and
+    `wake.md` point to the new section.
 - [ ] `complete_sail_model.md` (MR 8, SM 1, 3):
   - the steady and dynamic complete sail model and their methods (`simulate`,
     `simulate_optimal`, the `_with_reference_frame_velocity` and `_simple_output` variants,

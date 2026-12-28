@@ -57,7 +57,7 @@ The locations along the span are given as non-dimensional span positions, runnin
 
 For each line element, the value of the span variation at the control point is used. The exception is section models where the internal state applies to a part of the wing rather than to a single line element, such as an [active air flow foil](active_air_flow_foil.md) with several internal compartments. The value is then averaged or integrated over each part of the wing, which is done exactly, without depending on the resolution of the line elements.
 
-When a single number is needed to represent a span varying internal state, for instance as the current state in the controller, the mean value over the span is used. See the chapter on how to [move and modify a line model](../line_model/move_line_models.md#update-the-internal-state) for how to set the internal state, both as constant values and as span variations.
+When a single number is needed to represent a span varying internal state, for instance as the current state in the controller, the mean value over the span is used. See the [internal states chapter](../line_model/internal_states.md) for how to set the internal state, both as constant values and as span variations.
 
 Since the models are handled through an enum, they may also require different inputs in their own functions for calculating lift and drag. For instance, the foil models require the angle of attack as input, while the `RotatingCylinder` only uses the spin ratio. Again, the right input is managed by the line force model structure.
 

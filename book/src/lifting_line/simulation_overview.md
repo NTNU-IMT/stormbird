@@ -72,7 +72,7 @@ pub fn do_step(
 ) -> SimulationResult
 ```
 
-The input is the current time, time step, and a vector containing the freestream velocity at all relevant points for the model. See the [velocity input section](./velocity_input.md) for more on how this vector is defined and how to generate it.
+The input is the current time, time step, and a vector containing the freestream velocity at all relevant points for the model. See the [freestream velocity section](./coordinate_systems_and_motion.md#the-freestream-velocity) for more on how this vector is defined and how to generate it.
 
 On the Python side, the same function looks like this [^note1]:
 
