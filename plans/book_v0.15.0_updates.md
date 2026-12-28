@@ -99,8 +99,12 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
   - 2026-12-28: the entry points are the four types per mode, and the example uses the steady
     complete sail model. The page links to the README for the full list of functions, so the rest
     is only needed if the page should list more.
-- [ ] `fmu_version.md` (MR 11, SM 1e–1g; the FMU READMEs and change logs are the source): rewrite
-  for two FMUs:
+- [x] `fmu_version.md` (MR 11, SM 1e–1g; the FMU READMEs and change logs are the source): rewrite
+  for two FMUs. Done 2026-12-28: a table of the two FMUs, the shared setup, parameters and
+  outputs, then a section for each FMU (the dynamic one with the motion inputs, the horizontal and
+  vertical split, the debug outputs, the quaternion filter, the time steps and `time_model_scale`),
+  the shared error codes, and a short note on what changed for setups from before 0.15.0. The
+  SUMMARY title is now "Functional Mockup Units". The items below:
   - `stormbird_lifting_line_steady` (`StormbirdLiftingLineSteady.fmu`): `ship_speed` and
     `rotation_x/y/z` inputs, `optimize_loading`, body-frame outputs, no time-domain parameters;
   - `stormbird_lifting_line_dynamic` (`StormbirdLiftingLineDynamic.fmu`): `rotation_x/y/z`,
@@ -251,7 +255,15 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     "The freestream velocity" (the points, why spatially varying input, a code example in both
     languages). `velocity_input.md` is deleted, and the links from `simulation_overview.md` and
     `wake.md` point to the new section.
-- [ ] `complete_sail_model.md` (MR 8, SM 1, 3):
+- [x] `complete_sail_model.md` (MR 8, SM 1, 3):
+  - Done 2026-12-28: rewritten for the two modes (table of methods, creation in Python and Rust),
+    the new section "Ship speed and pose" (ship direction from the thrust direction and the pose,
+    the ship velocity as the reference frame velocity, `_with_reference_frame_velocity`), the
+    steady methods with the steady controller, `set_pose`, the time-domain methods with
+    `set_motion` (no reference frame velocity; given velocities are total) and a time loop, the
+    builder with `inflow_corrections`, results in the body frame, and "Use in the FMUs" for the
+    two FMUs. All examples in Python and Rust, checked by running them. The inflow corrections
+    are only mentioned briefly; the details belong to the inflow corrections item below.
   - the steady and dynamic complete sail model and their methods (`simulate`,
     `simulate_optimal`, the `_with_reference_frame_velocity` and `_simple_output` variants,
     `set_pose`; `do_step`, `do_multiple_steps`, `set_motion`, the controller methods);

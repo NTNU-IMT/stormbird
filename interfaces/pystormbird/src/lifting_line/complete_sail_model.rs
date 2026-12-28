@@ -357,9 +357,11 @@ complete_sail_model_class!(
             velocity_in_body_frame = true,
         ))]
         /// Sets the motion of the sails for the next time step, with the same arguments as
-        /// `Simulation.set_motion`. The velocity of the ship is not part of the motion, as it is
-        /// given by the ship velocity in each call to the model. Given linear velocities are
-        /// therefore the velocities relative to the moving ship.
+        /// `SimulationDynamic.set_motion`, except for the reference frame velocity, which is set
+        /// from the ship velocity in each call to the model. The pose is therefore relative to a
+        /// reference frame that moves with the ship. Given velocities are still the total
+        /// velocities of the ship relative to the ground, so the linear velocity must include the
+        /// ship velocity.
         pub fn set_motion(
             &mut self,
             translation: [f64; 3],
