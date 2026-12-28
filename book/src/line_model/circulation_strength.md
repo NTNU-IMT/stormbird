@@ -2,7 +2,7 @@
 
 The circulation strength along a wing determines both the magnitude of the lift-forces and the induced velocities from the wing. The velocity is affected either through induced velocities from a wake model based on potential theory, in the case of lifting line simulations, or through body forces projected into a CFD domain, in the case of actuator line simulations.
 
-This chapter specifies how the circulation strength is estimated from the local velocity on each line section, and how it is possible to modify the estimation for stability purposes. The procedure is the same for all simulation methods in Stormbird. That is, there are no differences in this regard between the static lifting line, dynamic lifting line or the actuator line. The responsibility for calculating the values are therefore given to the line force model.
+This chapter specifies how the circulation strength is estimated from the local velocity on each line section, and how it is possible to modify the estimation for stability purposes. The procedure is the same for all simulation methods in Stormbird. That is, there are no differences in this regard between the steady and dynamic modes of the lifting line simulation, or the actuator line. The responsibility for calculating the values are therefore given to the line force model.
 
 ## Raw lifting line theory estimation
 The calculation of the circulation strength on each line element follows the [Kutta–Joukowski theorem](https://en.wikipedia.org/wiki/Kutta%E2%80%93Joukowski_theorem). The mathematical definition of the circulation value, \\( \Gamma \\), on a line element is as follows, where \\(U \\) is the velocity, and \\( L \\) is the lift per unit span.
@@ -30,12 +30,14 @@ pub fn circulation_strength_raw(
     &self, 
     angles_of_attack: &[f64],
     internal_states: &[f64],
-    velocity: &[SpatialVector], 
+    velocity: &[SpatialVector],
+    dynamic_stall: Option<&DynamicStallState>,
 ) -> Vec<f64> {
     let cl = self.lift_coefficients_for_circulation(
-        angles_of_attack, 
+        angles_of_attack,
         internal_states,
-        velocity
+        velocity,
+        dynamic_stall,
     );
 
     (0..velocity.len()).map(|index| {
@@ -46,7 +48,7 @@ pub fn circulation_strength_raw(
 
 Note that, by default, only the pre-stall part of the lift coefficient from the sectional model is used to calculate the circulation strength. The post-stall part of the lift is instead treated as a separate *viscous lift* force, which does not affect the lift-induced velocities. This can be changed with the `include_viscous_lift_in_the_circulation` setting, in which case `lift_coefficients_for_circulation` returns the sum of the pre-stall and post-stall parts. The same lift coefficient is used when computing the residual in the solvers. See the [force calculations chapter](./force_calculations.md) for more.
 
-For wings with a [dynamic stall model](../sectional_models/dynamic_stall.md), the split between the pre-stall and the post-stall lift is based on the dynamic amount of stall rather than the static value, and the lift is computed with the lagged internal state, if that lag is used. This is the reason why the velocity is also given to the lift coefficient function, as the dynamic stall model needs it to compute the non-dimensional time step. The pre-stall and post-stall parts are computed together, so that the dynamic stall model is only evaluated once for each line element.
+For wings with a [dynamic stall model](../sectional_models/dynamic_stall.md), the split between the pre-stall and the post-stall lift is based on the dynamic amount of stall rather than the static value, and the lift is computed with the lagged internal state, if that lag is used. This is the reason why the velocity is also given to the lift coefficient function, as the dynamic stall model needs it to compute the non-dimensional time step. The pre-stall and post-stall parts are computed together, so that the dynamic stall model is only evaluated once for each line element. The state of the dynamic stall models is given as the `dynamic_stall` argument. It only exists in simulations in time, i.e., in the dynamic mode of the lifting line simulation and in actuator line simulations. Without it (`None`), e.g., in the steady mode, the static values of the section models are used.
 
 ## Optional corrections
 

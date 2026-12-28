@@ -74,7 +74,7 @@ The `wing_internal_state_max_value` limits the absolute value of the wing intern
 - For suction sails where the fans are modeled with fan curves, the limits are given in revolutions per second for the fans, and revolutions per second per second.
 - For suction sails using the `SuctionCoefficientDirect` conversion, the limits are given as a suction coefficient.
 
-The `max_local_wing_angle_change_rate` limits how fast the local wing angle can change, in radians per second. The change rates are applied over the time since the last update of the controller, so they do not depend on the `time_steps_between_updates`.
+The `max_local_wing_angle_change_rate` limits how fast the local wing angle can change, in radians per second. The change rates are applied over the time since the last update of the controller, so they do not depend on the `time_steps_between_updates`. The rate limits are only used in the dynamic mode, as there is no time in the steady mode.
 
 The controller always sets a constant [internal state](../sectional_models/sectional_models_intro.md#constant-and-span-varying-internal-states) for each wing, which overwrites any internal state that varies along the span. Internal states that vary along the span must therefore currently be [set manually](../line_model/internal_states.md), without the controller. When the controller needs the current internal state of a wing with a span varying internal state, the mean value over the span is used.
 
@@ -98,4 +98,4 @@ When the window size is larger than zero, the measured angle of attack, velocity
 
 The filter is not used by default, i.e., when the window size is not given or is zero. A moving average makes the controller respond more slowly to real changes in the wind conditions, as the average lags behind the instantaneous value by about half the averaging time. The window size should therefore be chosen as a trade-off between smoothing out fast variations and following the slower changes in the conditions.
 
-**Note**: in a quasi-steady simulation where the controller is updated several times for the same wind condition, for instance in the complete sail model when searching for the right angle of attack, each update is added to the average. A moving average is mainly intended for dynamic simulations, and is not necessary in quasi-steady simulations, where the flow conditions do not vary in time.
+**Note**: the update frequency, the start time and the moving average are only used in the dynamic mode, e.g., in the dynamic complete sail model. In the steady mode, the controller has no state, and the output only depends on the current input.

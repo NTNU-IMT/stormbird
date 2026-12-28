@@ -47,6 +47,9 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
   - Started: `coordinate_systems_and_motion.md` has a short section ("Simulation modes and motion") on how the
     mode decides the motion input (`set_pose`/`solve` against `set_motion`/`do_step`) and on the
     type-state pattern, with examples in both languages. The full description is still missing.
+  - 2026-12-28: `lifting_line/simulation_overview.md` now describes the two modes for the
+    lifting line simulation (the dynamic wake in the steady mode is an error). Still missing: the
+    other structures with a mode (complete sail model, controller), and the mode-free ones.
 - [x] Frames and motion (MR, design sections): the world frame (possibly moving with the reference
   frame velocity `U_ref`) and the body frame, the pose as the only bridge, results always in the
   body frame with moments about the body origin, and `to_world()` for the world frame.
@@ -67,10 +70,11 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
 
 ## Different versions (`different_versions/`)
 
-- [ ] `versions_intro.md` (line 7): names the single `StormbirdLiftingLine` FMU; now two FMUs
-  (SM 1e–1f).
-- [ ] `io_overview.md`: check against the new motion input and the body-frame results (MR, common
-  chapter).
+- [x] `versions_intro.md` (line 7): names the single `StormbirdLiftingLine` FMU; now two FMUs
+  (SM 1e–1f). Done 2026-12-28.
+- [x] `io_overview.md`: check against the new motion input and the body-frame results (MR, common
+  chapter). Checked 2026-12-28: nothing about motion or frames on the page; the example JSON is
+  still valid.
 - [ ] `python_interface.md` (MR 4–8, SM 1b, 2):
   - the class names per mode (see General);
   - `SimulationDynamic.set_motion(translation, rotation, body_velocity=..., velocity_linear,
@@ -85,13 +89,16 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     `reference_frame_velocity_from_ship_speed`, the `_with_reference_frame_velocity` steady
     methods (replace `_with_ship_velocity_vector`), and `Simulation*.set_inflow_corrections`;
   - `LineForceModel.angles_of_attack` and `circulation_strength` take world axes.
-- [ ] `c_interface.md` (MR 4–8, SM 1c, 2): the same changes for C: the opaque types and prefixes
+- [~] `c_interface.md` (MR 4–8, SM 1c, 2): the same changes for C: the opaque types and prefixes
   per mode, `lifting_line_simulation_dynamic_set_motion` with the `STORMBIRD_BODY_VELOCITY_*`
   constants, `..._restart`, `..._has_dynamic_wake` (dynamic only), the steady `set_pose` and
   `solve`, `simulation_result_to_world`, the `simulation_result_motion_*` functions (MR 11),
   `complete_sail_model_dynamic_set_motion`, and the removed
   `_with_ship_velocity_vector` and `reset_previous_circulation_strength` functions. The cstormbird
   README is up to date and can be used as the source.
+  - 2026-12-28: the entry points are the four types per mode, and the example uses the steady
+    complete sail model. The page links to the README for the full list of functions, so the rest
+    is only needed if the page should list more.
 - [ ] `fmu_version.md` (MR 11, SM 1e–1g; the FMU READMEs and change logs are the source): rewrite
   for two FMUs:
   - `stormbird_lifting_line_steady` (`StormbirdLiftingLineSteady.fmu`): `ship_speed` and
@@ -110,22 +117,25 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     translation inputs, and the `Global` outputs (a breaking change for setups that used them);
   - the Python classes `LiftingLineSteadyFmuParameters` and `LiftingLineDynamicFmuParameters`;
   - the links to the source folders point to the new crates.
-- [ ] `cfd_solvers.md`: check against MR 10 (fixed pose from the builder, no motion).
+- [x] `cfd_solvers.md`: check against MR 10 (fixed pose from the builder, no motion). Checked
+  2026-12-28: nothing to change; the fixed pose is described in `actuator_line/simulation_overview.md`.
 
 ## Line model (`line_model/`)
 
-- [ ] `line_model_intro.md`: the struct listing (`rigid_body_motion`, `output_coordinate_system`,
+- [x] `line_model_intro.md`: the struct listing (`rigid_body_motion`, `output_coordinate_system`,
   the `*_local`/`*_global` fields; now `reference_span_lines`, `reference_chord_vectors`,
   `wing_rotation_axes`, `body_geometry`, `world_geometry`, `pose`, `rotation_type`,
-  `dynamic_stall_parameters`, `inflow_corrections`) (MR 3, 4, 6, 9; SM 4).
-- [ ] `building_line_model.md`:
+  `dynamic_stall_parameters`, `inflow_corrections`) (MR 3, 4, 6, 9; SM 4). Done 2026-12-28, with a
+  short note on the body and world geometry (`inflow_corrections` is no longer in the line force
+  model, after the inflow corrections rework).
+- [x] `building_line_model.md` (done 2026-12-28):
   - the `rotation_axis` field of the wing builder (point and direction, default from the first
     span line; an axis far from the wing is allowed) (MR 3, 7);
   - `output_coordinate_system` and `Global`/`Body` are removed (MR 6);
   - the initial pose (translation, rotation, `rotation_type`) stays in the builder;
   - dynamic stall (around line 86): allowed and unused in the steady mode, and used with both wake
     types in the dynamic mode (SM 4).
-- [ ] `circulation_strength.md` (around line 49): the force coefficients after the solve take the
+- [x] `circulation_strength.md` (around line 49, done 2026-12-28): the force coefficients after the solve take the
   evaluated dynamic stall inputs, and the state is an explicit argument (SM 4).
 - [x] `move_line_models.md` — **rewrite** (MR 3, 4, 7, 9; SM 4, 1g). Done 2026-12-28, as
   "Coordinate systems and motion", in the renamed file `coordinate_systems_and_motion.md`, with all the points below. The `SectionalForcesInput` listing
@@ -156,7 +166,10 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
   - the FMU paragraph (around line 44): `motion_velocity_in_body_fixed_frame` is removed, the
     inputs are always body-fixed;
   - the force input also holds the evaluated dynamic stall states (around line 42).
-- [ ] `force_calculations.md` (MR 4–6, 9):
+- [~] `force_calculations.md` (MR 4–6, 9):
+  - 2026-12-28: the `SimulationResult` listing has `motion`, the results are said to be in the body
+    frame with `to_world`, and `coordinate_system` is removed from `SectionalForces`. The rest below
+    is still open.
   - the `SectionalForcesInput` listing and its explanation (velocity, acceleration,
     `section_models_internal_state`, `amount_of_stall`) were on the old `move_line_models.md`
     page, and were removed from it in the rewrite. They belong here, with the current struct
@@ -175,7 +188,8 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
 
 ## Sectional models (`sectional_models/`)
 
-- [ ] `dynamic_stall.md` (SM 4):
+- [x] `dynamic_stall.md` (SM 4, done 2026-12-28; also notes that the quasi-steady wake gives no lag
+  in the circulatory lift):
   - "Usage": dynamic stall with quasi-steady settings is no longer an error (used in the dynamic
     mode with both wake types, allowed and unused in the steady mode);
   - "Internal state and time stepping": `DynamicStallParameters` in the line force model and one
@@ -187,7 +201,7 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
 
 ## Lifting line simulations (`lifting_line/`)
 
-- [ ] `simulation_overview.md` (MR 4–5, SM 2):
+- [x] `simulation_overview.md` (MR 4–5, SM 2):
   - `Simulation<M>`: the steady `set_pose` and `solve` (no time, no history, the same input gives
     the same result), and the dynamic `set_motion`, `do_step`, `restart`;
   - the steady mode only has the quasi-steady wake; a converged dynamic wake is found by time
@@ -195,7 +209,14 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
   - the step ordering in `do_step` (motion, world snapshot, wake, frozen wake rotated to body
     axes, solve, forces);
   - no previous circulation in the steady mode.
-- [ ] `solver.md` (MR 5, SM 2e):
+  - Done 2026-12-28: the two modes (what each keeps or not, the mode-and-wake table, the
+    methods per mode), the builder with `reference_frame_velocity`, the settings with the
+    optional solver and the defaults per mode, `solve` and `do_step` with the step ordering and
+    `restart`, all examples in Python and Rust (checked by running them).
+- [~] `solver.md` (MR 5, SM 2e):
+  - 2026-12-28: `SolverBuilder` / `IterativeBuilder` with the defaults per mode, the damping limit
+    as advice, and `use_raw_circulation_during_iterations` for both wakes. Still open: that the
+    solvers work in the body frame (not mentioned on the page).
   - the solvers work in the body frame;
   - one `SolverBuilder` / `IterativeBuilder` (replace `QuasiSteadySolverBuilder`,
     `QuasiSteadyIterativeBuilder` and the serialized `Solver`), with defaults per mode: default
@@ -204,7 +225,10 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     `use_raw_circulation_during_iterations` also with the quasi-steady wake;
   - the convergence limit of the damping factor against the strip width relative to the chord
     (SM 2, item 38), as advice to users.
-- [ ] `wake.md` (MR 5):
+- [~] `wake.md` (MR 5):
+  - 2026-12-28: the `WakeData` listing, the wake types per mode, and the wake points moved with the
+    freestream minus `U_ref` (also in the first time step). Still open: the details of the update
+    below, and the symmetry condition section.
   - the update of the wake points: the freestream part is sampled at the wake point with the
     freestream and `U_ref` of the new time step, the induced part is from the end of the previous
     time step; the `ActualVelocity` option uses the same mix;
@@ -242,13 +266,14 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
 
 ## Actuator line simulations (`actuator_line/`)
 
-- [ ] `simulation_overview.md` (MR 10, SM 4): the sails are fixed at the pose of the line force
+- [x] `simulation_overview.md` (MR 10, SM 4; done 2026-12-28 in the new section "Position of the
+  wings and results"): the sails are fixed at the pose of the line force
   model builder (which can place them in the CFD domain), no motion; the simulation result is in
   the body frame, the written results and pystormflow's `get_stormbird_simulation_result` are in
   the world frame (`world_simulation_result`); the dynamic stall state is owned by the actuator
   line and committed from the force input of the last result (around line 47).
 - [ ] `force_projection.md` (MR 10): the projected forces are in the world frame.
-- [ ] `stormflow.md` (MR 10): the limitation about moving wings: motion is not supported in the
+- [x] `stormflow.md` (MR 10, done 2026-12-28): the limitation about moving wings: motion is not supported in the
   actuator line at all.
 - [ ] `openfoam_interface.md`: check (MR 11).
 
@@ -264,7 +289,9 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
     lookup in the body frame, and the corrections applied to the translational part of the felt
     velocity;
   - the apparent wind direction uses the height above the water plane.
-- [ ] `control_system.md` (MR 7, 8; SM 3):
+- [~] `control_system.md` (MR 7, 8; SM 3):
+  - 2026-12-28: the rate limits, update frequency, start time and moving average are only used in
+    the dynamic mode (replaces the old note on quasi-steady simulations). The rest is still open.
   - `Controller<M>` and `ControllerSetPoints<M>`: the steady `output` (no rate limits, filters or
     time), and the dynamic `update`;
   - the new damping factors `local_wing_angle_damping_factor` and
@@ -279,6 +306,11 @@ Each item names its source: **MR** is `plans/motion_rework.md` (step number), **
 ## Found later
 
 Items that are found after this document was written are added here, or under their chapter.
+
+- [x] `lifting_line_intro.md`: a short paragraph on the two simulation modes, next to the two wake
+  types (2026-12-28).
+- [x] `actuator_line/corrections.md`: the first wake points of the lifting line correction no longer
+  mention removing the motion of the wing, as the actuator line has no motion (2026-12-28).
 
 - [ ] Inflow corrections rework (IC, `plans/inflow_corrections_rework.md`): the corrections are a
   standalone structure in their own module (no longer in the wind environment or the line force

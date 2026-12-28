@@ -118,7 +118,7 @@ With a constant core length, the straight panel wake and the straight wake give 
 
 The dynamic wake is a free wake, built in the same way as the [dynamic wake](../lifting_line/wake.md) in the lifting line simulations, but where the shape is set by the CFD flow field:
 
-- The first free row of points follows the direction of the sampled velocity at the control points, with the spanwise component and the motion of the wing removed, and with the length given by `first_panel_relative_length`.
+- The first free row of points follows the direction of the sampled velocity at the control points, with the spanwise component removed, and with the length given by `first_panel_relative_length`.
 - The other points move with the velocity sampled from the CFD flow field at the points of the wake. The sampled velocity already contains the velocities induced by the actuator line, so no induced velocities are computed from the wakes themselves.
 - A new row of panels is shed in each time step, and the strength of each row is the circulation from earlier time steps. The first row has the current circulation.
 - The wake is updated once per time step, in the first call with a new time. Outer iterations in the CFD solver therefore do not move the wake.

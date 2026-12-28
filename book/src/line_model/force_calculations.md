@@ -15,9 +15,11 @@ pub struct SimulationResult {
     pub iterations: usize,
     pub residual: f64,
     pub wing_indices: Vec<Range<usize>>,
-    pub rigid_body_motion: RigidBodyMotion,
+    pub motion: AppliedMotion,
 }
 ```
+
+All the values in the result, i.e., the control points, velocities, forces and moments, are given in the body frame, and the moments are about the origin of the body frame. The `to_world` method gives a copy of the result in the world frame. The `motion` field contains the motion that was used to compute the result. See the [coordinate systems and motion chapter](../lifting_line/coordinate_systems_and_motion.md#results-are-given-in-the-body-frame) for more on both.
 
 ## Sectional vs integrated
 The forces on a line force model are specified both as *sectional values* and as *integrated values*. As the name suggests, the sectional forces are forces acting on each individual section in the line force model. That is, the force acting on a single line element. The integrated forces and moments are the sum of sectional forces for each wing in the line force model. That is, the length of the integrated forces and moments vectors will be equal to the number of wings. Line elements that are marked as *virtual* in the [wing builder](./building_line_model.md) are not included in the integrated values.
@@ -163,7 +165,6 @@ pub struct SectionalForces {
     pub added_mass: Vec<SpatialVector>,
     pub gyroscopic_moment: Vec<SpatialVector>,
     pub total: Vec<SpatialVector>,
-    pub coordinate_system: CoordinateSystem,
 }
 ```
 

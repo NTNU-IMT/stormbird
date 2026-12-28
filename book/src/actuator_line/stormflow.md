@@ -120,5 +120,5 @@ stormflow --file-path setup.json --end-time 100.0
 Other options are the Courant number (`-c`), the number of CPU cores (`-n`), the wind direction (`-w`) and the internal state of each wing (`-s`), e.g., the rotational speed of a rotor sail. Run `stormflow --help` for all options.
 
 ## Limitations
-- The cells that the forces are projected to are computed once, from the initial position of the wings. Wings that move during the simulation are therefore not supported yet. Wings that only rotate around their span line are fine, as long as the projection function is symmetric around it (`chord_factor` equal to `thickness_factor`).
+- The cells that the forces are projected to are computed once, from the initial position of the wings. Motion of the wings is not supported in the actuator line in general, as the wings are fixed at the pose from the line force model builder. Wings that only rotate around their span line are fine, as long as the projection function is symmetric around it (`chord_factor` equal to `thickness_factor`).
 - The grid has a uniform resolution, so large domains, or fine resolution close to the geometries, quickly require many cells.

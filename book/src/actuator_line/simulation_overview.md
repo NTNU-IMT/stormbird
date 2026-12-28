@@ -37,6 +37,11 @@ The overall execution of an actuator line simulation is, necessarily, controlled
 4) Based on the estimated circulation strength, the forces on each line segment are calculated, and the **circulatory forces are projected back to the CFD grid** using the methods and settings specified in the [force projection chapter](force_projection.md). The projected forces are computed from the same circulation as the forces on the wings, unless the tip loss correction is only applied to the projected forces.
 5) The **[result data](../line_model/force_calculations.md)** for each time step will finally be written to disk, and the actuator line model is ready for the next time step.
 
+## Position of the wings and results
+The actuator line has no motion input. The wings are fixed at the initial pose from the [line force model builder](../line_model/building_line_model.md), i.e., the `translation` and `rotation`, which places them in the CFD domain. The world frame of Stormbird is the coordinate system of the CFD solver, so the sampled velocities and the projected forces are in the world frame.
+
+The simulation result of the actuator line is in the body frame, as for all simulations in Stormbird, see the [coordinate systems and motion chapter](../lifting_line/coordinate_systems_and_motion.md#results-are-given-in-the-body-frame). The results that are written to disk, and the result from `get_stormbird_simulation_result` in pystormflow, are instead in the world frame, i.e., the frame of the CFD solver, with the moments about the world origin.
+
 ## Sail settings
 The local wing angles and the internal states of the wings can either be fixed during the simulation, or be set by a [controller](../utils/control_system.md):
 
@@ -44,6 +49,6 @@ The local wing angles and the internal states of the wings can either be fixed d
 - **Controller:** the controller sets both the local wing angles and the internal states each time it is updated, starting at the first time step. The values in the builder are then only used as starting values. Note that a controller without angle of attack set points sets the local wing angles to zero, so it can not be combined with fixed local wing angles.
 
 ## Dynamic stall
-The [dynamic stall model](../sectional_models/dynamic_stall.md) can be used in actuator line simulations in the same way as in dynamic lifting line simulations, by setting it on the wings in the line force model. The actuator line model can be called several times per time step, e.g., in each outer iteration of the CFD solver, and the state of the dynamic stall model is only updated when the time increases.
+The [dynamic stall model](../sectional_models/dynamic_stall.md) can be used in actuator line simulations in the same way as in the dynamic mode of the lifting line simulation, by setting it on the wings in the line force model. The actuator line model can be called several times per time step, e.g., in each outer iteration of the CFD solver, and the state of the dynamic stall model is only updated when the time increases.
 
 Note that the damping of the circulation, set with the `damping_factor` in the `SolverSettings`, acts as an additional numerical time lag on the circulation of about `1 / damping_factor` calls to the model. The damping is applied in every call, so with outer iterations in the CFD solver, the lag is about `1 / damping_factor` outer iterations, rather than time steps. For simulations of dynamic effects, the damping, as well as the rest of the setup, should be chosen so that this lag is small compared to the time scales of interest. A warning is given when the model has a dynamic stall model and the damping factor is below one.

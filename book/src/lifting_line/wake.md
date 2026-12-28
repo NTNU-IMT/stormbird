@@ -8,7 +8,7 @@ Inside a simulation structure, the wake is represented as a `WakeData` structure
 ```rust
 pub enum WakeData {
     Dynamic(DynamicWake),
-    QuasiSteady(QuasiSteadyWakeSettings),
+    QuasiSteady(QuasiSteadyWake),
 }
 ```
 
@@ -17,7 +17,7 @@ That is, the exact nature of the data depends on whether the wake is quasi-stead
 - In the **quasi-steady** case, the wake is a set of horseshoe vortices, one for each line element, where the trailing vortices follow the velocity felt by the wings. The wake is rebuilt from scratch for every time step, so it has no memory of previous time steps, but the wake from the last time step is kept for [post-processing](#wake-export-and-induced-velocities). The quasi-steady wake is fast, but cannot model the dynamic variations in the lift-induced velocities, or a deformed wake shape.
 - In the **dynamic** case, the wake consists of many vortex panels behind each line element, where both the strength and position of the panels evolve over time. This allows for modeling of the history of the wing motion, deformed wake shapes and viscous cores that change along the wake, but is more computationally expensive.
 
-The wake settings are given as part of the [simulation settings](./simulation_overview.md), as a `QuasiSteadyWakeSettings` structure for quasi-steady simulations and a `DynamicWakeBuilder` structure for dynamic simulations.
+The wake settings are given as part of the [simulation settings](./simulation_overview.md), as a `QuasiSteadyWakeSettings` structure for the quasi-steady wake and a `DynamicWakeBuilder` structure for the dynamic wake. The quasi-steady wake can be used in both [simulation modes](./simulation_overview.md#the-mode-and-the-wake-model), while the dynamic wake can only be used in the dynamic mode.
 
 ### The frozen wake used by the solver
 In both cases, the [solver](./solver.md) does not work with the wake directly. Instead, the wake is converted to a *frozen wake* at the beginning of every time step, where the shape of the wake is fixed. The induced velocity at each control point is then computed as:
@@ -100,7 +100,7 @@ The dynamic wake consists of a structured grid of points behind each wing. For e
 For each time step, the following happens with the wake:
 
 1) The first points in the wake are moved to the current position of the wings, which may have moved since the last time step.
-2) The rest of the wake points are moved downstream. Each point is moved to the previous position of the point in front of it, integrated with the velocity at that point over the time step: \\( \mathbf{p}\_{i}^{n+1} = \mathbf{p}\_{i-1}^{n} + \Delta t \\\, \mathbf{u}\_{i-1}^{n} \\). The velocity is the freestream velocity at the wake points, given as [input](./coordinate_systems_and_motion.md#the-freestream-velocity) to the simulation, optionally with the induced velocities added.
+2) The rest of the wake points are moved downstream. Each point is moved to the previous position of the point in front of it, integrated with the velocity at that point over the time step: \\( \mathbf{p}\_{i}^{n+1} = \mathbf{p}\_{i-1}^{n} + \Delta t \\\, \mathbf{u}\_{i-1}^{n} \\). The velocity is the freestream velocity at the wake points, given as [input](./coordinate_systems_and_motion.md#the-freestream-velocity) to the simulation, minus the [reference frame velocity](./coordinate_systems_and_motion.md#the-reference-frame-velocity), as the wake is in the world frame. The induced velocities are optionally added.
 3) The first free points behind the wings are placed at a fixed distance from the wings, in a direction given by the `first_wake_points_direction`. The last points in the wake are placed at a fixed distance from the second to last points, in the same direction as the previous panel. See the explanation of the parameters below.
 4) The strength of the panels is shifted one panel downstream, so that the strengths follow the wake points.
 5) The solver finds the new circulation strength on the wings, using the frozen wake.
@@ -108,7 +108,7 @@ For each time step, the following happens with the wake:
 
 Since the points move one row per time step, and the first and last panels have fixed lengths, the length of the wake is approximately \\( (N - 2) \\\, U \\\, \Delta t \\) plus the lengths of the first and last panels, where \\( N \\) is the number of panels per line element, \\( U \\) is the velocity and \\( \Delta t \\) is the time step. The time step and the number of panels must therefore be chosen together, so that the wake becomes long enough.
 
-At the first time step, the wake is initialized as a straight wake, with the average freestream velocity at the control points and the time step, so that it has the full length from the start. However, the strength of the panels starts at zero, and the strength from the wings is shifted downstream one panel per time step. It therefore takes about as many time steps as there are panels before the strength is established along the whole wake, unless the `steady_state_strength_update` is used.
+At the first time step, the wake is initialized as a straight wake, with the average freestream velocity at the control points, minus the reference frame velocity, and the time step, so that it has the full length from the start. However, the strength of the panels starts at zero, and the strength from the wings is shifted downstream one panel per time step. It therefore takes about as many time steps as there are panels before the strength is established along the whole wake, unless the `steady_state_strength_update` is used.
 
 ### Available parameters
 The settings for building a dynamic wake are shown below, with default values in the comments:
