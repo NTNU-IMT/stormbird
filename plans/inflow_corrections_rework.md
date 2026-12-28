@@ -6,7 +6,8 @@ Branch: `v0.15.0_inflow_corrections` (from `v0.15.0_induced_velocity`). Order of
 Rust core library first, then the interfaces (stormbird_setup, pystormbird, cstormbird, FMUs).
 Book changes are **not** made here; they are listed in `book_v0.15.0_updates.md`.
 
-**Status: draft, waiting for the user's decisions** (see [Open questions](#open-questions)).
+**Status: draft.** The velocity that is corrected is decided (see [Decisions](#decisions)); the
+other [open questions](#open-questions) are waiting for the user.
 
 ## Goal
 
@@ -98,8 +99,12 @@ C(x)    = m(x) · Rot(up, α(x))                      (a scale and a rotation: a
 ### The velocity that is corrected, and the frame
 
 The corrections model the disturbance from the ship, so they act on the velocity relative to the
-**translational** motion of the ship, as now. With the pose `(R, t)` of the correction frame
-(body to world) and the linear velocity `V` of its origin relative to the ground (world axes):
+**linear motion** of the ship (decision 1): the air velocity minus the **total** linear velocity of
+the body origin relative to the ground, independent of how that velocity is given (the reference
+frame velocity or ship speed, a changing translation of the pose with finite differences, or an
+explicit body velocity in the motion input). The velocity from the **rotation** of the body and of
+the wings is not corrected. With the pose `(R, t)` of the correction frame (body to world) and the
+linear velocity `V = R v_B` of its origin relative to the ground (world axes):
 
 ```text
 u_corrected_W(x) = V + R C(Rᵀ(x − t)) Rᵀ (u_air_W(x) − V)
@@ -109,6 +114,11 @@ At a control point, with the correction frame equal to the body frame and `V = R
 velocity from the corrected air velocity is exactly today's formula:
 `Rᵀ u_corrected − v_B − ω × x − … = C(Rᵀ u_air − v_B) − ω × x − …`. So the corrections no longer
 need to be inside the felt-velocity function: they can be applied to the air velocity field.
+
+The split into a linear and a rotational part depends on where the body origin is (a roll about an
+origin far below the sails puts part of the velocity at the sails into the linear part). This is
+the same as now, and small in practice, as the sails are set up with the body origin of the ship;
+it is only documented.
 
 The apparent wind direction `θ_k` of each wing is part of the state of the structure, updated from
 the uncorrected air velocity at the control points of the wing (same interpolation in height as
@@ -140,7 +150,8 @@ pub struct InflowCorrections {
     // the data, as in the builder, and the reference span points of each wing (body frame)
     // state:
     pose: Pose,                                // correction frame -> world
-    linear_velocity: FrameVector<World>,       // V
+    linear_velocity: FrameVector<World>,       // V = R v_B, the total linear velocity of the
+                                               // body origin relative to the ground
     apparent_wind_directions_of_wings: Vec<Float>,
 }
 
@@ -171,10 +182,16 @@ points).
 - The corrections are applied to **all** freestream points (control points and wake points), see
   [where they are applied](#open-questions). The freestream given to the simulation is then the
   disturbed air velocity, and the simulation itself knows nothing about the corrections.
-- The pose and velocity of the corrections follow the body by default, with the pose and the
-  linear velocity of the step that the freestream is for (the motion preview in the dynamic mode,
-  the current pose and the reference frame velocity in the steady mode). A setter for an external
-  pose, see open question 2.
+- The pose and the velocity of the corrections are those of the step that the freestream is for:
+  - dynamic mode: the pose and the total linear body velocity of
+    `Simulation::motion_preview_with_reference_frame_velocity(time_step, reference_frame_velocity)`,
+    which already exists, is used for the controller input and the FMU input checks, and gives the
+    same motion as the following `do_step`. `freestream_velocity(wind_condition, time)` therefore
+    gets the time step and the ship speed: `freestream_velocity(wind_condition, time, time_step,
+    ship_speed)`. The same change in pystormbird, cstormbird and the FMU.
+  - steady mode: the current pose, and `V` = the reference frame velocity from the ship speed (the
+    body is at rest relative to the reference frame), so `freestream_velocity` gets the ship speed.
+- A setter for an external pose, see open question 2.
 - The controller input and the flow measurements get the corrections through the corrected
   freestream, as now through the felt velocity.
 
@@ -196,11 +213,15 @@ Some points to discuss, in addition to the open questions below:
   only the up direction (heights and angle axis) uses the pose of the corrections. More flexible,
   but two poses to keep track of. Proposal: a single pose, and document that it should be the body
   pose unless there is a good reason.
-- **The velocity `V`.** Only the translational velocity of the body origin, as now: the velocity
-  from the rotation (roll rate at the sails) is not corrected, as it is not part of the flow
-  around the ship. The corrections therefore need the velocity of the step that the freestream is
-  for. In the complete sail model this is the motion preview, which already exists and is used for
-  the controller input and in the FMU.
+- **The velocity `V`** (decided, see [Decisions](#decisions)). All linear motion of the body
+  origin, not the rotation. Discussed alternative: only the reference frame velocity (the steady
+  ship speed), arguing that the corrections are tabulated for a steady relative flow, that the
+  separated flow over the deck does not follow the wave motion instantly (reduced frequency
+  `ωL/U` of about 0.5–1.5), and that the tables only describe the horizontal flow (heave is
+  vertical). Rejected: all linear motion is corrected, so that the corrections do not depend on how
+  the velocity of the ship is given, and the difference is small in practice (about 1–2 % of the
+  felt velocity). The rotation is not corrected, as a correction for a uniform relative flow says
+  nothing about the flow from a rotating hull.
 - **The apparent wind direction in waves.** `θ_k` is from the instantaneous felt translational
   velocity, so it oscillates with the surge/sway velocity of the ship in waves (but not with the
   roll rate). This is the same as now. Filtering it is possible later, but not proposed.
@@ -210,7 +231,7 @@ Some points to discuss, in addition to the open questions below:
 
 ## Open questions
 
-1. **Where the corrections are applied** (the main question).
+1. **Where the corrections are applied** (the main question; what is corrected is decided).
    - **(A, proposed)** On the freestream, in the complete sail model: the corrections are a
      velocity-field model, like the wind environment, and the simulation gets the disturbed air
      velocity at all freestream points. Cleanest separation, the simulation and the line force
@@ -219,7 +240,8 @@ Some points to discuss, in addition to the open questions below:
      motion of the step when it builds the freestream, so
      `CompleteSailModel::freestream_velocity(wind_condition, time)` gets the time step and the
      ship speed in the dynamic mode (and the ship speed in the steady mode), i.e., an API change
-     in Rust, pystormbird, cstormbird and the FMUs. The motion is then "previewed" in two places
+     in Rust, pystormbird, cstormbird and the FMUs, and a bare simulation needs the motion
+     preview in pystormbird and cstormbird (not exposed today). The motion is then "previewed" in two places
      (this was option (c) in the motion rework, rejected then, because the corrections were only
      at the control points and had to match the felt velocity exactly; here they match by
      construction, see the formula above).
@@ -261,8 +283,12 @@ Some points to discuss, in addition to the open questions below:
 7. **The interfaces.**
    - pystormbird: a new `InflowCorrections` class (from JSON and a `LineForceModel`, with
      `set_pose`, `set_linear_velocity`, `update_apparent_wind_directions`, `correct_velocity`,
-     `correction_at`), and `Simulation*.set_inflow_corrections` removed.
-   - cstormbird: the same as an opaque handle (pystormbird and cstormbird are meant to have the
+     `correction_at`), and `Simulation*.set_inflow_corrections` removed. `motion_preview(time_step)`
+     exposed on `SimulationDynamic` (the pose and the body velocity of the coming step), so that a
+     bare simulation can set the pose and the velocity of the corrections. The complete sail model
+     `freestream_velocity` with the new arguments.
+   - cstormbird: `motion_preview` and the new `freestream_velocity` arguments, as in pystormbird.
+   - cstormbird, the structure itself: the same as an opaque handle (pystormbird and cstormbird are meant to have the
      same API, as decided for the symmetry plane), or only the complete sail model through JSON?
    - FMUs: only through the JSON of the complete sail model; the input checks use the corrected
      freestream.
@@ -274,6 +300,19 @@ Some points to discuss, in addition to the open questions below:
 8. **Results.** Export the correction field (e.g., `m` and `α` at the wake points in the dynamic
    wake VTK output), or leave it for later?
 
+## Decisions
+
+Settled with the user (2026-12-28):
+
+1. **The corrections apply to all linear motion of the ship, not to the rotation**: `V` is the
+   total linear velocity of the body origin relative to the ground, whether it is given as the
+   reference frame velocity (ship speed), as a changing translation of the pose, or as a body
+   velocity in the motion input. The velocity from the rotation of the body and the wings is not
+   corrected. This is the same split as in 0.15.0 so far, so the tests that ship speed,
+   finite-difference translation and apparent wind give the same corrected forces stay valid. The
+   dependence on the body origin is small in practice (the sails are set up with the body origin
+   of the ship), and is only documented.
+
 ## Steps (after the decisions)
 
 ### Step 1: the standalone structure `[ ]`
@@ -281,8 +320,8 @@ Some points to discuss, in addition to the open questions below:
 - New module `inflow_corrections/` with the builder, the tables, the field and the state, moved
   from `wind/inflow_corrections.rs`.
 - Unit tests: same values as the current implementation at the control points; smooth decay away
-  from the wings; a rotated pose gives the rotated field; `V` is respected (a velocity equal to
-  the ship velocity is not changed); direction lookup as now; checks of the input.
+  from the wings; a rotated pose gives the rotated field; `V` is respected (an air velocity equal
+  to the ship velocity is not changed); direction lookup as now; checks of the input.
 
 ### Step 2: the complete sail model, and removal from the line force model and wind environment `[ ]`
 
@@ -292,14 +331,18 @@ Some points to discuss, in addition to the open questions below:
   correction branch in the felt velocity.
 - Tests: move `lifting_line/tests/inflow_corrections.rs` (ship speed, finite differences and
   apparent wind give the same forces; heading and translation invariance); new: dynamic wake with
-  corrections is smooth at the wings; following the pose in waves. Reference data in
+  corrections is smooth at the wings; following the pose in waves; a heaving and swaying ship
+  (translation of the pose) gives the same corrected felt velocity at the control points as the
+  same velocity given as the reference frame velocity; a rolling ship does not correct the
+  velocity from the roll rate. Reference data in
   `motion_rework/generate_cases.py`: move the JSON field (the reference values should be unchanged
   at the control points, apart from question 4).
 - Change log (0.15.0, unreleased): breaking changes and features.
 
 ### Step 3: Python interfaces `[ ]`
 
-- pystormbird and stormbird_setup as in question 7, with change logs.
+- pystormbird and stormbird_setup as in question 7, including `motion_preview` and the new
+  `freestream_velocity` arguments, with change logs.
 
 ### Step 4: C interface and FMUs `[ ]`
 
