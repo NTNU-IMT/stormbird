@@ -27,6 +27,8 @@ pub mod frame;
 pub mod error;
 pub mod type_aliases;
 pub mod consts;
+pub mod complex;
+pub mod fft;
 
 #[cfg(test)]
 mod test_utils;

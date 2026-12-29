@@ -15,6 +15,7 @@ use serde_json;
 
 use crate::error::Error;
 use super::wind_condition::WindCondition;
+use super::terrain::Terrain;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +45,12 @@ pub struct WindEnvironment {
     /// a model for the atmospheric boundary, for instance to allow the sails to be defined in a 
     /// different coordinate system than using the water plane as z=0.0
     pub water_plane_height: Float,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// **Experimental**: optional terrain under the wind, e.g., hills and mountains. With a
+    /// terrain, the heights are measured from the ground, i.e., the terrain or the water plane,
+    /// whichever is higher, and the horizontal part of the true wind is disturbed by the terrain.
+    /// See [`crate::wind::terrain`].
+    pub terrain: Option<Terrain>,
 }
 
 impl Default for WindEnvironment {
@@ -53,6 +60,7 @@ impl Default for WindEnvironment {
             wind_rotation_axis: Self::default_wind_rotation_axis(),
             zero_direction_vector: Self::default_zero_direction_vector(),
             water_plane_height: 0.0,
+            terrain: None,
         }
     }
 }
@@ -77,12 +85,45 @@ impl WindEnvironment {
     }
     
     #[inline(always)]
+    /// Returns the height of the ground below the location, along the up direction: the water
+    /// plane height, or, with a terrain, the height of the terrain or the water plane, whichever
+    /// is higher.
+    pub fn ground_height_at_location(&self, location: SpatialVector) -> Float {
+        match &self.terrain {
+            Some(terrain) => terrain
+                .ground_height_at_location(location, self.up_direction)
+                .max(self.water_plane_height),
+            None => self.water_plane_height
+        }
+    }
+
+    #[inline(always)]
     /// Returns the height from a given vector, based on the definitions on the up-direction and 
-    /// water plane height given in the structure.
+    /// water plane height given in the structure. With a terrain, the height is measured from the
+    /// ground, see [`Self::ground_height_at_location`].
     pub fn height_from_location(&self, location: SpatialVector) -> Float {
         (
-            location.dot(self.up_direction) - self.water_plane_height
+            location.dot(self.up_direction) - self.ground_height_at_location(location)
         ).max(0.0)
+    }
+
+    /// Returns the disturbance of the wind from the terrain at the location, for the given
+    /// background wind and height above the ground. Zero without a terrain.
+    fn terrain_disturbance(
+        &self,
+        location: SpatialVector,
+        height: Float,
+        background_velocity: SpatialVector
+    ) -> SpatialVector {
+        match &self.terrain {
+            Some(terrain) => terrain.disturbance_at_location(
+                location,
+                self.up_direction,
+                height,
+                background_velocity
+            ),
+            None => SpatialVector::default()
+        }
     }
     
     #[inline(always)]
@@ -115,18 +156,17 @@ impl WindEnvironment {
         condition.unsteady_parallel_true_wind_velocity_at_height(height, time)
     }
 
-    /// Returns the unsteady true wind vector at the location given as input
+    /// Returns the unsteady true wind vector at the location given as input. With a terrain, the
+    /// parallel and perpendicular parts are disturbed by the terrain, but not the vertical gust.
     pub fn unsteady_true_wind_velocity_vector_at_location(
         &self,
         condition: &WindCondition,
         location: SpatialVector,
         time: Float
     ) -> SpatialVector {
-        let parallel_vel = self.unsteady_parallel_true_wind_velocity_at_location(
-            condition, 
-            location, 
-            time
-        );
+        let height = self.height_from_location(location);
+
+        let parallel_vel = condition.unsteady_parallel_true_wind_velocity_at_height(height, time);
         let parallel_dir = self.true_wind_direction_vector(condition.direction_coming_from);
         
         let perpendicular_vel = condition.unsteady_perpendicular_true_wind_velocity(time);
@@ -135,21 +175,29 @@ impl WindEnvironment {
         let vertical_dir = self.up_direction;
         let vertical_vel = condition.unsteady_vertical_true_wind_velocity(time);
 
-        parallel_vel * parallel_dir + 
-        perpendicular_vel * perpendicular_dir + 
+        let horizontal_velocity = parallel_vel * parallel_dir + 
+            perpendicular_vel * perpendicular_dir;
+
+        horizontal_velocity + 
+        self.terrain_disturbance(location, height, horizontal_velocity) +
         vertical_vel * vertical_dir
     }
     
-    /// Returns the true wind vector at the location given as input
+    /// Returns the true wind vector at the location given as input, including the disturbance
+    /// from the terrain, if any.
     pub fn steady_true_wind_velocity_vector_at_location(
         &self,
         condition: &WindCondition,
         location: SpatialVector,
     ) -> SpatialVector {
-        let parallel_vel = self.steady_true_wind_velocity_at_location(condition, location);
+        let height = self.height_from_location(location);
+
+        let parallel_vel = condition.steady_true_wind_velocity_at_height(height);
         let parallel_dir = self.true_wind_direction_vector(condition.direction_coming_from);
 
-        parallel_vel * parallel_dir
+        let background_velocity = parallel_vel * parallel_dir;
+
+        background_velocity + self.terrain_disturbance(location, height, background_velocity)
     }
 
     /// Returns the steady apparent wind vector at the supplied location
@@ -188,6 +236,7 @@ impl WindEnvironment {
     /// Computes the apparent wind direction, in the world frame, from the supplied condition and
     /// linear velocity, with the steady true wind at the given height above the water plane. The
     /// direction is measured from the `zero_direction_vector`, around the `wind_rotation_axis`.
+    /// The true wind is the wind without the disturbance from a terrain.
     ///
     /// **Note**: this is the direction relative to the world axes. The
     /// [inflow corrections](crate::inflow_corrections::InflowCorrections) are looked up with a
@@ -198,12 +247,8 @@ impl WindEnvironment {
         linear_velocity: SpatialVector,
         height: Float
     ) -> Float {
-        let location = (height + self.water_plane_height) * self.up_direction.normalize();
-        
-        let true_wind_vector = self.steady_true_wind_velocity_vector_at_location(
-            condition,
-            location
-        );
+        let true_wind_vector = condition.steady_true_wind_velocity_at_height(height.max(0.0)) *
+            self.true_wind_direction_vector(condition.direction_coming_from);
         
         let apparent_velocity_vector = true_wind_vector + linear_velocity;
 

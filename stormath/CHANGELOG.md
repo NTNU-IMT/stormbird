@@ -24,6 +24,8 @@ This file contains an overview of the changes made to Stormath, the mathematical
   - `RigidTransform<From, To>` (unit quaternion and translation). It transforms points with the translation and vectors without it, and has `inverse`, composition with `then` (which only compiles when the frame in the middle matches), batch transforms that use the rotation matrix, constructors from Euler angles and quaternions, and the angular velocity from two transforms.
   - `RigidBodyVelocity<F>`, with the linear and angular velocity and the velocity at a point.
 - New `first_derivative_second_order_backward_non_uniform` in `finite_difference`: the second order backward difference for data points that are not equally spaced.
+- New `fft` module with fast Fourier transforms in one and two dimensions (`fft`, `ifft`, `fft_2d`, `ifft_2d`), as a simple radix-2 algorithm for lengths that are powers of two, with the same conventions as numpy (no scaling of the forward transform, `1/N` in the inverse), and `frequencies` (as `numpy.fft.fftfreq`).
+- New `complex` module with a minimal `Complex` number type, with the arithmetic needed for the Fourier transforms.
 
 ### Changes
 - The arithmetic and indexing operators, `From`, `Default` and the constructors of `SpatialVector` are marked with `#[inline]`. Without it, they could not be inlined in other crates unless link-time optimization was used, and every operator was a function call. In Stormbird, this made the lifting line simulations about 3.5–4 times slower in builds without link-time optimization, such as the FMUs and the C and OpenFOAM interfaces. The results are unchanged.
