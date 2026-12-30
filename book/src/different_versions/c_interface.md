@@ -18,6 +18,8 @@ This gives a shared library in the `target/release` folder, and a header file, `
 
 ## Example
 
+A simple example of how to use the C-interface is shown below. 
+
 ```c
 #include "cstormbird.h"
 
@@ -35,14 +37,3 @@ free(results);
 wind_condition_drop(wind);
 complete_sail_model_steady_drop(model);
 ```
-
-The main functions of each type follow the methods in Rust and Python:
-
-- The steady lifting line simulation is solved with `lifting_line_simulation_steady_solve`, which takes the freestream velocity and the [reference frame velocity](../lifting_line/velocity_input.md#the-reference-frame-velocity), after the pose is set with `lifting_line_simulation_steady_set_pose`.
-- The dynamic lifting line simulation is stepped forward with `lifting_line_simulation_dynamic_do_step`, which takes the freestream velocity and the reference frame velocity of the time step, after the motion is set with `lifting_line_simulation_dynamic_set_motion`. The velocity of the body is chosen with the constants `STORMBIRD_BODY_VELOCITY_STATIC`, `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE` and `STORMBIRD_BODY_VELOCITY_GIVEN`, which correspond to the [three ways to give the velocity of the body](../lifting_line/coordinate_systems_and_motion.md#three-ways-to-give-the-velocity-of-the-body). The simulation is restarted with `lifting_line_simulation_dynamic_restart`, and `lifting_line_simulation_dynamic_has_dynamic_wake` tells if the number of freestream velocity points can change between time steps.
-- Both lifting line types have `set_symmetry_condition` and `symmetry_plane`, with the condition given as a JSON string, see the [wake chapter](../lifting_line/wake.md#symmetry-condition).
-- The dynamic complete sail model has `complete_sail_model_dynamic_set_motion`, which works as for the dynamic lifting line simulation.
-
-The results are returned as a `SimulationResult`, which is read with the `simulation_result_*` functions. As in the rest of Stormbird, the results are in the body frame, and `simulation_result_to_world` gives a new result in the world frame. The motion that was applied in the time step is read with the `simulation_result_motion_*` functions, e.g., `simulation_result_motion_translation` and `simulation_result_motion_reference_frame_velocity`, which correspond to the `AppliedMotion` class in Python.
-
-Structures that cannot be represented directly in C, such as the models, wind conditions and simulation results, are handled as *opaque pointers*. They are created by the `*_new*` functions, which return `NULL` on failure, and must be released with the matching `*_drop` function. Functions that return an `int32_t` give the negative of the error code on failure, and `stormbird_last_error_code` and `stormbird_last_error_message` give the code and a description of the latest failure. The error codes are the same as in the rest of Stormbird, e.g., in the [FMU](./fmu_version.md#error-handling): 1 for IO errors, 2 for JSON errors, 3 for invalid input, and 4 for other errors, with 20 and up for errors that are specific to the C interface, such as a null pointer. See the [cstormbird README](https://github.com/NTNU-IMT/stormbird/tree/main/interfaces/cstormbird) for the full conventions.

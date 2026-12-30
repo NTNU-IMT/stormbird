@@ -5,10 +5,10 @@ The lifting line functionality in Stormbird is available as *Functional Mockup U
 ## Two FMUs
 There is one FMU for each [simulation mode](../lifting_line/simulation_overview.md#the-two-simulation-modes) of the [complete sail model](../lifting_line/complete_sail_model.md):
 
-| FMU | Source folder | Mode | Typical use |
-|-----|---------------|------|-------------|
-| `StormbirdLiftingLineSteady` | [`stormbird_lifting_line_steady`](https://github.com/NTNU-IMT/stormbird/tree/main/interfaces/fmus/stormbird_lifting_line_steady) | Steady | Ship simulators that need the sail forces in steady conditions, e.g., to find the steady speed of the ship |
-| `StormbirdLiftingLineDynamic` | [`stormbird_lifting_line_dynamic`](https://github.com/NTNU-IMT/stormbird/tree/main/interfaces/fmus/stormbird_lifting_line_dynamic) | Dynamic | Time-domain simulations, e.g., seakeeping, maneuvering and hybrid experiments |
+| FMU | Mode | Typical use |
+|-----|------|-------------|
+| `StormbirdLiftingLineSteady` |  Steady | Ship simulators that need the sail forces in steady conditions, e.g., steady state route simulations |
+| `StormbirdLiftingLineDynamic` | Dynamic | Time-domain simulations, e.g., seakeeping, maneuvering and hybrid experiments |
 
 In the **steady FMU**, each call to `do_step` is an independent steady-state simulation, with the ship speed and the rotation of the ship as input. The result only depends on the inputs of the step, and not on the time or on earlier steps.
 
