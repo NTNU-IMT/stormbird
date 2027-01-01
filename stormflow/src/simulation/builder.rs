@@ -50,6 +50,9 @@ use crate::error::Error;
 pub struct SimulationBuilder {
     pub grid: GridBuilder,
     pub wind_condition: WindCondition,
+    /// The velocity that is added to the true wind to get the apparent wind at the boundaries,
+    /// i.e., *minus* the velocity of the ship, as in
+    /// `WindEnvironment::steady_apparent_wind_velocity_vector_at_location` in Stormbird
     pub linear_velocity: SpatialVector,
     #[serde(default)]
     pub actuator_line: Option<ActuatorLineBuilder>,

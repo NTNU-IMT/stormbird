@@ -47,6 +47,7 @@ This file contains an overview of the changes made to pystormbird, the Python in
 - The rate limits of the controller in `CompleteSailModelDynamic` are applied over the time step that the new settings are used in, and not over the time where the controller is held before its start time. The `time_step` of `apply_controller_based_on_simulation_result` must be the length of the next time step. See the Stormbird change log.
 
 ### Other changes
+- The docstrings of the apparent wind functions of the `WindEnvironment` state that the `linear_velocity` is added to the true wind, i.e., it is *minus* the velocity of the ship.
 - The `wing_sails/dynamic_wake_shape`, `wing_sails/interaction` and `wing_sails/moving_wing` examples use `set_motion`.
 - The examples use the lifting line simulation class of their mode. The quasi-steady cases in `rotor_sails/deybach_wind_tunnel`, `wing_sails/single_element` and `suction_sails/turbosail` use `SimulationSteady.solve`, and the time-domain examples use `SimulationDynamic`.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.

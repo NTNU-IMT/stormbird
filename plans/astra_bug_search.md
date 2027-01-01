@@ -347,7 +347,19 @@ builder convention intact.
 FMU inputs. Check startup, waiting and model switching, then command a real angle change and verify
 that the next rate is nonzero and correctly wrapped.
 
-### [ ] 10. Resolve the linear-velocity sign in the apparent-wind helpers
+### [x] 10. Resolve the linear-velocity sign in the apparent-wind helpers
+
+**Decision (2027-01-01): not a numerical bug; documented (option 1, chosen by the user).** All
+callers already pass minus the ship velocity: stormbird_setup uses
+`linear_velocity_from_ship_velocity` (documented there as "the apparent wind is the true wind plus
+this velocity") in the inflow corrections, force tuning, sails-on-ship, report and OpenFOAM builder;
+the pystormbird example passes `[ship_speed, 0, 0]` for a ship sailing in −x; stormflow's
+`linear_velocity` uses the same convention. The Rust docs, the pystormbird `.pyi`, the stormflow
+builder field and the book (`utils/wind_environment.md`) now state that `linear_velocity` is added to
+the true wind, i.e., minus the ship velocity, the opposite of the core's body velocity. Changing the
+convention (option 2) was rejected: a large migration across packages with a risk of silent sign
+errors with positional arguments. Test: `apparent_wind_with_minus_the_ship_velocity_equals_the_felt_velocity`
+(steady, unsteady without gusts, and the direction, with a crosswind).
 
 **Where:** `stormbird/src/wind/environment.rs:204–258`.
 

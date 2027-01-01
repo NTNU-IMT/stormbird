@@ -200,7 +200,18 @@ impl WindEnvironment {
         background_velocity + self.terrain_disturbance(location, height, background_velocity)
     }
 
-    /// Returns the steady apparent wind vector at the supplied location
+    /// Returns the steady apparent wind vector at the supplied location: the steady true wind plus
+    /// the `linear_velocity`.
+    ///
+    /// **Note on the sign**: the `linear_velocity` is the velocity that the motion of the ship
+    /// *adds* to the true wind, i.e., *minus* the velocity of the ship, in world axes. This is the
+    /// opposite of the linear velocity of the body in the motion of a simulation
+    /// ([`RigidBodyVelocity`](stormath::frame::RigidBodyVelocity)) and the reference frame
+    /// velocity, which are the actual velocity of the body, and are subtracted from the air
+    /// velocity in the felt velocity. For a ship that sails with the speed `U` in the direction
+    /// `d`, the `linear_velocity` is `-U d`, e.g., `(5, 0, 0)` for a ship with the velocity
+    /// `(-5, 0, 0)`. The same definition is used by `linear_velocity_from_ship_velocity` in the
+    /// `stormbird_setup` Python package.
     pub fn steady_apparent_wind_velocity_vector_at_location(
         &self,
         condition: &WindCondition,
@@ -215,7 +226,9 @@ impl WindEnvironment {
         true_wind + linear_velocity
     }
 
-    /// Returns the unsteady apparent wind vector at the supplied location
+    /// Returns the unsteady apparent wind vector at the supplied location: the unsteady true wind
+    /// plus the `linear_velocity`, which is *minus* the velocity of the ship, see
+    /// [`steady_apparent_wind_velocity_vector_at_location`](WindEnvironment::steady_apparent_wind_velocity_vector_at_location).
     pub fn unsteady_apparent_wind_velocity_vector_at_location(
         &self,
         condition: &WindCondition,
@@ -235,6 +248,10 @@ impl WindEnvironment {
 
     /// Computes the apparent wind direction, in the world frame, from the supplied condition and
     /// linear velocity, with the steady true wind at the given height above the water plane. The
+    /// apparent wind is the true wind plus the `linear_velocity`, which is *minus* the velocity of
+    /// the ship, see
+    /// [`steady_apparent_wind_velocity_vector_at_location`](WindEnvironment::steady_apparent_wind_velocity_vector_at_location).
+    /// The
     /// direction is measured from the `zero_direction_vector`, around the `wind_rotation_axis`,
     /// i.e., in the plane normal to the axis, so a vertical velocity does not change it. The true
     /// wind is the wind without the disturbance from a terrain.
@@ -347,6 +364,86 @@ mod tests {
             assert!(
                 (with_vertical - direction).abs() < 100.0 * Float::EPSILON,
                 "vertical velocity {}: {} instead of {}", vertical, with_vertical, direction
+            );
+        }
+    }
+
+    #[test]
+    /// The apparent wind helpers add the `linear_velocity` to the true wind, so with minus the
+    /// velocity of the ship they give the felt freestream velocity of the lifting line model for a
+    /// body that translates with that velocity, also with a crosswind
+    fn apparent_wind_with_minus_the_ship_velocity_equals_the_felt_velocity() {
+        use stormath::frame::FrameVector;
+        use stormath::rotation::RotationType;
+        use crate::common_utils::frames::{Pose, World};
+        use crate::common_utils::motion::AppliedMotion;
+        use crate::line_force_model::builder::LineForceModelBuilder;
+        use crate::line_force_model::builder::single_wing::WingBuilder;
+
+        let wind_environment = WindEnvironment::default();
+
+        // Wind from starboard, i.e., a crosswind for a ship that sails in the negative x-direction
+        let condition = WindCondition::new_constant(Float::to_radians(90.0), 8.0);
+        let ship_velocity = SpatialVector::new(-5.0, 0.0, 0.0);
+
+        let mut builder = LineForceModelBuilder::new(4);
+
+        builder.add_wing(WingBuilder {
+            section_points: vec![SpatialVector::new(0.0, 0.0, 5.0), SpatialVector::new(0.0, 0.0, 25.0)],
+            chord_vectors: vec![SpatialVector::new(4.0, 0.0, 0.0); 2],
+            ..Default::default()
+        });
+
+        let line_force_model = builder.build().unwrap();
+
+        let mut motion = AppliedMotion::at_rest(
+            Pose::identity(), RotationType::XYZ, FrameVector::zero(), line_force_model.nr_wings()
+        );
+
+        motion.body_velocity.linear = FrameVector::from_raw(ship_velocity);
+
+        let ctrl_points: Vec<SpatialVector> = line_force_model.world_geometry.ctrl_points.iter()
+            .map(|point| point.raw())
+            .collect();
+
+        let air_velocity: Vec<FrameVector<World>> = ctrl_points.iter()
+            .map(|point| FrameVector::from_raw(
+                wind_environment.steady_true_wind_velocity_vector_at_location(&condition, *point)
+            ))
+            .collect();
+
+        let felt_velocity = line_force_model.felt_ctrl_points_freestream_velocity(
+            &air_velocity, &motion
+        );
+
+        for (point, felt) in ctrl_points.iter().zip(&felt_velocity) {
+            let steady = wind_environment.steady_apparent_wind_velocity_vector_at_location(
+                &condition, *point, -ship_velocity
+            );
+
+            let unsteady = wind_environment.unsteady_apparent_wind_velocity_vector_at_location(
+                &condition, *point, -ship_velocity, 3.0
+            );
+
+            assert!((steady - felt.raw()).length() < 1e-5, "{steady:?}, felt {felt:?}");
+            assert!((unsteady - felt.raw()).length() < 1e-5, "{unsteady:?}, felt {felt:?}");
+
+            // The crosswind gives a non-zero direction, with the ship speed in the magnitude
+            assert!(steady[0] > 4.0 && steady[1].abs() > 1.0, "{steady:?}");
+
+            let height = wind_environment.height_from_location(*point);
+
+            let direction = wind_environment.apparent_wind_direction_from_condition_and_linear_velocity(
+                &condition, -ship_velocity, height
+            );
+
+            let expected_direction = wind_environment.zero_direction_vector.signed_angle_around_axis(
+                felt.raw(), wind_environment.wind_rotation_axis
+            );
+
+            assert!(
+                (direction - expected_direction).abs() < 1e-5,
+                "direction {direction}, expected {expected_direction}"
             );
         }
     }
