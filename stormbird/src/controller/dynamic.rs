@@ -25,17 +25,20 @@ pub struct DynamicState {
     pub start_time: Float,
     /// Internal variable to keep track of the number of time steps executed
     pub time_step_index: usize,
-    /// Time of the last update of the output. None before the first update. Used to limit the
-    /// change rates over the time since the last update, rather than a single time step, as the
-    /// output is only changed every `time_steps_between_updates` time step.
-    pub last_update_time: Option<Float>,
+    /// The sum of the time steps of the calls to [`update`](Controller::update) where the
+    /// controller was active, since the last output, including the current call once it is added.
+    /// The change rates are limited over this time: the output is only changed every
+    /// `time_steps_between_updates` time step, so the change that is allowed over these steps is
+    /// applied at once, while the time before the `start_time`, where the output is held, is not
+    /// counted.
+    pub active_time_since_last_output: Float,
     /// Optional moving average filters for the input, one for each wing
     pub input_filters: Option<Vec<ControllerInputFilter>>,
 }
 
 impl Controller<Dynamic> {
-    /// Returns the new local wing angle for each wing. The `time_step` is the time since the last
-    /// change of the output, which limits the change rates.
+    /// Returns the new local wing angle for each wing. The `time_step` is the time that the change
+    /// rates are limited over, see [`update`](Self::update).
     pub fn get_local_wing_angles(
         &self,
         time_step: Float,
@@ -49,8 +52,8 @@ impl Controller<Dynamic> {
         ).collect()
     }
 
-    /// Returns the new internal state for each wing. The `time_step` is the time since the last
-    /// change of the output, which limits the change rates.
+    /// Returns the new internal state for each wing. The `time_step` is the time that the change
+    /// rates are limited over, see [`update`](Self::update).
     pub fn get_internal_states(
         &self,
         time_step: Float,
@@ -68,6 +71,21 @@ impl Controller<Dynamic> {
     ///
     /// If the controller has input filters, the inputs are added to the filters at every call, and
     /// the output is computed from the filtered inputs.
+    ///
+    /// # Arguments
+    /// * `time` - the time of the call, used to schedule the updates (the `start_time`)
+    /// * `time_step` - the length of the time step that the output of this call is applied over,
+    ///   which the change rates are limited with. For an update before a time step, where the
+    ///   output is used in that step (e.g., from the freestream), it is the length of that step.
+    ///   For an update after a time step, where the output is first used in the next step (e.g.,
+    ///   from the simulation result), it is the length of the next step.
+    /// * `inputs` - the measured flow conditions of each wing
+    /// * `line_force_model` - the line force model that the output is for
+    ///
+    /// The change rates are limited over the sum of the time steps of the calls since the last
+    /// output, where the controller was active. Before the `start_time`, the output is held and
+    /// the time is not counted, so the first change after the start time is limited to a single
+    /// time step. Time steps where the controller is not called are not counted either.
     pub fn update(
         &mut self,
         time: Float,
@@ -92,23 +110,23 @@ impl Controller<Dynamic> {
         // Increment the counter
         state.time_step_index += 1;
 
-        if first_time_step || (time_to_update && initialization_done) {
-            // The output is kept constant between the updates, so the change rates are limited
-            // over the time since the last update. The time step is used for the first update, and
-            // if the time has not increased, e.g., if a simulation is restarted from an earlier
-            // time.
-            let time_since_last_update = match state.last_update_time {
-                Some(last_update_time) if time > last_update_time => time - last_update_time,
-                _ => time_step,
-            };
+        // The output of the first call is always used, and the controller is active from the
+        // start time. The output is held between the updates, so the change rates are limited over
+        // the time steps since the last output.
+        if first_time_step || initialization_done {
+            state.active_time_since_last_output += time_step;
+        }
 
-            state.last_update_time = Some(time);
+        if first_time_step || (time_to_update && initialization_done) {
+            let rate_limit_time = state.active_time_since_last_output;
+
+            state.active_time_since_last_output = 0.0;
 
             let local_wing_angles = self.get_local_wing_angles(
-                time_since_last_update, inputs, line_force_model
+                rate_limit_time, inputs, line_force_model
             );
             let internal_states = self.get_internal_states(
-                time_since_last_update, inputs, line_force_model
+                rate_limit_time, inputs, line_force_model
             );
 
             return Some(

@@ -537,6 +537,9 @@ pub extern "C" fn complete_sail_model_dynamic_apply_controller_based_on_freestre
 
 /// Updates the control parameters of the sails based on the result of a previous simulation step.
 ///
+/// The new settings are first used in the next time step, so `time_step` must be the length of the
+/// next step, which the rate limits of the controller are applied over.
+///
 /// Returns 0 on success, or -20 if a pointer is null.
 ///
 /// # Safety

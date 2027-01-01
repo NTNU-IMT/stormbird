@@ -283,7 +283,11 @@ not updated, and the sail settings are held until the flow returns.
 Each call to `do_step` is a time step in the lifting line simulation, with the time and time step
 from the importer. This works with both quasi-steady and dynamic settings for the lifting line
 simulation. A controller, if any, is updated once per time step, using all its settings, such as
-input filters and rate limits, so it may need several time steps to reach the set points.
+input filters and rate limits, so it may need several time steps to reach the set points. The
+controller is updated after the simulation of each step, and the new sail settings are first used
+in the next step, so the rate limits are applied over the next communication step. In steps where
+the controller is held (before its `start_time`, and in calm wind), the time is not counted in the
+rate limits, so the sail settings do not jump when the controller starts again.
 
 ## Error codes
 The FMU is designed to not crash, or return an error status to the importer, due to errors in the

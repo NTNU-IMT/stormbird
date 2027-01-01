@@ -259,7 +259,7 @@ pub fn do_multiple_steps(
 - `apply_controller_based_on_freestream`: the same, but from a given freestream velocity, e.g., from the `freestream_velocity` method.
 - `apply_controller_based_on_simulation_result`: from the flow measured in a simulation result, i.e., with the induced velocities.
 
-The controller is updated in time, with the rate limits, input filters, number of time steps between updates and start time from the [controller settings](../utils/control_system.md). The methods do nothing if there is no controller.
+The controller is updated in time, with the rate limits, input filters, number of time steps between updates and start time from the [controller settings](../utils/control_system.md). The methods do nothing if there is no controller. The `time_step` that is given to the methods is the length of the time step that the new settings are applied over, which the rate limits use: for the updates from the wind condition and the freestream, which are called before a time step, the length of that step, and for `apply_controller_based_on_simulation_result`, which is called after a time step, the length of the *next* step, see [limits](../utils/control_system.md#limits).
 
 `do_multiple_steps` restarts the lifting line simulation, i.e., the wake and the dynamic stall models are initialized again, and runs from time zero to `end_time` with a constant wind condition and ship speed, without applying the controller. It is mainly useful with dynamic simulation settings, e.g., to find a converged dynamic wake, or with [gusts](../utils/wind_environment.md) in the wind condition.
 

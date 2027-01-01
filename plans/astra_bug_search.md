@@ -147,7 +147,21 @@ projection is negligible. Do not silently change the meaning of the general 3D s
 factors. With `(10, −10, 10)` expect `45°`, not `54.74°`. Repeat with a rotated correction frame
 and with small positive and negative lateral velocities.
 
-### [ ] 4. Apply FMU controller rate limits over the interval in which the change takes effect
+### [x] 4. Apply FMU controller rate limits over the interval in which the change takes effect
+
+**Decision (2027-01-01): confirmed and fixed, together with design question 2.** The controller no
+longer uses clock differences. It sums the `time_step` of each call where it is active (the first
+call, and calls from `start_time`) and limits the change of an output over that sum, then resets
+it. `time_step` is defined as the length of the step that the output is applied over: the step
+that ends at the call for updates before a step (freestream path, unchanged results), and the next
+step for updates after a step (result path, actuator line, FMU). This gives the interval between
+the steps where successive outputs take effect, also with `time_steps_between_updates > 1`, and no
+signatures change (the enum considered first was not needed). Scheduling still uses `time`. The
+public field `last_update_time` is replaced by `active_time_since_last_output`. Tests: controller
+unit tests (steps `1, 0.01, 0.01`, increasing steps, the unchanged freestream path, held steps,
+start-time hold, internal-state limit) and FMU tests (step-size change, calm period), which fail on
+the old code with 100x and 13x the limit. No reference case changed. Book, FMU README, interface
+docs and changelogs updated.
 
 **Where:** `FMU/src/lib.rs:532–535`, `stormbird/src/controller/dynamic.rs:95–112` and
 `stormbird/src/controller/set_points/dynamic.rs:20–51`.
@@ -471,9 +485,11 @@ wing alone and between two other wings with distinct values.
    sampled at the old points, previous induction and current body motion. This is intentional in
    [motion_rework.md](motion_rework.md) (step 5). Clarify `book/src/lifting_line/wake.md:249`
    rather than changing the algorithm to use an entirely previous-step velocity.
-2. **Controller `start_time`.** The first update is unconditional by design; see
-   `book/src/utils/control_system.md:121`. Decide whether the first update after the hold should
-   receive a rate allowance for the entire waiting period. This differs from item 4.
+2. **[Resolved with item 4] Controller `start_time`.** The held time is not counted in the rate
+   limits, so the first change after the hold (or after a calm period in the FMU) is limited to a
+   single step. (Original question: the first update is unconditional by design; should the
+   first update after the hold receive a rate allowance for the entire waiting period? Decided:
+   no.)
 3. **Controller speed convention.** `stormbird/src/controller/input.rs` measures full speed on the
    freestream path, while the result path sees section-plane speed. For a vertical sail with
    `(10, 0, 5)` and no induction this is `11.18` versus `10 m/s`. Decide which quantity each path

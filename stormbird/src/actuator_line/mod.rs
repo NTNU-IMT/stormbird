@@ -244,7 +244,10 @@ impl ActuatorLine {
         dynamic_stall.set_time_step(time_step);
     }
 
-    /// Function to update the controller in the model, if the controller is present.
+    /// Function to update the controller in the model, if the controller is present. The input is
+    /// measured on the last simulation result, so the new settings are first used in the next time
+    /// step, and `time_step` should be the length of that step, which the change rates of the
+    /// controller are limited over.
     pub fn update_controller(&mut self, time: Float, time_step: Float) -> bool {
         if time >= self.start_time {
             let controller_output = if let Some(controller) = &mut self.controller {

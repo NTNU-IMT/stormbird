@@ -90,7 +90,7 @@ impl ControllerBuilder {
             time_steps_between_updates: self.time_steps_between_updates,
             start_time: self.start_time,
             time_step_index: 0,
-            last_update_time: None,
+            active_time_since_last_output: 0.0,
             input_filters: match self.moving_average_window_size {
                 Some(window_size) if window_size > 0 => Some(
                     vec![ControllerInputFilter::new(window_size); line_force_model.nr_wings()]
@@ -262,6 +262,148 @@ mod tests {
             (current_local_wing_angle - expected).abs() < tolerance(1e-9, 1e-5),
             "Local wing angle: {}, expected: {}", current_local_wing_angle, expected
         );
+    }
+
+    const MAX_CHANGE_RATE: Float = 0.2;
+
+    /// A controller with a rate limit on both outputs, and a target that is always far away, so
+    /// that every change is limited by the rate
+    fn rate_limited_controller(time_steps_between_updates: usize, start_time: Float) -> Controller<Dynamic> {
+        ControllerBuilder {
+            set_points: vec![ControllerSetPointsBuilder {
+                max_local_wing_angle_change_rate: Some(MAX_CHANGE_RATE),
+                internal_state_data: Some(vec![1000.0, 1000.0]),
+                wing_internal_state_max_change_rate: Some(MAX_CHANGE_RATE),
+                ..controller_builder(None).set_points[0].clone()
+            }],
+            time_steps_between_updates,
+            start_time,
+            ..controller_builder(None)
+        }.build::<Dynamic>(&single_wing_model()).unwrap()
+    }
+
+    /// Calls the controller with the given time and time step of each call, and returns, for each
+    /// output, the change of the local wing angle and of the internal state
+    fn rate_limited_changes(controller: &mut Controller<Dynamic>, calls: &[(Float, Float)]) -> Vec<(Float, Float)> {
+        let model = single_wing_model();
+
+        let mut current_local_wing_angle = 0.0;
+        let mut current_internal_state = 0.0;
+
+        let mut changes = Vec::new();
+
+        for (time, time_step) in calls {
+            let controller_input = ControllerInput {
+                current_local_wing_angle,
+                current_internal_state,
+                loading: 1.0,
+                ..input(2.0)
+            };
+
+            if let Some(output) = controller.update(*time, *time_step, &[controller_input], &model) {
+                changes.push((
+                    output.local_wing_angles[0] - current_local_wing_angle,
+                    output.internal_states[0] - current_internal_state,
+                ));
+
+                current_local_wing_angle = output.local_wing_angles[0];
+                current_internal_state = output.internal_states[0];
+            }
+        }
+
+        changes
+    }
+
+    fn assert_changes(changes: &[(Float, Float)], expected_times: &[Float]) {
+        assert_eq!(changes.len(), expected_times.len());
+
+        for (i, (change, time)) in changes.iter().zip(expected_times).enumerate() {
+            let expected = MAX_CHANGE_RATE * time;
+
+            assert!(
+                (change.0 - expected).abs() < tolerance(1e-12, 1e-6) &&
+                (change.1 - expected).abs() < tolerance(1e-12, 1e-6),
+                "Output {}: changes {:?}, expected {}", i, change, expected
+            );
+        }
+    }
+
+    #[test]
+    /// An update after a time step passes the length of the next step, where the output is first
+    /// used, so the change rate is limited over that step, also when the time step changes
+    fn rate_limit_with_the_time_step_where_the_output_is_used() {
+        let mut controller = rate_limited_controller(1, 0.0);
+
+        // Communication steps of 1, 0.01 and 0.01 s, with the update at the start of each step
+        let changes = rate_limited_changes(&mut controller, &[(0.0, 1.0), (1.0, 0.01), (1.01, 0.01)]);
+
+        assert_changes(&changes, &[1.0, 0.01, 0.01]);
+
+        // Increasing steps
+        let mut controller = rate_limited_controller(1, 0.0);
+
+        let changes = rate_limited_changes(&mut controller, &[(0.0, 0.01), (0.01, 0.5), (0.51, 2.0)]);
+
+        assert_changes(&changes, &[0.01, 0.5, 2.0]);
+    }
+
+    #[test]
+    /// An update before a time step passes the length of the step that ends at the time of the
+    /// call, so the change rate is limited over the time since the last update, as before
+    fn rate_limit_with_the_time_step_that_ends_at_the_update() {
+        let mut controller = rate_limited_controller(1, 0.0);
+
+        let changes = rate_limited_changes(
+            &mut controller, &[(0.0, 0.5), (0.5, 0.5), (0.6, 0.1), (1.6, 1.0)]
+        );
+
+        assert_changes(&changes, &[0.5, 0.5, 0.1, 1.0]);
+    }
+
+    #[test]
+    /// With several time steps between the updates, the output is held, and the change rate is
+    /// limited over the sum of the time steps since the last output
+    fn rate_limit_over_the_held_time_steps() {
+        let mut controller = rate_limited_controller(2, 0.0);
+
+        let time_steps = [0.1, 0.2, 0.3, 0.4, 0.5];
+
+        let mut time = 0.0;
+
+        let calls: Vec<(Float, Float)> = time_steps.iter().map(|time_step| {
+            let call = (time, *time_step);
+
+            time += time_step;
+
+            call
+        }).collect();
+
+        let changes = rate_limited_changes(&mut controller, &calls);
+
+        // Outputs at the calls 0, 2 and 4
+        assert_changes(&changes, &[0.1, 0.2 + 0.3, 0.4 + 0.5]);
+    }
+
+    #[test]
+    /// The output is held before the start time, and the time is not counted in the rate limit,
+    /// so the first change after the start time is limited to a single time step
+    fn rate_limit_after_the_start_time() {
+        let time_step = 0.1;
+        let start_time = 5.0;
+
+        let mut controller = rate_limited_controller(1, start_time);
+
+        let calls: Vec<(Float, Float)> = (0..60)
+            .map(|i| (i as Float * time_step, time_step))
+            .collect();
+
+        let changes = rate_limited_changes(&mut controller, &calls);
+
+        // The first call, and then every call from the start time, all limited to a single step.
+        // The exact number of calls before the start time depends on the rounding of the times.
+        assert!(changes.len() >= 10 && changes.len() <= 11, "number of outputs: {}", changes.len());
+
+        assert_changes(&changes, &vec![time_step; changes.len()]);
     }
 
     #[test]

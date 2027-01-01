@@ -386,6 +386,88 @@ fn input_power_and_internal_state_in_calm_wind() {
     assert_eq!(fmu.controller_section_models_internal_state_3, 0.0);
 }
 
+// ------------------------------------------------------------------------------------------------
+// Controller rate limits
+// ------------------------------------------------------------------------------------------------
+
+/// Maximum change rate of the local wing angle in the controller, in radians per second
+const MAX_WING_ANGLE_RATE: f64 = 0.05;
+
+/// An FMU with a controller where the change of the local wing angle is limited by the rate, as
+/// the target is far from the initial wing angle
+fn rate_limited_fmu(test_name: &str) -> StormbirdLiftingLineDynamic {
+    let mut with_controller = parameters(1);
+
+    with_controller["sail_model"]["controller"] = json!({
+        "set_points": [{
+            "apparent_wind_directions_data": [-3.2, 3.2],
+            "angle_of_attack_data": [0.2, 0.2],
+            "max_local_wing_angle_change_rate": MAX_WING_ANGLE_RATE
+        }]
+    });
+
+    let path = write_file(test_name, &with_controller.to_string());
+
+    initialized_fmu(&path)
+}
+
+/// Runs the steps with the given start time, communication step size and wind speed, and checks
+/// that the wing angle rate of the motion used in each step after the first is within the limit
+fn assert_wing_angle_rates_within_limit(fmu: &mut StormbirdLiftingLineDynamic, steps: &[(f64, f64, f64)]) {
+    let mut max_rate: f64 = 0.0;
+
+    for (i, (time, time_step, wind_velocity)) in steps.iter().enumerate() {
+        fmu.wind_velocity = *wind_velocity;
+        fmu.do_step(*time, *time_step);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        // The first step changes the wing angles from the builder to the inputs
+        if i == 0 {
+            continue;
+        }
+
+        let rate = applied_motion(fmu).wing_angle_rates[0].abs();
+
+        assert!(
+            rate <= MAX_WING_ANGLE_RATE * (1.0 + 1e-9),
+            "Step {}: wing angle rate {} is above the limit {}", i, rate, MAX_WING_ANGLE_RATE
+        );
+
+        max_rate = max_rate.max(rate);
+    }
+
+    // The target is far away, so the wing angle does change
+    assert!(max_rate > 0.5 * MAX_WING_ANGLE_RATE, "max rate: {}", max_rate);
+}
+
+#[test]
+/// The controller computes the settings for the next step, so the rate limit is applied over the
+/// next communication step, also when the step size changes
+fn controller_rate_limit_with_a_change_in_the_communication_step() {
+    let mut fmu = rate_limited_fmu("rate_limit_step_change");
+
+    assert_wing_angle_rates_within_limit(
+        &mut fmu,
+        &[(0.0, 1.0, 8.0), (1.0, 0.01, 8.0), (1.01, 0.01, 8.0), (1.02, 0.01, 8.0), (1.03, 1.0, 8.0), (2.03, 1.0, 8.0)],
+    );
+}
+
+#[test]
+/// The controller is held in calm wind, and the time is not counted in the rate limit, so the
+/// wing angle does not jump when the wind returns
+fn controller_rate_limit_after_calm_wind() {
+    let mut fmu = rate_limited_fmu("rate_limit_after_calm");
+
+    let steps: Vec<(f64, f64, f64)> = WIND_WITH_CALM_PERIOD.iter()
+        .flat_map(|wind| [*wind; 4])
+        .enumerate()
+        .map(|(i, wind)| (i as f64 * TIME_STEP, TIME_STEP, wind))
+        .collect();
+
+    assert_wing_angle_rates_within_limit(&mut fmu, &steps);
+}
+
 #[test]
 /// A non-zero pose in the first time step should not give a velocity, neither in the simulation,
 /// which uses the velocity input, nor in the debug outputs, as there is no previous input

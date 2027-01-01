@@ -498,7 +498,9 @@ class CompleteSailModelDynamic:
         """
         Applies the controller based on a freestream velocity, e.g., from `freestream_velocity`.
         The `ship_velocity` is the speed of the ship, which gives the velocity of the reference
-        frame used for the apparent wind.
+        frame used for the apparent wind. The new settings are used in the next `do_step`, and
+        `time_step` is the length of that step, which the rate limits of the controller are applied
+        over.
         """
         ...
 
@@ -509,4 +511,10 @@ class CompleteSailModelDynamic:
         time_step: float,
         loading: float,
         simulation_result: SimulationResult
-    ) -> None: ...
+    ) -> None:
+        """
+        Applies the controller based on the flow measured in a simulation result. The new settings
+        are first used in the next time step, so `time_step` must be the length of the next step,
+        which the rate limits of the controller are applied over.
+        """
+        ...

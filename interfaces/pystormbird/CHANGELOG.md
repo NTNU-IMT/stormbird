@@ -44,6 +44,7 @@ This file contains an overview of the changes made to pystormbird, the Python in
 - The steady-state calls of the complete sail model no longer use or change the time history, so they give no false added-mass forces. See the Stormbird change log.
 - The thrust in the loading optimization of the complete sail model is computed in the body frame, so it follows the heading of the ship. See the Stormbird change log.
 - The controller input from the freestream (`CompleteSailModelDynamic.apply_controller_based_on_freestream` and `apply_controller_based_on_wind_condition`) includes the motion of the sails set with `set_motion`. See the Stormbird change log.
+- The rate limits of the controller in `CompleteSailModelDynamic` are applied over the time step that the new settings are used in, and not over the time where the controller is held before its start time. The `time_step` of `apply_controller_based_on_simulation_result` must be the length of the next time step. See the Stormbird change log.
 
 ### Other changes
 - The `wing_sails/dynamic_wake_shape`, `wing_sails/interaction` and `wing_sails/moving_wing` examples use `set_motion`.

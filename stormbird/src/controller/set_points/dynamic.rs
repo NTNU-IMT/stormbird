@@ -3,8 +3,8 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 //! The methods of the set points in the dynamic mode, i.e., `ControllerSetPoints<Dynamic>`: the
-//! value given by the set points, with the damping and the rate limits over the time since the
-//! last change of the output.
+//! value given by the set points, with the damping and the rate limits over the time that the
+//! controller was active since its last output.
 
 use super::{ControllerSetPoints, limit_angle, limit_value};
 use crate::controller::input::ControllerInput;
@@ -15,8 +15,8 @@ use stormath::type_aliases::Float;
 
 impl ControllerSetPoints<Dynamic> {
     /// Returns the new local wing angle, with the damping and the maximum change rate if given. The
-    /// `time_step` is the time since the last change of the output, which the change rate is
-    /// multiplied with.
+    /// `time_step` is the time that the change rate is limited over, see
+    /// [`Controller::update`](crate::controller::Controller::update).
     pub fn get_local_wing_angle(&self, input: &ControllerInput, time_step: Float) -> Float {
         let local_wing_angle = self.damped_local_wing_angle(input);
 
@@ -31,8 +31,8 @@ impl ControllerSetPoints<Dynamic> {
     }
 
     /// Returns the new internal state of the wing, limited by the maximum value, with the damping
-    /// and limited by the change rate, if given. The `time_step` is the time since the last change of the output, which the change
-    /// rate is multiplied with.
+    /// and limited by the change rate, if given. The `time_step` is the time that the change rate
+    /// is limited over, see [`Controller::update`](crate::controller::Controller::update).
     pub fn get_internal_state(
         &self,
         wing_index: usize,

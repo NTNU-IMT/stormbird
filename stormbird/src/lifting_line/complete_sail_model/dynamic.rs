@@ -151,6 +151,10 @@ impl CompleteSailModel<Dynamic> {
     /// freestream points, with the inflow corrections, see
     /// [`freestream_velocity`](Self::freestream_velocity)) and ship speed. Does nothing if there is no controller. The controller input is given by
     /// [`controller_inputs_from_freestream`](Self::controller_inputs_from_freestream).
+    ///
+    /// This is an update before a time step: the new settings are used in the next
+    /// [`do_step`](Self::do_step), and `time_step` is the length of that step, which the change
+    /// rates of the controller are limited over.
     pub fn apply_controller_based_on_freestream(
         &mut self,
         current_time: Float,
@@ -213,6 +217,10 @@ impl CompleteSailModel<Dynamic> {
 
     /// Updates the controller, based on the result of a simulation. Does nothing if there is no
     /// controller.
+    ///
+    /// This is an update after a time step: the new settings are first used in the next time step,
+    /// so `time_step` must be the length of the *next* time step, i.e., the time until the
+    /// settings are used, which the change rates of the controller are limited over.
     pub fn apply_controller_based_on_simulation_result(
         &mut self,
         current_time: Float,
@@ -233,7 +241,10 @@ impl CompleteSailModel<Dynamic> {
     }
 
     /// Updates the controller with the given inputs, and applies the output to the line force
-    /// model, if there is any output. Does nothing if there is no controller.
+    /// model, if there is any output. Does nothing if there is no controller. See
+    /// [`Controller::update`](crate::controller::Controller::update) for the `time` and the
+    /// `time_step`: the `time_step` is the length of the time step that the new settings are
+    /// applied over.
     pub fn update_controller(
         &mut self,
         current_time: Float,

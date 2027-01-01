@@ -526,7 +526,9 @@ impl StormbirdLiftingLineDynamic {
         // the communication step. The rate limits are therefore applied over this interval.
         //
         // Without freestream velocity, the measured flow direction is not defined, so the
-        // controller is not updated, and the sail settings are held until the flow returns.
+        // controller is not updated, and the sail settings are held until the flow returns. The
+        // held time is not counted in the rate limits, so the first change after the calm period
+        // is limited to a single step.
         if !felt_freestream_is_zero {
             model.update_controller(model_time, time_step, &flow_measurements);
         }

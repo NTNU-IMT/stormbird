@@ -54,7 +54,7 @@ The value given by the set points, called the *target*, is used in the following
 
 1. The target is computed from the set points and the measured flow conditions, including the maximum value of the internal state.
 2. Both modes: the optional [damping](#damping) moves the output only part of the way from the current value towards the target.
-3. Dynamic mode: the optional rate limits, see [limits](#limits), limit the change over the time since the last update.
+3. Dynamic mode: the optional rate limits, see [limits](#limits), limit the change over the time that the controller has been active since its last output.
 
 ## Set points
 
@@ -90,7 +90,14 @@ The `wing_internal_state_max_value` limits the absolute value of the wing intern
 - For suction sails where the fans are modeled with fan curves, the limits are given in revolutions per second for the fans, and revolutions per second per second.
 - For suction sails using the `SuctionCoefficientDirect` conversion, the limits are given as a suction coefficient.
 
-The `max_local_wing_angle_change_rate` limits how fast the local wing angle can change, in radians per second. The change rates are applied over the time since the last update of the controller, so they do not depend on the `time_steps_between_updates`. The rate limits are only used in the dynamic mode, as there is no time in the steady mode.
+The `max_local_wing_angle_change_rate` limits how fast the local wing angle can change, in radians per second. The rate limits are only used in the dynamic mode, as there is no time in the steady mode.
+
+The change rates are applied over the time that the controller has been active since its last output, i.e., the sum of the time steps of the calls to the controller since then, so they do not depend on the `time_steps_between_updates`. The time step of each call is the length of the time step that the new sail settings are applied over. It therefore depends on when the controller is updated:
+
+- Before a time step, e.g., from the freestream velocity (`apply_controller_based_on_freestream`), the new settings are used in that time step, and the time step is the length of that step.
+- After a time step, from the simulation result (`apply_controller_based_on_simulation_result`, and the [dynamic FMU](../different_versions/fmu_version.md)), the new settings are first used in the next time step, and the time step must be the length of the *next* step.
+
+Before the `start_time` (see [update frequency](#update-frequency)), the settings are held, and the time is not counted, so the first change after the start time is limited to a single time step. The same applies to time steps where the controller is not called, e.g., in calm wind in the dynamic FMU.
 
 With `time_steps_between_updates` larger than one, the change that is allowed over several time steps is applied in a single time step. For wings that are not straight, or have a rotation axis away from the span, a large change of the wing angle in one time step gives spikes in the velocity and the added mass forces, see [the wing angle rate](../lifting_line/coordinate_systems_and_motion.md#the-wing-angle-rate). A rate limit reduces these spikes.
 
@@ -118,7 +125,7 @@ The measurements use the felt velocity in body axes. For the apparent wind direc
 ## Update frequency
 In dynamic simulations, the controller is normally called once for every time step, but only changes the sail settings every `time_steps_between_updates` time step. The default value is 1, which means that the controller updates at every time step. A larger value gives the flow time to adjust to the new sail settings before the next update, which can be useful together with the effective angle of attack, or in dynamic simulations where the wake needs time to develop.
 
-The `start_time` gives the time when the controller starts to update the sail settings. The controller always sets the sail settings at the first time step, so that the simulation starts from a sensible state (although only by the maximum change in one time step if the change rates are limited), but keeps them fixed after this until the start time is reached. This can be used to let the flow develop before the controller starts to act on it.
+The `start_time` gives the time when the controller starts to update the sail settings. The controller always sets the sail settings at the first time step, so that the simulation starts from a sensible state (although only by the maximum change in one time step if the change rates are limited), but keeps them fixed after this until the start time is reached. From the start time, the settings move from the held values with the limited change rates, as the held time is not counted in the [rate limits](#limits). This can be used to let the flow develop before the controller starts to act on it.
 
 ## Moving average of the input
 By default, the controller uses the instantaneous values of the measured flow conditions. In dynamic simulations, for instance with gusts, waves or an unsteady wake, these values can vary rapidly, which can make the sail settings change more than necessary. The `moving_average_window_size` setting can be used to let the controller act on a smoothed version of the flow conditions instead.
