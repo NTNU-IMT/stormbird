@@ -35,9 +35,26 @@ fn freestream(simulation: &Simulation<Dynamic>) -> Vec<SpatialVector> {
     simulation.get_freestream_velocity_points().iter().map(|point| wind(*point)).collect()
 }
 
+/// The settings of the dynamic wake for the induced velocities at the wake points
+#[derive(Clone, Copy, Default)]
+struct WakeDeformation {
+    ratio_of_wake_affected_by_induced_velocities: Float,
+    shape_damping_factor: Float,
+}
+
 /// A wing that is placed above the water plane, with a dynamic wake that only moves with the
 /// freestream (no induced velocities on the wake, and no damping)
 fn simulation(initial_translation: SpatialVector, initial_rotation: SpatialVector) -> Simulation<Dynamic> {
+    simulation_with_wake_deformation(initial_translation, initial_rotation, WakeDeformation::default())
+}
+
+/// A wing that is placed above the water plane, with the given settings for the induced velocities
+/// at the wake points
+fn simulation_with_wake_deformation(
+    initial_translation: SpatialVector,
+    initial_rotation: SpatialVector,
+    wake_deformation: WakeDeformation,
+) -> Simulation<Dynamic> {
     let mut line_force_model = RectangularWing {
         nr_strips: 5,
         ..Default::default()
@@ -56,6 +73,9 @@ fn simulation(initial_translation: SpatialVector, initial_rotation: SpatialVecto
 
     let mut settings = DynamicSettings::default();
     settings.wake.nr_panels_per_line_element = 15;
+    settings.wake.ratio_of_wake_affected_by_induced_velocities =
+        wake_deformation.ratio_of_wake_affected_by_induced_velocities;
+    settings.wake.shape_damping_factor = wake_deformation.shape_damping_factor;
 
     SimulationBuilder::new(line_force_model, SimulationSettings::Dynamic(settings)).build().unwrap()
 }
@@ -135,18 +155,33 @@ fn heading(time: Float) -> Float {
     YAW_RATE * time
 }
 
-/// The ship velocity in world axes, along the heading
+/// The time it takes to accelerate the ship from rest to the ship speed
+const ACCELERATION_TIME: Float = 1.0;
+
+/// The ship velocity in world axes, along the heading. The ship starts from rest, so that the wake
+/// is initialized in the same way in both descriptions of the motion: the initialization builds the
+/// wake with the air velocity relative to the reference frame.
 fn ship_velocity(time: Float) -> SpatialVector {
-    SpatialVector::new(-SHIP_SPEED * heading(time).cos(), -SHIP_SPEED * heading(time).sin(), 0.0)
+    let speed = SHIP_SPEED * (time / ACCELERATION_TIME).clamp(0.0, 1.0);
+
+    SpatialVector::new(-speed * heading(time).cos(), -speed * heading(time).sin(), 0.0)
 }
 
 fn rotation(time: Float) -> SpatialVector {
     SpatialVector::new(0.0, 0.0, heading(time))
 }
 
+/// The results of each time step, with the wake points relative to the translation of the body
+type ResultsAndWakePoints = Vec<(SimulationResult, Vec<SpatialVector>)>;
+
 /// The ship velocity as a time-varying reference frame velocity, with a fixed translation
-fn run_with_reference_frame_velocity(nr_steps: usize) -> Vec<SimulationResult> {
-    let mut simulation = simulation(SpatialVector::default(), rotation(-TIME_STEP));
+fn run_with_reference_frame_velocity(
+    nr_steps: usize,
+    wake_deformation: WakeDeformation,
+) -> ResultsAndWakePoints {
+    let mut simulation = simulation_with_wake_deformation(
+        SpatialVector::default(), rotation(-TIME_STEP), wake_deformation
+    );
 
     (0..nr_steps).map(|i_step| {
         let time = i_step as Float * TIME_STEP;
@@ -159,15 +194,21 @@ fn run_with_reference_frame_velocity(nr_steps: usize) -> Vec<SimulationResult> {
 
         let freestream = freestream(&simulation);
 
-        simulation.do_step(time, TIME_STEP, &freestream, FrameVector::from_raw(ship_velocity(time)))
+        let result = simulation.do_step(
+            time, TIME_STEP, &freestream, FrameVector::from_raw(ship_velocity(time))
+        );
+
+        (result, dynamic_wake_points(&simulation))
     }).collect()
 }
 
 /// The same motion as a translation relative to the ground, with a zero reference frame velocity.
 /// The translation over a time step is the ship velocity of the step times the time step, so that
 /// the finite difference gives the same velocity as the other description.
-fn run_with_translation(nr_steps: usize) -> Vec<SimulationResult> {
-    let mut simulation = simulation(SpatialVector::default(), rotation(-TIME_STEP));
+fn run_with_translation(nr_steps: usize, wake_deformation: WakeDeformation) -> ResultsAndWakePoints {
+    let mut simulation = simulation_with_wake_deformation(
+        SpatialVector::default(), rotation(-TIME_STEP), wake_deformation
+    );
 
     let mut translation = SpatialVector::default();
 
@@ -182,7 +223,13 @@ fn run_with_translation(nr_steps: usize) -> Vec<SimulationResult> {
 
         let freestream = freestream(&simulation);
 
-        simulation.do_step(time, TIME_STEP, &freestream, FrameVector::zero())
+        let result = simulation.do_step(time, TIME_STEP, &freestream, FrameVector::zero());
+
+        let relative_wake_points = dynamic_wake_points(&simulation).iter()
+            .map(|point| *point - translation)
+            .collect();
+
+        (result, relative_wake_points)
     }).collect()
 }
 
@@ -195,12 +242,30 @@ fn run_with_translation(nr_steps: usize) -> Vec<SimulationResult> {
 /// positions of the wake points. Before bug fix 3, the wake was moved with the freestream and the
 /// reference frame velocity of the previous time step.
 fn time_varying_reference_frame_velocity_is_equivalent_to_translation() {
+    assert_reference_frame_velocity_is_equivalent_to_translation(WakeDeformation::default());
+}
+
+#[test]
+/// The same as above, with induced velocities at the wake points and shape damping. The damping
+/// only acts on the induced velocities, so the wake relative to the body is the same whether the
+/// body moves relative to the ground or with the reference frame.
+fn reference_frame_velocity_is_equivalent_to_translation_with_shape_damping() {
+    assert_reference_frame_velocity_is_equivalent_to_translation(WakeDeformation {
+        ratio_of_wake_affected_by_induced_velocities: 0.5,
+        shape_damping_factor: 0.5,
+    });
+}
+
+fn assert_reference_frame_velocity_is_equivalent_to_translation(wake_deformation: WakeDeformation) {
     let nr_steps = 30;
 
-    let with_reference_frame_velocity = run_with_reference_frame_velocity(nr_steps);
-    let with_translation = run_with_translation(nr_steps);
+    let with_reference_frame_velocity = run_with_reference_frame_velocity(nr_steps, wake_deformation);
+    let with_translation = run_with_translation(nr_steps, wake_deformation);
 
-    for (i_step, (a, b)) in with_reference_frame_velocity.iter().zip(&with_translation).enumerate() {
+    for (i_step, ((a, points_a), (b, points_b))) in with_reference_frame_velocity.iter()
+        .zip(&with_translation)
+        .enumerate()
+    {
         // The forces only depend on the motion relative to the air, so the body-frame results must
         // be the same
         let force_a = a.integrated_forces[0].total;
@@ -221,6 +286,14 @@ fn time_varying_reference_frame_velocity_is_equivalent_to_translation() {
                 (circulation_a - circulation_b).abs() < tolerance(1e-9, 1e-3) * circulation_b.abs().max(1e-3),
                 "step {}: circulation {} with the reference frame velocity, {} with the translation",
                 i_step, circulation_a, circulation_b
+            );
+        }
+
+        for (point_a, point_b) in points_a.iter().zip(points_b) {
+            assert!(
+                (*point_a - *point_b).length() < tolerance(1e-9, 1e-3) * point_b.length().max(1.0),
+                "step {}: wake point {:?} with the reference frame velocity, {:?} with the translation",
+                i_step, point_a, point_b
             );
         }
     }
@@ -295,6 +368,56 @@ fn constant_ship_velocity_as_reference_frame_velocity_equals_the_apparent_wind()
                 (*point_a - *point_b).length() < tol * point_b.length().max(1.0),
                 "step {}: wake point {:?} with the reference frame velocity, {:?} with the apparent wind",
                 i_step, point_a, point_b
+            );
+        }
+    }
+}
+
+#[test]
+/// The first wake panel keeps its length, first_panel_relative_length times the chord length, when
+/// the wing moves relative to the ground, also with shape damping
+fn first_wake_panel_length_with_a_moving_wing_and_shape_damping() {
+    let ship_velocity = SpatialVector::new(-10.0, 0.0, 0.0);
+
+    let mut simulation = simulation_with_wake_deformation(
+        -TIME_STEP * ship_velocity,
+        SpatialVector::default(),
+        WakeDeformation {
+            ratio_of_wake_affected_by_induced_velocities: 0.5,
+            shape_damping_factor: 0.5,
+        },
+    );
+
+    let (indices, first_panel_length) = match &simulation.wake_data {
+        WakeData::Dynamic(wake) => (
+            wake.indices.clone(),
+            wake.settings.first_panel_relative_length * wake.representative_chord_length,
+        ),
+        WakeData::QuasiSteady(_) => unreachable!(),
+    };
+
+    for i_step in 0..20 {
+        let time = i_step as Float * TIME_STEP;
+
+        simulation.set_motion(MotionInput::finite_difference(PoseInput::from_euler_angles(
+            time * ship_velocity, SpatialVector::default(), ROTATION_TYPE
+        ))).unwrap();
+
+        let freestream = freestream(&simulation);
+
+        simulation.do_step(time, TIME_STEP, &freestream, FrameVector::zero());
+
+        let points = dynamic_wake_points(&simulation);
+
+        for i_span in 0..indices.nr_points_along_span {
+            let length = (
+                points[indices.point_index(1, i_span)] - points[indices.point_index(0, i_span)]
+            ).length();
+
+            assert!(
+                (length - first_panel_length).abs() < tolerance(1e-9, 1e-4) * first_panel_length,
+                "step {}, span point {}: first panel length {}, expected {}",
+                i_step, i_span, length, first_panel_length
             );
         }
     }

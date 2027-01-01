@@ -194,7 +194,9 @@ is now an explicit argument of `update_wake_points_before_solving`: the physical
 already did). Tests in `wake/dynamic_wake/tests/initialization.rs`: the initial shape is the same
 for `d = 0, 0.9, 1` and matches the expected geometry, a fully damped wake stays fixed after the
 initialization, a restart with a new wind direction equals a new wake (`d = 0, 0.9`), and invalid
-damping gives an error. Item 6 (damping with moving geometry) is still open.
+damping gives an error. The explicit damping argument was removed again with item 6, where the
+damping moved from the positions to the induced velocities; the initialization is then undamped by
+construction.
 
 **Where:** `wake/dynamic_wake/builder.rs:166–174,227–230`,
 `wake/dynamic_wake/initialization.rs:32–52` and `wake/dynamic_wake/update_data.rs:185–193,320–333`.
@@ -216,7 +218,24 @@ unchanged conditions. Restart after changing wind direction and compare with a f
 
 ## Medium priority — wake behavior, initialization and outputs
 
-### [ ] 6. Decide how shape damping should follow moving geometry
+### [x] 6. Decide how shape damping should follow moving geometry
+
+**Decision (2027-01-01): confirmed and fixed.** The intent of the damping is to damp the movement
+from the lift-induced velocities (shape instabilities), not the response to the freestream or the
+motion. The position blend is removed; instead the stored induced velocity at each wake point is
+filtered in time, `u_i = d u_i,old + (1 − d) u_i,new`, per point index (same distance behind the
+wing), in `update_induced_velocity_at_points`. No extra storage or induced velocity evaluations.
+The freestream and the wing motion act directly, the first panel always has its specified length,
+a converged shape is unchanged, and `d = 1` means that the induced velocities never move the wake
+(instead of fixed world positions). The `ActualVelocity` direction uses the stored velocity, so
+its induced part is damped too. Tests: `wake/dynamic_wake/tests/shape_damping.rs` (first stored
+value is `(1 − d)` times the computed one, converged shape independent of `d`, `d = 1`, freestream
+not damped) and in `tests/wake_convection.rs` (reference frame velocity equivalent to translation
+with damping and wake induction, and the first panel length with a moving wing and damping). Found
+on the way, not changed: the simulation initializes the wake with `air − reference_frame_velocity`,
+without the velocity of the body from the pose, so a translating pose starts with a wake built as
+if the body were at rest. Without damping these points have zero strength and no effect; with
+damping they enter the filter memory for the first steps.
 
 **Where:** `wake/dynamic_wake/update_data.rs:185–193,320–333,362–375` and
 `book/src/lifting_line/wake.md:243–254`.

@@ -6,3 +6,4 @@
 mod initialization;
 mod induced_velocity_points;
 mod induced_velocity_sums;
+mod shape_damping;

@@ -69,12 +69,12 @@ fn initial_wake_length_follows_chord_length() {
     }
 }
 
-const CHORD_LENGTH: Float = 2.0;
-const TIME_STEP: Float = 0.2;
-const CIRCULATION_STRENGTH: Float = 3.0;
+pub(super) const CHORD_LENGTH: Float = 2.0;
+pub(super) const TIME_STEP: Float = 0.2;
+pub(super) const CIRCULATION_STRENGTH: Float = 3.0;
 
 /// A single rectangular wing along the z axis, with the chord along the x axis
-fn wing() -> LineForceModel {
+pub(super) fn wing() -> LineForceModel {
     let chord_vector = SpatialVector::from([CHORD_LENGTH, 0.0, 0.0]);
 
     let mut line_force_model_builder = LineForceModelBuilder::new(4);
@@ -91,7 +91,7 @@ fn wing() -> LineForceModel {
     line_force_model_builder.build().unwrap()
 }
 
-fn at_rest(line_force_model: &LineForceModel) -> AppliedMotion {
+pub(super) fn at_rest(line_force_model: &LineForceModel) -> AppliedMotion {
     AppliedMotion::at_rest(
         line_force_model.pose,
         line_force_model.rotation_type,
@@ -100,7 +100,7 @@ fn at_rest(line_force_model: &LineForceModel) -> AppliedMotion {
     )
 }
 
-fn felt_velocity(
+pub(super) fn felt_velocity(
     line_force_model: &LineForceModel,
     velocity: SpatialVector
 ) -> Vec<FrameVector<World>> {
@@ -108,7 +108,7 @@ fn felt_velocity(
 }
 
 /// Initializes the wake with the given velocity and the constant time step
-fn initialize(wake: &mut DynamicWake, line_force_model: &LineForceModel, velocity: SpatialVector) {
+pub(super) fn initialize(wake: &mut DynamicWake, line_force_model: &LineForceModel, velocity: SpatialVector) {
     wake.initialize_with_velocity_and_time_step(
         line_force_model,
         velocity,
@@ -119,7 +119,7 @@ fn initialize(wake: &mut DynamicWake, line_force_model: &LineForceModel, velocit
 }
 
 /// One time step with a constant velocity and circulation strength on the wing
-fn time_step(wake: &mut DynamicWake, line_force_model: &LineForceModel, velocity: SpatialVector) {
+pub(super) fn time_step(wake: &mut DynamicWake, line_force_model: &LineForceModel, velocity: SpatialVector) {
     let circulation_strength = vec![CIRCULATION_STRENGTH; line_force_model.nr_span_lines()];
 
     wake.set_freestream_velocity_at_points(&vec![velocity; wake.points.len()]);
@@ -132,7 +132,7 @@ fn time_step(wake: &mut DynamicWake, line_force_model: &LineForceModel, velocity
     wake.update_after_solving(&circulation_strength);
 }
 
-fn assert_points_are_equal(actual: &[SpatialVector], expected: &[SpatialVector], label: &str) {
+pub(super) fn assert_points_are_equal(actual: &[SpatialVector], expected: &[SpatialVector], label: &str) {
     assert_eq!(actual.len(), expected.len());
 
     for (index, (actual, expected)) in actual.iter().zip(expected.iter()).enumerate() {
@@ -216,32 +216,6 @@ fn initial_wake_shape_does_not_depend_on_the_shape_damping() {
     }
 }
 
-#[test]
-/// With a shape damping factor of 1.0, the wake points are fixed in space after the
-/// initialization.
-fn fully_damped_wake_points_are_fixed_after_the_initialization() {
-    let line_force_model = wing();
-    let velocity = SpatialVector::from([0.0, 8.0, 0.0]);
-
-    let mut wake = DynamicWakeBuilder {
-        nr_panels_per_line_element: 10,
-        shape_damping_factor: 1.0,
-        ..Default::default()
-    }.build(&line_force_model).unwrap();
-
-    initialize(&mut wake, &line_force_model, velocity);
-
-    let initial_points = wake.points.clone();
-
-    for i_time_step in 0..5 {
-        time_step(&mut wake, &line_force_model, velocity);
-
-        assert_points_are_equal(
-            &wake.points, &initial_points, &format!("time step {i_time_step}")
-        );
-    }
-}
-
 /// Compares a wake that is restarted after many time steps, with a new direction of the velocity,
 /// with a new wake that is initialized with the same velocity. The wakes must be equal after the
 /// initialization, and in the following time steps.
@@ -277,11 +251,12 @@ fn compare_restarted_and_new_wake(wake_builder: &DynamicWakeBuilder) {
 
 #[test]
 /// A restarted wake with shape damping is equal to a new wake, as the damping is not used in the
-/// initialization
+/// initialization, and the damped induced velocities from before the restart are reset
 fn restarted_wake_with_shape_damping_is_equal_to_a_new_wake() {
     for shape_damping_factor in [0.0, 0.9] {
         compare_restarted_and_new_wake(&DynamicWakeBuilder {
             nr_panels_per_line_element: 10,
+            ratio_of_wake_affected_by_induced_velocities: 0.5,
             shape_damping_factor,
             ..Default::default()
         });

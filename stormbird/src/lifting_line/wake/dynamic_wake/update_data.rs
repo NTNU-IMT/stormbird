@@ -45,7 +45,6 @@ impl DynamicWake {
             line_force_model,
             felt_ctrl_points_velocity,
             motion,
-            self.settings.shape_damping_factor,
         );
 
         self.update_panel_data();
@@ -100,26 +99,18 @@ impl DynamicWake {
     ///
     /// The felt velocity at the ctrl points is in world axes. The motion is used to find the felt
     /// velocity from the stored velocities at the wake points.
-    ///
-    /// The `damping_factor` is the shape damping of the update: the
-    /// [`shape_damping_factor`](WakeSettings::shape_damping_factor) for the physical time steps,
-    /// and zero for the artificial steps that build the initial wake, so that the initial shape
-    /// does not depend on the damping or on the points from before the initialization.
     pub fn update_wake_points_before_solving(
         &mut self,
         time_step: Float,
         line_force_model: &LineForceModel,
         felt_ctrl_points_velocity: &[FrameVector<World>],
         motion: &AppliedMotion,
-        damping_factor: Float,
     ) {
         self.synchronize_first_points_to_wing_geometry(line_force_model);
 
-        self.stream_free_wake_points_based_on_stored_velocity(time_step, damping_factor);
+        self.stream_free_wake_points_based_on_stored_velocity(time_step);
 
-        self.move_first_free_wake_points(
-            line_force_model, felt_ctrl_points_velocity, motion, damping_factor
-        );
+        self.move_first_free_wake_points(line_force_model, felt_ctrl_points_velocity, motion);
 
         self.move_last_wake_points();
     }
@@ -164,17 +155,35 @@ impl DynamicWake {
     /// velocity is used, and is zero at the other points. The induced velocities are first included
     /// at the end of the fourth time step, so that they are used to move the wake points from the
     /// fifth time step.
+    ///
+    /// The [`shape_damping_factor`](WakeSettings::shape_damping_factor), \\( d \\), damps the
+    /// changes in the stored induced velocity from one time step to the next:
+    /// \\( \mathbf{u}\_{i} = d \, \mathbf{u}\_{i, old} + (1 - d) \, \mathbf{u}\_{i, new} \\),
+    /// where \\( \mathbf{u}\_{i, old} \\) is the stored value at the same point index, i.e., at the
+    /// same distance behind the wing. Only the movement of the wake from the induced velocities is
+    /// damped; the freestream and the motion of the wing are used directly. The damping does not
+    /// change a converged wake shape.
     pub fn update_induced_velocity_at_points(&mut self) {
-        for velocity in self.induced_velocity_at_points.iter_mut() {
-            *velocity = SpatialVector::default();
-        }
-
         let range = self.settings.points_with_induced_velocities.clone();
 
-        if !range.is_empty() && self.has_completed_initial_time_steps() {
-            let u_i_calc: Vec<SpatialVector> = self.induced_velocities(&self.points[range.clone()]);
+        if range.is_empty() || !self.has_completed_initial_time_steps() {
+            for velocity in self.induced_velocity_at_points.iter_mut() {
+                *velocity = SpatialVector::default();
+            }
 
-            self.induced_velocity_at_points[range].copy_from_slice(&u_i_calc);
+            return;
+        }
+
+        let u_i_calc: Vec<SpatialVector> = self.induced_velocities(&self.points[range.clone()]);
+
+        let damping_factor = self.settings.shape_damping_factor;
+
+        for (stored, &new) in self.induced_velocity_at_points[range].iter_mut().zip(u_i_calc.iter()) {
+            *stored = if damping_factor > 0.0 {
+                damping_factor * *stored + (1.0 - damping_factor) * new
+            } else {
+                new
+            };
         }
     }
 
@@ -184,23 +193,6 @@ impl DynamicWake {
     /// the first free wake points uses the freestream instead of the velocities at the wake points.
     pub fn has_completed_initial_time_steps(&self) -> bool {
         self.number_of_time_steps_completed > 2
-    }
-
-    #[inline(always)]
-    /// Returns the new position of a wake point, with the given shape damping factor: the old
-    /// position, weighted with the damping factor, plus the undamped new position, weighted with
-    /// one minus the damping factor. Without damping, the undamped new position is returned
-    /// directly.
-    fn damped_point_position(
-        old_point: SpatialVector,
-        undamped_point: SpatialVector,
-        damping_factor: Float,
-    ) -> SpatialVector {
-        if damping_factor > 0.0 {
-            old_point * damping_factor + undamped_point * (1.0 - damping_factor)
-        } else {
-            undamped_point
-        }
     }
 
     /// Update the strength of the wake panels closest to the wing geometry.
@@ -314,14 +306,12 @@ impl DynamicWake {
     /// Moves the first wake points after the wing geometry itself.
     ///
     /// In general, the principle is that the first free wake points are moved from the wing
-    /// geometry and then *either* in the direction of the chord vector or the velocity vector,
-    /// with the given shape damping factor.
+    /// geometry and then *either* in the direction of the chord vector or the velocity vector.
     fn move_first_free_wake_points(
         &mut self,
         line_force_model: &LineForceModel,
         felt_ctrl_points_velocity: &[FrameVector<World>],
         motion: &AppliedMotion,
-        damping_factor: Float,
     ) {
         let direction_vectors = self.first_free_wake_points_direction(
             line_force_model, 
@@ -334,15 +324,7 @@ impl DynamicWake {
         let nr_points_along_span = self.indices.nr_points_along_span;
 
         for (i, &direction) in direction_vectors.iter().enumerate().take(nr_points_along_span) {
-            let undamped_point = self.points[i] + direction * first_panel_length;
-
-            let first_free_index = i + nr_points_along_span;
-
-            self.points[first_free_index] = Self::damped_point_position(
-                self.points[first_free_index],
-                undamped_point,
-                damping_factor,
-            );
+            self.points[i + nr_points_along_span] = self.points[i] + direction * first_panel_length;
         }
     }
 
@@ -370,21 +352,17 @@ impl DynamicWake {
         }
     }
 
-    /// Stream all free wake points based on the Euler method, with the given shape damping factor.
-    fn stream_free_wake_points_based_on_stored_velocity(&mut self, time_step: Float, damping_factor: Float) {
+    /// Stream all free wake points based on the Euler method, with the stored velocity at the
+    /// points. The shape damping is in the stored induced velocity, see
+    /// [`update_induced_velocity_at_points`](DynamicWake::update_induced_velocity_at_points).
+    fn stream_free_wake_points_based_on_stored_velocity(&mut self, time_step: Float) {
         for i_stream in (2..self.indices.nr_points_per_line_element).rev() {
             for i_span in 0..self.indices.nr_points_along_span {
                 let previous_flat_index = self.indices.point_index(i_stream - 1, i_span);
                 let current_flat_index  = self.indices.point_index(i_stream, i_span);
 
-                let integrated_point = self.points[previous_flat_index] +
+                self.points[current_flat_index] = self.points[previous_flat_index] +
                     time_step * self.velocity_at_point(previous_flat_index);
-
-                self.points[current_flat_index] = Self::damped_point_position(
-                    self.points[current_flat_index],
-                    integrated_point,
-                    damping_factor,
-                );
             }
         }
     }

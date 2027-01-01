@@ -175,7 +175,8 @@ pub struct DynamicCorrectionWakeBuilder {
     /// Length of the last panel, relative to the average chord length
     #[serde(default="DynamicCorrectionWakeBuilder::default_last_panel_relative_length")]
     pub last_panel_relative_length: Float,
-    /// Damping of the changes in the shape of the wake, between 0 (no damping) and 1
+    /// Damping of the movement of the wake points from the induced velocities, between 0 (no
+    /// damping) and 1, the same as for the dynamic wake of the lifting line
     #[serde(default)]
     pub shape_damping_factor: Float,
     /// Optional distance along the wake, relative to the average chord length, over which the

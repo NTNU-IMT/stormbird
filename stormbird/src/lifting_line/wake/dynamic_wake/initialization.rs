@@ -14,11 +14,11 @@ impl DynamicWake {
     /// on the input velocity and time step. This can be used at the beginning of a simulation, and
     /// when it is restarted.
     ///
-    /// The wake is built with artificial time steps without shape damping, so that the initial
-    /// shape is complete, and does not depend on the damping or on the points from before the
-    /// initialization. The damping is only used in the time steps after it. The strengths, the
-    /// velocities at the points and the number of completed time steps are reset, so that the wake
-    /// behaves as a new wake after the initialization, also when it is restarted.
+    /// The wake is built with artificial time steps, with the wake building velocity and no
+    /// induced velocities, so that the initial shape does not depend on the shape damping or on
+    /// the points from before the initialization. The strengths, the velocities at the points and
+    /// the number of completed time steps are reset, so that the wake behaves as a new wake after
+    /// the initialization, also when it is restarted.
     ///
     /// # Arguments
     /// * `line_force_model` - The line force model that the wake is based on
@@ -55,7 +55,6 @@ impl DynamicWake {
                 line_force_model,
                 felt_ctrl_points_velocity,
                 motion,
-                0.0,
             );
         }
 

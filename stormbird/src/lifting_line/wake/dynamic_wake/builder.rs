@@ -107,10 +107,12 @@ pub struct DynamicWakeBuilder {
     /// used to calculate the induced velocity, rather than the full method.
     pub far_field_ratio: Float,
     #[serde(default)]
-    /// Damping factor for the shape of the wake. A value of 0.0 means no damping (the wake moves
-    /// freely), while a value of 1.0 means that the wake points are fixed in space. Must be
-    /// between 0.0 and 1.0. The damping is only applied to the time steps of the simulation, not
-    /// to the artificial time steps that initialize the wake shape.
+    /// Damping of the movement of the wake points from the induced velocities, between 0.0 and
+    /// 1.0. The changes in the stored induced velocity at the wake points are damped from one time
+    /// step to the next, while the freestream and the motion of the wing are used directly. A
+    /// value of 0.0 means no damping, while a value of 1.0 means that the induced velocities never
+    /// move the wake points. The damping does not change a converged wake shape. See
+    /// [`DynamicWake::update_induced_velocity_at_points`].
     pub shape_damping_factor: Float,
     #[serde(default)]
     /// Switch to set the strength update to be "steady-state"

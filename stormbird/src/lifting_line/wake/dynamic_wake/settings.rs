@@ -86,7 +86,8 @@ pub struct WakeSettings {
     /// velocity, see [`points_with_induced_velocities`]. Empty if the induced velocities are not
     /// used.
     pub points_with_induced_velocities: Range<usize>,
-    /// The amount of damping in the shape of the wake
+    /// The damping of the induced velocities that move the wake points, see
+    /// [`DynamicWake::update_induced_velocity_at_points`](super::DynamicWake::update_induced_velocity_at_points)
     pub shape_damping_factor: Float,
     /// Switch to set the strength update to be "steady-state"
     pub steady_state_strength_update: bool,

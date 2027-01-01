@@ -160,14 +160,11 @@ impl DynamicCorrectionWake {
 
                     wake.update_after_solving(previous_circulation_strength);
 
-                    let damping_factor = wake.settings.shape_damping_factor;
-
                     wake.update_wake_points_before_solving(
                         time_step,
                         line_force_model,
                         FrameVector::<World>::slice_from_raw(ctrl_points_velocity),
                         &motion,
-                        damping_factor,
                     );
 
                     wake.stream_strength_values_downstream();
