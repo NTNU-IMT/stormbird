@@ -24,6 +24,7 @@ use stormbird::common_utils::simulation_mode::Dynamic;
 
 use stormbird::controller::input::ControllerInput;
 use stormbird::lifting_line::complete_sail_model::CompleteSailModel;
+use stormbird::lifting_line::kinematics::KinematicsTracker;
 use stormbird::common_utils::motion::{
     BodyVelocityInput, MotionInput as SimulationMotionInput, PoseInput, VelocityInput,
 };
@@ -281,7 +282,8 @@ pub struct StormbirdLiftingLineDynamic {
     /// them is vertical in world axes, as the horizontal motion is the reference frame velocity
     /// from the linear velocity input. The angular velocity is in the same unit as the angular velocity
     /// input. Zero in the first time step, where there is no previous input, and in the first time
-    /// step after a switch to a sail model with another rotation type.
+    /// step after a switch to a sail model with another rotation type. Computed from the raw input,
+    /// before the moving average filter, if any.
     pub calculated_motion_velocity_linear_x: f64,
     pub calculated_motion_velocity_linear_y: f64,
     pub calculated_motion_velocity_linear_z: f64,
@@ -293,7 +295,8 @@ pub struct StormbirdLiftingLineDynamic {
     /// the velocity from the change in the pose over the time step and the average of the velocity
     /// inputs at both ends of the time step. Large values indicate that the pose and the velocity
     /// inputs do not describe the same motion, e.g., velocities in the wrong axes, with the wrong
-    /// sign, or about another reference point than the origin of the body.
+    /// sign, or about another reference point than the origin of the body. Computed from the raw
+    /// input, before the moving average filter, if any.
     ///
     /// The linear residual, in m/s, only checks the vertical motion, i.e., the heave input against
     /// the vertical part of the linear velocity input in world axes, as the horizontal motion is the
@@ -314,6 +317,10 @@ pub struct StormbirdLiftingLineDynamic {
     model_steps_completed: usize,
     /// Whether the motion of the sails has been set from the input at least once
     motion_is_initialized: bool,
+    /// The time history of the raw motion input, before the moving average filters, which is used
+    /// for the calculated motion velocities and the motion consistency residuals. `None` before
+    /// the first input, and after a switch of the sail model that starts the motion history again.
+    raw_input_motion_history: Option<KinematicsTracker>,
     /// The time of the previous call to `do_step`, after any time scaling. Used to compute the
     /// time between the samples of the input, which is not necessarily the same as the
     /// communication step size given to `do_step`.
@@ -423,13 +430,15 @@ impl StormbirdLiftingLineDynamic {
 
         // The motion input is filtered in every time step, also while waiting for the simulation to
         // start, so that the filters are filled when the simulation starts.
-        let motion_input = self.motion_input(&parameters)?;
+        let (raw_motion_input, motion_input) = self.motion_input(&parameters)?;
 
         // The motion is updated in every time step, also while waiting for the simulation to start,
         // so that the time history of the motion (e.g., for the debug velocities from finite
         // differences and the consistency residual) is correct when the simulation starts. The
         // reference frame velocity follows from the same input, and is given to the time step.
-        let reference_frame_velocity = self.update_motion(&motion_input, simulation_time_step)?;
+        let reference_frame_velocity = self.update_motion(
+            &motion_input, &raw_motion_input, simulation_time_step
+        )?;
 
         let waiting_iterations_is_done =
             self.iterations_completed >= parameters.number_of_iterations_before_building_model;
@@ -619,15 +628,15 @@ impl StormbirdLiftingLineDynamic {
         }
     }
 
-    /// Returns the motion input in the units used by Stormbird, filtered with the moving average
-    /// filters if they are activated. The rotation input is converted to a quaternion with the
-    /// rotation type of the active sail model, the heave is along the up direction, and the
-    /// velocities are in body axes.
+    /// Returns the motion input in the units used by Stormbird, as the raw input and the input that
+    /// is used in the simulation, which is filtered with the moving average filters if they are
+    /// activated. The rotation input is converted to a quaternion with the rotation type of the
+    /// active sail model, the heave is along the up direction, and the velocities are in body axes.
     ///
     /// The inputs of the FMU are never changed, as they keep their value until the importer sets
     /// them again. The filters therefore always get the raw input, also if the importer does not
     /// set an input that has not changed.
-    fn motion_input(&mut self, parameters: &FmuParameters) -> Result<MotionInput, FmuError> {
+    fn motion_input(&mut self, parameters: &FmuParameters) -> Result<(MotionInput, MotionInput), FmuError> {
         let angle = |value: f64| inputs::input_angle(parameters.angles_in_degrees, value);
 
         let rotation_type = self.sail_model()?.lifting_line_simulation.line_force_model.rotation_type;
@@ -654,10 +663,12 @@ impl StormbirdLiftingLineDynamic {
             ),
         };
 
-        Ok(match &mut self.input_filters {
+        let used_input = match &mut self.input_filters {
             Some(filters) => filters.filter(&raw_input),
             None => raw_input,
-        })
+        };
+
+        Ok((raw_input, used_input))
     }
 
     /// Sets the motion of the sails for the next time step from the input.
@@ -674,12 +685,16 @@ impl StormbirdLiftingLineDynamic {
     /// The velocities from finite differences of the pose since the previous time step, over the
     /// given time step (which should be the time since the previous sample of the input), and the
     /// magnitudes of the motion consistency residual are given as outputs for debugging. They are
-    /// not used in the simulation, and they are zero when there is no previous input.
+    /// computed from the raw input, before the moving average filters, as they are meant to check
+    /// the input: a moving average over a number of samples keeps the pose and the velocity
+    /// consistent only with a constant time step and a full window. They are not used in the
+    /// simulation, and they are zero when there is no previous input.
     ///
     /// Returns the velocity of the reference frame, which must be given to the time step.
     fn update_motion(
         &mut self,
         motion_input: &MotionInput,
+        raw_motion_input: &MotionInput,
         time_step: f64
     ) -> Result<FrameVector<World>, FmuError> {
         let motion_is_initialized = self.motion_is_initialized;
@@ -691,37 +706,50 @@ impl StormbirdLiftingLineDynamic {
 
         let simulation = &mut model.lifting_line_simulation;
 
-        let pose = Pose::from_quaternion(
-            FrameVector::from_raw(motion_input.heave * up_direction),
-            motion_input.rotation
-        );
+        let rotation_type = simulation.line_force_model.rotation_type;
 
-        let body_velocity = RigidBodyVelocity {
-            linear: FrameVector::<Body>::from_raw(motion_input.velocity_linear),
-            angular: FrameVector::<Body>::from_raw(motion_input.velocity_angular),
-        };
-
-        let reference_frame_velocity = FrameVector::<World>::from_raw(
-            pose.apply_vector(body_velocity.linear).raw().project_on_plane(up_direction)
-        );
+        let (pose, body_velocity, reference_frame_velocity) =
+            Self::pose_and_velocity(motion_input, up_direction);
 
         simulation.set_motion(SimulationMotionInput {
             pose: PoseInput::Pose(pose),
             body_velocity: BodyVelocityInput::Given(VelocityInput::Body(body_velocity)),
         })?;
 
-        // The debug outputs are found after the motion is set, with the reference frame velocity
-        // of the time step, which is part of the linear velocity from finite differences. Without a
-        // previous input, the previous pose is the initial pose of the sail model, which would give
-        // meaningless values, e.g., a large angular velocity from a non-zero initial heading.
+        // The debug outputs are found from the raw input, with its own time history. Without a
+        // previous input, or after a switch to a sail model with another rotation type, the history
+        // starts again, and the outputs are zero, as there is no meaningful previous pose.
+        let (raw_pose, raw_body_velocity, raw_reference_frame_velocity) =
+            Self::pose_and_velocity(raw_motion_input, up_direction);
+
+        if !motion_is_initialized {
+            self.raw_input_motion_history = None;
+        }
+
+        let history = self.raw_input_motion_history.get_or_insert_with(
+            || KinematicsTracker::new(raw_pose, &[])
+        );
+
+        let raw_motion = history.resolve(
+            Some(&BodyVelocityInput::Given(VelocityInput::Body(raw_body_velocity))),
+            raw_pose,
+            rotation_type,
+            raw_reference_frame_velocity,
+            &[],
+            time_step,
+        );
+
         let (calculated_velocity, consistency_residual) = if motion_is_initialized {
-            let calculated_velocity = simulation.finite_difference_motion_preview(
-                pose, time_step, reference_frame_velocity
+            let calculated_velocity = history.resolve(
+                Some(&BodyVelocityInput::FiniteDifference),
+                raw_pose,
+                rotation_type,
+                raw_reference_frame_velocity,
+                &[],
+                time_step,
             ).body_velocity;
 
-            let consistency_residual = simulation.motion_preview(
-                time_step, reference_frame_velocity
-            ).consistency_residual;
+            let consistency_residual = raw_motion.consistency_residual;
 
             (
                 [calculated_velocity.linear.raw(), calculated_velocity.angular.raw()],
@@ -730,6 +758,8 @@ impl StormbirdLiftingLineDynamic {
         } else {
             ([SpatialVector::default(); 2], [0.0; 2])
         };
+
+        history.commit_motion(raw_motion, &[]);
 
         let [calculated_linear, calculated_angular] = calculated_velocity;
 
@@ -747,6 +777,34 @@ impl StormbirdLiftingLineDynamic {
         self.motion_is_initialized = true;
 
         Ok(reference_frame_velocity)
+    }
+
+    /// The pose, the body velocity and the reference frame velocity from the motion input:
+    ///
+    /// - The pose is the rotation from the input, and a translation of `heave` along the up
+    ///   direction, in world axes.
+    /// - The body velocity is the velocity input: (u, v, w) and (p, q, r) in body axes.
+    /// - The velocity of the reference frame is the horizontal part of the linear velocity in
+    ///   world axes.
+    fn pose_and_velocity(
+        motion_input: &MotionInput,
+        up_direction: SpatialVector,
+    ) -> (Pose, RigidBodyVelocity<Body>, FrameVector<World>) {
+        let pose = Pose::from_quaternion(
+            FrameVector::from_raw(motion_input.heave * up_direction),
+            motion_input.rotation
+        );
+
+        let body_velocity = RigidBodyVelocity {
+            linear: FrameVector::<Body>::from_raw(motion_input.velocity_linear),
+            angular: FrameVector::<Body>::from_raw(motion_input.velocity_angular),
+        };
+
+        let reference_frame_velocity = FrameVector::<World>::from_raw(
+            pose.apply_vector(body_velocity.linear).raw().project_on_plane(up_direction)
+        );
+
+        (pose, body_velocity, reference_frame_velocity)
     }
 
     /// Whether the angles of the inputs and outputs are in degrees. False before the parameters

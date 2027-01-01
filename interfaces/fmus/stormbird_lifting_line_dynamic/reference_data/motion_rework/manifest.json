@@ -83,6 +83,12 @@
       "plan": "simulation_mode",
       "step": "1g part 5",
       "reason": "Only calculated_motion_velocity_linear changes, which is back as a debug output and now includes the reference frame velocity (before: the finite difference of the translation only). All other series are unchanged, within the tolerance of the comparison."
+    },
+    {
+      "file": "fmu_moving_average_heading_across_pi.json",
+      "plan": "astra_bug_search",
+      "step": 12,
+      "reason": "The calculated motion velocities (debug outputs) are computed from the raw motion input, before the moving average filter, as they are meant to check the input. Only calculated_motion_velocity_linear and calculated_motion_velocity_angular change; the forces, moments and all other outputs are unchanged."
     }
   ]
 }

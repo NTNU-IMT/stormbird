@@ -1085,8 +1085,8 @@ fn filters_do_not_change_the_raw_input() {
 }
 
 #[test]
-/// The filtered heading should be continuous across +/- 180 degrees, without a false angular
-/// velocity
+/// The filtered heading should be continuous across +/- 180 degrees, and the calculated angular
+/// velocity from the raw input should be unwrapped across +/- 180 degrees
 fn filtered_heading_across_pi() {
     let mut filtered = parameters(2);
     filtered["input_moving_average_window_size"] = json!(2);
@@ -1113,9 +1113,10 @@ fn filtered_heading_across_pi() {
         "filtered heading: {} degrees", heading.to_degrees()
     );
 
-    // The filtered heading changes from 179 to 180 degrees in one time step. The output is in
-    // degrees per second, as the angles
-    let expected = 1.0 / TIME_STEP;
+    // The calculated velocity is from the raw input, which changes from 179 to -179 degrees, i.e.,
+    // 2 degrees, in one time step (while the filtered heading changes by 1 degree). The output is
+    // in degrees per second, as the angles
+    let expected = 2.0 / TIME_STEP;
 
     assert!(
         (fmu.calculated_motion_velocity_angular_z - expected).abs() < 1e-9,
@@ -1601,4 +1602,114 @@ fn wing_angle_input_change_gives_a_wing_angle_rate() {
     let expected = 2_f64.to_radians() / TIME_STEP;
 
     assert!((rate - expected).abs() < 1e-9, "rate {}, expected {}", rate, expected);
+}
+
+/// An FMU with the moving average filter on the motion input, with the given window size
+fn filtered_fmu(test_name: &str, window_size: usize) -> StormbirdLiftingLineDynamic {
+    let mut filtered = parameters(2);
+    filtered["input_moving_average_window_size"] = json!(window_size);
+
+    let path = write_file(test_name, &filtered.to_string());
+
+    initialized_fmu(&path)
+}
+
+#[test]
+/// The calculated motion velocities and the residuals check the raw input, before the moving
+/// average filter: a consistent heave motion with variable time steps gives the input velocity and
+/// no residual. The filtered heave, at times 0, 1 and 3 s, is 0, 0.5 and 2 m, with a finite
+/// difference of 0.75 m/s in the last step, while the filtered velocity is 1 m/s.
+fn motion_diagnostics_check_the_raw_input_with_variable_time_steps() {
+    let mut fmu = filtered_fmu("diagnostics_variable_time_steps", 2);
+
+    fmu.velocity_heave = 1.0;
+
+    for (i, time) in [0.0, 1.0, 3.0].iter().enumerate() {
+        let time_step = if i == 0 { 1.0 } else { 2.0 };
+
+        fmu.heave = *time;
+        fmu.do_step(*time, time_step);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        if i > 0 {
+            assert!(
+                (fmu.calculated_motion_velocity_linear_z - 1.0).abs() < 1e-9,
+                "step {}: calculated heave velocity {}", i, fmu.calculated_motion_velocity_linear_z
+            );
+            assert!(
+                fmu.motion_consistency_residual_linear < 1e-9,
+                "step {}: residual {}", i, fmu.motion_consistency_residual_linear
+            );
+        }
+    }
+}
+
+#[test]
+/// With a constant time step, the moving average filter gives a filtered pose and velocity that
+/// are not consistent while the window fills, but the diagnostics check the raw input, so a
+/// consistent heave and yaw motion gives the input velocities and no residuals from the second
+/// step
+fn motion_diagnostics_check_the_raw_input_while_the_filter_window_fills() {
+    let mut fmu = filtered_fmu("diagnostics_window_fills", 5);
+
+    let heave_velocity = 0.5;
+    let yaw_rate = 20.0;
+
+    fmu.velocity_heave = heave_velocity;
+    fmu.angular_velocity_yaw = yaw_rate;
+
+    for i in 0..8 {
+        let time = i as f64 * TIME_STEP;
+
+        fmu.heave = heave_velocity * time;
+        fmu.rotation_z = yaw_rate * time;
+        fmu.do_step(time, TIME_STEP);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        if i > 0 {
+            assert!(
+                (fmu.calculated_motion_velocity_linear_z - heave_velocity).abs() < 1e-9,
+                "step {}: calculated heave velocity {}", i, fmu.calculated_motion_velocity_linear_z
+            );
+            assert!(
+                (fmu.calculated_motion_velocity_angular_z - yaw_rate).abs() < 1e-9,
+                "step {}: calculated yaw rate {}", i, fmu.calculated_motion_velocity_angular_z
+            );
+            assert!(
+                fmu.motion_consistency_residual_linear < 1e-9,
+                "step {}: linear residual {}", i, fmu.motion_consistency_residual_linear
+            );
+            assert!(
+                fmu.motion_consistency_residual_angular < 1e-9,
+                "step {}: angular residual {}", i, fmu.motion_consistency_residual_angular
+            );
+        }
+    }
+}
+
+#[test]
+/// Inconsistent inputs still give a residual with the filter: a heave velocity with the wrong sign
+/// gives a residual of twice the velocity
+fn inconsistent_input_gives_a_residual_with_the_filter() {
+    let mut fmu = filtered_fmu("diagnostics_inconsistent", 3);
+
+    fmu.velocity_heave = -1.0;
+
+    for i in 0..5 {
+        let time = i as f64 * TIME_STEP;
+
+        fmu.heave = time;
+        fmu.do_step(time, TIME_STEP);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        if i > 0 {
+            assert!(
+                (fmu.motion_consistency_residual_linear - 2.0).abs() < 1e-9,
+                "step {}: residual {}", i, fmu.motion_consistency_residual_linear
+            );
+        }
+    }
 }

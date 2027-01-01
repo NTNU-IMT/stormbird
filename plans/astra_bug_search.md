@@ -399,7 +399,21 @@ return remains, compute the applicable power and report the actual active states
 **Check.** In calm air without a controller, check per-sail power, total power and state for the
 direct and interpolated models. Ensure unused sail slots still report zero.
 
-### [ ] 12. Account for moving-average timing in FMU motion diagnostics
+### [x] 12. Account for moving-average timing in FMU motion diagnostics
+
+**Decision (2027-01-01): confirmed and fixed; the diagnostics check the raw inputs.** The example
+and the filling-window case are right (no effect on forces: the simulation uses the given velocity).
+The diagnostics are documented as a check of the inputs, so the dynamic FMU now keeps a separate
+`KinematicsTracker` for the raw motion input (`raw_input_motion_history`), which gives the
+calculated velocities (finite difference) and the residual (given velocity), with the same core
+math; the filtered motion still goes to the simulation. The history restarts with
+`motion_is_initialized` (first step, switch to another rotation type). Without the filter, the
+outputs are unchanged. The filter limitation (consistent only with a constant step and a full
+window) is documented in the README and the book. Only the calculated velocities of the FMU reference
+case `fmu_moving_average_heading_across_pi` changed (regenerated, in the manifest);
+`filtered_heading_across_pi` now expects the raw change (2°/step). New tests: Astra's variable-step
+example, a filling window with heave and yaw, and a wrong-sign heave velocity giving a residual of
+twice the velocity with the filter; all fail on the old code.
 
 **Where:** `FMU/src/input_filters.rs:109–118`, `FMU/src/lib.rs:422–432,709–720`,
 `stormbird/src/lifting_line/kinematics.rs:187–206` and `stormath/src/smoothing/moving_average.rs`.

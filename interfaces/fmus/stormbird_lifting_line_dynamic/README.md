@@ -232,7 +232,8 @@ pitch or roll angle, e.g., `-u sin(θ)` for a pitch angle θ with the default ax
 The rotation and heave inputs set the pose of the sails, and the velocity inputs set their
 velocity. The FMU does not check that the two describe the same motion, as it never computes the
 velocities from the pose. For debugging, it gives the following outputs, which are not used in the
-simulation:
+simulation. They are computed from the raw inputs, before the moving average filter, if any, as
+they are meant to check the inputs:
 
 - `calculated_motion_velocity_linear_*` and `calculated_motion_velocity_angular_*`: the velocities
   computed from the change in the heave and rotation inputs over the time step, with finite
@@ -274,7 +275,11 @@ than angle by angle, so that, e.g., headings of 179 and -179 degrees give an ave
 degrees, rather than zero, and the average is correct also when several angles change at the same
 time. The heave and the velocities are averaged component by component. Measured velocities are
 used directly in the forces, including the added mass forces, which depend on the rate of change of
-the velocity, so noise in the measurements may need to be filtered.
+the velocity, so noise in the measurements may need to be filtered. A moving average over a number of samples keeps the
+filtered pose and velocity consistent with each other only with a constant communication step size
+and a full window, so in the first steps, until the window is full, and with variable step sizes,
+the filtered pose can move slightly differently from the filtered velocity, also for consistent
+inputs. The motion diagnostics above check the raw inputs, so they are not affected.
 
 The sails are simulated in every step. The velocity they feel is the wind minus the motion of the
 sails, so a moving ship in calm wind gives forces. Steps where the felt velocity is zero are also
