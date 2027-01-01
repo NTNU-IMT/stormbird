@@ -232,10 +232,12 @@ its induced part is damped too. Tests: `wake/dynamic_wake/tests/shape_damping.rs
 value is `(1 − d)` times the computed one, converged shape independent of `d`, `d = 1`, freestream
 not damped) and in `tests/wake_convection.rs` (reference frame velocity equivalent to translation
 with damping and wake induction, and the first panel length with a moving wing and damping). Found
-on the way, not changed: the simulation initializes the wake with `air − reference_frame_velocity`,
-without the velocity of the body from the pose, so a translating pose starts with a wake built as
-if the body were at rest. Without damping these points have zero strength and no effect; with
-damping they enter the filter memory for the first steps.
+on the way, and fixed separately: the simulation initialized the wake with
+`air − reference_frame_velocity`, without the velocity of the body from the pose, so a translating
+pose started with a wake built as if the body were at rest. It now uses the average felt velocity
+at the control points (the wing is held fixed in the artificial steps). Tests in
+`tests/wake_convection.rs`: the initialized wake behind a moving wing, and the equivalence tests
+with an already moving ship from the first step.
 
 **Where:** `wake/dynamic_wake/update_data.rs:185–193,320–333,362–375` and
 `book/src/lifting_line/wake.md:243–254`.

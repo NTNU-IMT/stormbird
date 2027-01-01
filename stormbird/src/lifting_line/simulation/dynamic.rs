@@ -288,10 +288,6 @@ impl Simulation<Dynamic> {
             let averaged_air_velocity = ctrl_points_air_velocity.iter()
                 .sum::<FrameVector<World>>() / ctrl_points_air_velocity.len() as Float;
 
-            // The wake moves with the air, relative to the reference frame
-            let wake_building_velocity =
-                (averaged_air_velocity - motion.reference_frame_velocity).raw();
-
             // The wake is in the world frame, so the felt velocity is rotated to world axes
             let felt_ctrl_points_velocity = self.line_force_model.pose.apply_vectors(
                 &self.line_force_model.felt_ctrl_points_freestream_velocity(
@@ -299,6 +295,16 @@ impl Simulation<Dynamic> {
                     motion,
                 )
             );
+
+            // The wing is held fixed in the artificial time steps of the initialization, so the
+            // wake is built with the velocity of the air relative to the wing, i.e., the felt
+            // velocity, averaged over the control points. This is the wake of a wing that has moved
+            // with the motion of the time step, whether the motion is given by the pose or by the
+            // reference frame velocity.
+            let wake_building_velocity = (
+                felt_ctrl_points_velocity.iter().sum::<FrameVector<World>>() /
+                felt_ctrl_points_velocity.len() as Float
+            ).raw();
 
             wake.initialize_with_velocity_and_time_step(
                 &self.line_force_model,

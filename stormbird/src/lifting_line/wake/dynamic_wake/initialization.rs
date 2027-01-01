@@ -23,7 +23,11 @@ impl DynamicWake {
     /// # Arguments
     /// * `line_force_model` - The line force model that the wake is based on
     /// * `wake_building_velocity` - The velocity that the wake points are moved with, relative to
-    ///   the reference frame
+    ///   the wing, which is held fixed in the artificial time steps. For a wing that is already
+    ///   moving, this is the felt velocity, i.e., the air velocity minus the velocity of the wing.
+    ///   It is only used in the initialization: the velocity at the points is replaced by the
+    ///   freestream at the points in the following time steps, see
+    ///   [`set_freestream_velocity_at_points`](DynamicWake::set_freestream_velocity_at_points)
     /// * `felt_ctrl_points_velocity` - The felt velocity at the ctrl points, in world axes, used for
     ///   the direction of the first wake panels
     /// * `time_step` - The time step that the wake points are moved with

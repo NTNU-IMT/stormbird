@@ -155,16 +155,10 @@ fn heading(time: Float) -> Float {
     YAW_RATE * time
 }
 
-/// The time it takes to accelerate the ship from rest to the ship speed
-const ACCELERATION_TIME: Float = 1.0;
-
-/// The ship velocity in world axes, along the heading. The ship starts from rest, so that the wake
-/// is initialized in the same way in both descriptions of the motion: the initialization builds the
-/// wake with the air velocity relative to the reference frame.
+/// The ship velocity in world axes, along the heading. The ship is already moving in the first time
+/// step, so the wake is initialized behind a moving wing.
 fn ship_velocity(time: Float) -> SpatialVector {
-    let speed = SHIP_SPEED * (time / ACCELERATION_TIME).clamp(0.0, 1.0);
-
-    SpatialVector::new(-speed * heading(time).cos(), -speed * heading(time).sin(), 0.0)
+    SpatialVector::new(-SHIP_SPEED * heading(time).cos(), -SHIP_SPEED * heading(time).sin(), 0.0)
 }
 
 fn rotation(time: Float) -> SpatialVector {
@@ -248,7 +242,9 @@ fn time_varying_reference_frame_velocity_is_equivalent_to_translation() {
 #[test]
 /// The same as above, with induced velocities at the wake points and shape damping. The damping
 /// only acts on the induced velocities, so the wake relative to the body is the same whether the
-/// body moves relative to the ground or with the reference frame.
+/// body moves relative to the ground or with the reference frame. This includes the initialized
+/// wake, which is built with the velocity relative to the moving wing in both descriptions, so the
+/// stored induced velocities at the wake points are the same from the first time step.
 fn reference_frame_velocity_is_equivalent_to_translation_with_shape_damping() {
     assert_reference_frame_velocity_is_equivalent_to_translation(WakeDeformation {
         ratio_of_wake_affected_by_induced_velocities: 0.5,
@@ -418,6 +414,48 @@ fn first_wake_panel_length_with_a_moving_wing_and_shape_damping() {
                 (length - first_panel_length).abs() < tolerance(1e-9, 1e-4) * first_panel_length,
                 "step {}, span point {}: first panel length {}, expected {}",
                 i_step, i_span, length, first_panel_length
+            );
+        }
+    }
+}
+
+#[test]
+/// A simulation can start with a wing that is already moving. The initialized wake is built with
+/// the velocity of the air relative to the moving wing: in uniform wind, the streamed rows of the
+/// wake are the time step times the wind minus the velocity of the wing apart. Before, the wake was
+/// built with the wind alone, as if the wing was at rest.
+fn initialized_wake_behind_a_moving_wing() {
+    let wind = SpatialVector::new(1.0, 4.0, 0.0);
+    let wing_velocity = SpatialVector::new(-5.0, 0.0, 0.0);
+
+    let mut simulation = simulation(-TIME_STEP * wing_velocity, SpatialVector::default());
+
+    simulation.set_motion(MotionInput::finite_difference(PoseInput::from_euler_angles(
+        SpatialVector::default(), SpatialVector::default(), ROTATION_TYPE
+    ))).unwrap();
+
+    let freestream = vec![wind; simulation.get_freestream_velocity_points().len()];
+
+    simulation.do_step(0.0, TIME_STEP, &freestream, FrameVector::zero());
+
+    let indices = match &simulation.wake_data {
+        WakeData::Dynamic(wake) => wake.indices.clone(),
+        WakeData::QuasiSteady(_) => unreachable!(),
+    };
+
+    let points = dynamic_wake_points(&simulation);
+
+    let expected_spacing = TIME_STEP * (wind - wing_velocity);
+
+    for i_stream in 2..indices.nr_points_per_line_element - 1 {
+        for i_span in 0..indices.nr_points_along_span {
+            let spacing = points[indices.point_index(i_stream, i_span)] -
+                points[indices.point_index(i_stream - 1, i_span)];
+
+            assert!(
+                (spacing - expected_spacing).length() < tolerance(1e-12, 1e-5),
+                "point ({}, {}): spacing {:?}, expected {:?}",
+                i_stream, i_span, spacing, expected_spacing
             );
         }
     }
