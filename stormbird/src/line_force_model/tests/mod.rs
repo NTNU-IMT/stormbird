@@ -11,6 +11,7 @@ pub mod internal_state;
 pub mod wing_internal_state;
 pub mod force_models;
 pub mod geometry;
+pub mod unequal_line_lengths;
 
 use crate::line_force_model::builder::single_wing::WingBuilder;
 use crate::line_force_model::builder::LineForceModelBuilder;

@@ -432,7 +432,43 @@ physical wake integration intervals. Document any remaining startup or rotation 
 **Check.** Use the example above, constant-step startup and a constant-rate rotation. Compare with
 filtering disabled and verify that deliberately inconsistent inputs still produce a residual.
 
-### [ ] 13. Interpolate span-point values using the actual line-element lengths
+### [x] 13. Interpolate span-point values using the actual line-element lengths
+
+**Decision (2027-01-01): confirmed and fixed, together with item 20 and an audit of the line force
+model for equal-length assumptions (requested by the user, as varying line lengths are planned).**
+Within a segment the builder makes equal elements, so before the fix the error only occurred at
+segment boundaries. `geometry::span_point_values_from_ctrl_point_values` takes the element lengths
+and interpolates `u1 + (u2 − u1) L1/(L1 + L2)` (exactly ½ for equal lengths); the extrapolation is
+exact linear extrapolation with the same distances (item 20). Only the reference case
+`bug5_kinked_wing_with_wing_angle` changed (about 5e-5 of the forces; regenerated, in the manifest).
+
+Audit, fixed (no change with equal lengths within a wing):
+- The prescribed circulation correction scaled the shape with plain per-wing means of Γ/U and of
+  the shape; now length-weighted, so the span integral of Γ/U is kept.
+- The controller's `SpanwiseMeasurement` took a plain mean over the control points in the range;
+  now length-weighted (new field `span_line_lengths`, filled by the builder; empty = equal weights).
+- Stormath `GaussianSmoothing::number_of_end_insertions` used the spacing at the start for both
+  ends; now the smaller end spacing, so both ends are padded over 4σ.
+
+Audit, checked and fine: the spanwise distances of the control points (actual distances), the
+forces, added mass, input power and gyroscopic moment (per-element areas/lengths), the force
+corrections, and `interpolate_values_to_spanwise_location` (actual distances).
+
+Audit, found but not changed (need a decision, or more than a small fix):
+- `LineForceModel::average_chord_length`, the dynamic wake `representative_chord_length` and the
+  quasi-steady wake's average chord are plain means over the elements. The standard mean chord is
+  length-weighted (area / span). Changing it would also change models with wings whose element
+  lengths differ between wings, even if each wing is uniform.
+- The cubic polynomial circulation smoothing is an index-based window (Savitzky–Golay type), which
+  assumes equal spacing. A non-uniform version needs a local least-squares fit.
+- The Gaussian circulation smoothing is a Nadaraya–Watson kernel average, which weights dense
+  regions more. Length weights would change results even for equal lengths, as the end padding
+  uses half the spacing (`delta_x_factor_end_insertions = 0.5`).
+
+Tests: `line_force_model/tests/unequal_line_lengths.rs` (Astra's example, extrapolation, separate
+and single-element wings, `ω × x` and a linear chord on a wing with lengths 1, 3, 3, 3, the
+weighted measurement, the span integral of the prescribed circulation) and the stormath end padding
+test. The measurement, prescribed and padding tests fail on the old code.
 
 **Where:** `stormbird/src/line_force_model/geometry.rs:155–199`, `wake/quasi_steady_wake.rs:83–89`
 and `wake/dynamic_wake/update_data.rs:216–229`.
@@ -553,7 +589,12 @@ separate from normal zero-flow handling, where the model and motion remain valid
 **Check.** Produce nonzero diagnostics on a nonzero model index, select an invalid index and verify
 that only `error_code` remains nonzero, including on the following call.
 
-### [ ] 20. Correct optional endpoint extrapolation and handle one-element wings
+### [x] 20. Correct optional endpoint extrapolation and handle one-element wings
+
+**Decision (2027-01-01): confirmed and fixed with item 13.** The extrapolation uses the actual
+distances, `u1 + (u1 − u2) L1/(L1 + L2)`, at both ends; a one-element wing returns its value at both
+ends and never reads another wing. No caller uses `extrapolate_ends = true`. Tested with uniform and
+unequal elements, and with a single-element wing alone and between two other wings.
 
 **Where:** `stormbird/src/line_force_model/geometry.rs:170–196` and
 `stormbird/src/line_force_model/value_mapping.rs:84–101`.

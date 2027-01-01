@@ -98,6 +98,12 @@
       "plan": "astra_bug_search",
       "step": 3,
       "reason": "The apparent wind direction of the inflow corrections is measured around the rotation axis, in the plane normal to it, instead of as the full 3D angle with the sign from the axis. The roll, pitch and heave of the case give the relative velocity a component along the axis, which changed the direction before (about 0.02 % of the forces in this case, far from head wind, where the error is largest)."
+    },
+    {
+      "file": "bug5_kinked_wing_with_wing_angle.json",
+      "plan": "astra_bug_search",
+      "step": 13,
+      "reason": "The values at the span points (here the wake direction of the quasi-steady wake) are interpolated from the control points with the lengths of the line elements, instead of as the average of the two neighbours. The kinked wing has line elements of about 1.67 m and 1.33 m on either side of the kink, where the interpolation changed. The forces changed by about 5e-5 of their scale."
     }
   ]
 }

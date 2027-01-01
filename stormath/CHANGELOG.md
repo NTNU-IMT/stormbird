@@ -31,6 +31,9 @@ This file contains an overview of the changes made to Stormath, the mathematical
 ### Changes
 - The arithmetic and indexing operators, `From`, `Default` and the constructors of `SpatialVector` are marked with `#[inline]`. Without it, they could not be inlined in other crates unless link-time optimization was used, and every operator was a function call. In Stormbird, this made the lifting line simulations about 3.5–4 times slower in builds without link-time optimization, such as the FMUs and the C and OpenFOAM interfaces. The results are unchanged.
 
+### Bug fixes
+- `GaussianSmoothing::number_of_end_insertions` uses the smaller of the spacings at the two ends of the data, so that the inserted points cover four smoothing lengths at both ends. Before, the spacing at the start was used for both ends, so data with a smaller spacing at the end got too few inserted points there. The result is unchanged for data with the same spacing at both ends.
+
 ## 0.5.1 - 2026-11-27
 ### Bug fixes
 - `area_of_quadrilateral` used Brahmagupta's formula, which is only exact for quadrilaterals with all corners on a circle, e.g., rectangles. Skewed shapes got a too large area, e.g., a parallelogram with unit sides and an angle of 30 degrees got the area 1.0 instead of 0.5. The area is now half the length of the cross product of the diagonals, which is exact for all planar quadrilaterals. In Stormbird, the area is used in the far field model of the vortex panels in the dynamic wake, where skewed panels therefore induced too large velocities far from the panels, e.g., behind sails on a heeled ship.

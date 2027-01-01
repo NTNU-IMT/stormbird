@@ -215,9 +215,23 @@ impl LineForceModel {
             }
         }
 
-        let averaged_gamma_divided_by_u = self.wing_averaged_values(
-            &gamma_divided_by_u
-        );
+        // The averages are weighted with the lengths of the line elements, so that the factor below
+        // keeps the span integral of the circulation divided by the velocity, also when the line
+        // elements have different lengths
+        let span_line_lengths: Vec<Float> = self.body_geometry.span_lines.iter()
+            .map(|line| line.length())
+            .collect();
+
+        let length_weighted_mean = |values: &[Float], lengths: &[Float]| -> Float {
+            values.iter().zip(lengths).map(|(value, length)| value * length).sum::<Float>() /
+                lengths.iter().sum::<Float>()
+        };
+
+        let averaged_gamma_divided_by_u: Vec<Float> = self.wing_indices.iter()
+            .map(|indices| length_weighted_mean(
+                &gamma_divided_by_u[indices.clone()], &span_line_lengths[indices.clone()]
+            ))
+            .collect();
 
         let effective_relative_span_distance = &self.ctrl_point_spanwise_distance_circulation_model;
 
@@ -253,8 +267,9 @@ impl LineForceModel {
                 &local_effective_relative_span_distance
             );
 
-            let averaged_averaged_prescribed_circulation_value: Float = local_prescribed_circulation_shape_values.iter()
-                .sum::<Float>() / (local_prescribed_circulation_shape_values.len() as Float);
+            let averaged_averaged_prescribed_circulation_value = length_weighted_mean(
+                &local_prescribed_circulation_shape_values, &span_line_lengths[wing_indices.clone()]
+            );
 
             for i in 0..local_effective_relative_span_distance.len() {
                 let factor = if averaged_averaged_prescribed_circulation_value == 0.0 {

@@ -90,8 +90,10 @@ impl<F: Frame> LineGeometry<F> {
             span_points.push(span_lines[wing.end - 1].end_point);
         }
 
+        let span_line_lengths: Vec<Float> = span_lines.iter().map(|line| line.length()).collect();
+
         let chord_vectors_at_span_points = span_point_values_from_ctrl_point_values(
-            wing_indices, &chord_vectors, false
+            wing_indices, &span_line_lengths, &chord_vectors, false
         );
 
         Self {
@@ -147,13 +149,26 @@ impl<F: Frame> LineGeometry<F> {
 }
 
 /// Maps the values at the control points to the values at the span points using linear
-/// interpolation, for the wings given by `wing_indices`.
+/// interpolation along the span, for the wings given by `wing_indices`.
+///
+/// The control point of each line element is at its middle, so the span point between two line
+/// elements with the lengths `L1` and `L2` is `L1 / 2` from the first control point and `L2 / 2`
+/// from the second. The interpolated value is therefore `u1 + (u2 - u1) L1 / (L1 + L2)`, which is
+/// the average of the two values when the lengths are equal.
 ///
 /// The returned vector has one entry for each span point, i.e., one more than the number of line
-/// elements for each wing. The values at the ends of each wing are either extrapolated from the
-/// two closest control points, or equal to the closest control point value.
+/// elements for each wing. The values at the ends of each wing are either extrapolated linearly
+/// from the two closest control points, or equal to the closest control point value. A wing with a
+/// single line element gets the value of its control point at both ends.
+///
+/// # Arguments
+/// * `wing_indices` - the indices of the line elements of each wing
+/// * `span_line_lengths` - the length of each line element
+/// * `ctrl_point_values` - the value at the control point of each line element
+/// * `extrapolate_ends` - whether the values at the ends of each wing are extrapolated
 pub fn span_point_values_from_ctrl_point_values<T>(
     wing_indices: &[Range<usize>],
+    span_line_lengths: &[Float],
     ctrl_point_values: &[T],
     extrapolate_ends: bool,
 ) -> Vec<T>
@@ -163,6 +178,29 @@ where
         + std::ops::Mul<Float, Output = T>
         + Copy,
 {
+    assert_eq!(
+        span_line_lengths.len(), ctrl_point_values.len(),
+        "There must be one length for each control point value"
+    );
+
+    // The relative distance from the control point `i` to the span point between the line elements
+    // `i` and `j`, relative to the distance between their control points
+    let relative_distance = |i: usize, j: usize| -> Float {
+        span_line_lengths[i] / (span_line_lengths[i] + span_line_lengths[j])
+    };
+
+    // The value at the end of a wing, beyond the control point `i`, from the control points `i` and
+    // its neighbour `j`
+    let end_value = |i: usize, j: usize| -> T {
+        let value = ctrl_point_values[i];
+
+        if extrapolate_ends && i != j {
+            value + (value - ctrl_point_values[j]) * relative_distance(i, j)
+        } else {
+            value
+        }
+    };
+
     let mut span_point_values: Vec<T> =
         Vec::with_capacity(ctrl_point_values.len() + wing_indices.len());
 
@@ -170,31 +208,16 @@ where
         let first_index = wing.start;
         let last_index = wing.end - 1;
 
-        // First point is extrapolated
-        if extrapolate_ends {
-            let first_delta =
-                ctrl_point_values[first_index] - ctrl_point_values[first_index + 1];
+        span_point_values.push(end_value(first_index, (first_index + 1).min(last_index)));
 
-            span_point_values.push(ctrl_point_values[first_index] + first_delta);
-        } else {
-            span_point_values.push(ctrl_point_values[first_index]);
+        for i in first_index..last_index {
+            let value = ctrl_point_values[i] +
+                (ctrl_point_values[i + 1] - ctrl_point_values[i]) * relative_distance(i, i + 1);
+
+            span_point_values.push(value);
         }
 
-        // Loop over all span lines in the wing
-        for i in wing.clone() {
-            // Last point is extrapolated, all others are interpolated
-            if i == last_index {
-                if extrapolate_ends {
-                    let last_delta =
-                        ctrl_point_values[last_index] - ctrl_point_values[last_index - 1];
-                    span_point_values.push(ctrl_point_values[last_index] + last_delta);
-                } else {
-                    span_point_values.push(ctrl_point_values[last_index]);
-                }
-            } else {
-                span_point_values.push((ctrl_point_values[i] + ctrl_point_values[i + 1]) * 0.5);
-            }
-        }
+        span_point_values.push(end_value(last_index, last_index.saturating_sub(1).max(first_index)));
     }
 
     span_point_values

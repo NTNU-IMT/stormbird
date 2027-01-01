@@ -80,10 +80,11 @@ impl LineForceModel {
     }
 
     /// Maps the values at the control points to the values at the span points using linear
-    /// interpolation.
-    /// 
-    /// The returning vector has length equal to the number of span lines in the line force model, 
-    /// plus one additional entry for each wing. 
+    /// interpolation along the span, with the lengths of the line elements, see
+    /// [`geometry::span_point_values_from_ctrl_point_values`].
+    ///
+    /// The returning vector has length equal to the number of span lines in the line force model,
+    /// plus one additional entry for each wing.
     pub fn span_point_values_from_ctrl_point_values<T>(
         &self,
         ctrl_point_values: &[T],
@@ -95,8 +96,12 @@ impl LineForceModel {
             + std::ops::Mul<Float, Output = T>
             + Copy,
     {
+        let span_line_lengths: Vec<Float> = self.body_geometry.span_lines.iter()
+            .map(|line| line.length())
+            .collect();
+
         geometry::span_point_values_from_ctrl_point_values(
-            &self.wing_indices, ctrl_point_values, extrapolate_ends
+            &self.wing_indices, &span_line_lengths, ctrl_point_values, extrapolate_ends
         )
     }
 

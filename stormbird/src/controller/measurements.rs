@@ -112,7 +112,11 @@ impl SpanwiseMeasurementBuilder {
             end_indices.push(end_index);
         }
 
-        Ok(SpanwiseMeasurement { start_indices, end_indices })
+        let span_line_lengths = line_force_model.body_geometry.span_lines.iter()
+            .map(|line| line.length())
+            .collect();
+
+        Ok(SpanwiseMeasurement { start_indices, end_indices, span_line_lengths })
     }
 }
 
@@ -128,11 +132,15 @@ pub struct SpanwiseMeasurement {
     /// The last index in the local wing range which is included in the mean, for each wing. The
     /// index itself is a part of the measurement, so it can be equal to the start index
     pub end_indices: Vec<usize>,
+    /// The length of each line element of the line force model, with the global indices, used as
+    /// the weights of the mean, so that it is the average over the span also when the line elements
+    /// have different lengths. Empty gives equal weights.
+    pub span_line_lengths: Vec<Float>,
 }
 
 impl SpanwiseMeasurement {
     /// Returns the mean of the values on each wing, over the part of the span given by the
-    /// measurement settings
+    /// measurement settings, weighted with the lengths of the line elements
     pub fn measure_float_values(
         &self,
         values: &[Float],
@@ -151,10 +159,18 @@ impl SpanwiseMeasurement {
         let mut out = vec![0.0; nr_wings];
 
         for i in 0..nr_wings {
-            let wing_values = &values[wing_indices[i].clone()];
-
             // The end index is included in the measurement
-            out[i] = statistics::mean(&wing_values[self.start_indices[i]..=self.end_indices[i]]);
+            let start = wing_indices[i].start + self.start_indices[i];
+            let end = wing_indices[i].start + self.end_indices[i];
+
+            out[i] = if self.span_line_lengths.is_empty() {
+                statistics::mean(&values[start..=end])
+            } else {
+                let weights = &self.span_line_lengths[start..=end];
+
+                values[start..=end].iter().zip(weights).map(|(value, weight)| value * weight)
+                    .sum::<Float>() / weights.iter().sum::<Float>()
+            };
         }
 
         out
