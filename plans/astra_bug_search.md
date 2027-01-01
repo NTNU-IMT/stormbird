@@ -181,7 +181,20 @@ callers that apply changes immediately. Account for settings held across multipl
 Measure the changes between settings actually used by successive solves. Repeat with increasing
 steps, internal-state limits and `time_steps_between_updates > 1`.
 
-### [ ] 5. Build the initial wake without damping against uninitialized points
+### [x] 5. Build the initial wake without damping against uninitialized points
+
+**Decision (2027-01-01): confirmed and fixed, together with item 7.** A probe confirmed it: with
+`d = 0.9` the rows were irregular and a fresh wake in a lateral wind pointed mostly along the chord,
+`d = 1` collapsed the wake at the wing, and a restart depended on the old points. The damping factor
+is now an explicit argument of `update_wake_points_before_solving`: the physical steps pass the
+`shape_damping_factor` (also in the actuator line correction), and the artificial steps of
+`initialize_with_velocity_and_time_step` pass zero. That covers the builder (through
+`initialize_based_on_chord_length`), the simulation start and restarts, and the actuator line. The
+`DynamicWakeBuilder` now rejects damping outside `[0, 1]` (the actuator line correction builder
+already did). Tests in `wake/dynamic_wake/tests/initialization.rs`: the initial shape is the same
+for `d = 0, 0.9, 1` and matches the expected geometry, a fully damped wake stays fixed after the
+initialization, a restart with a new wind direction equals a new wake (`d = 0, 0.9`), and invalid
+damping gives an error. Item 6 (damping with moving geometry) is still open.
 
 **Where:** `wake/dynamic_wake/builder.rs:166–174,227–230`,
 `wake/dynamic_wake/initialization.rs:32–52` and `wake/dynamic_wake/update_data.rs:185–193,320–333`.
@@ -225,7 +238,14 @@ the attached row before changing behavior.
 cases in uniform air, with no fixed external geometry. Compare points relative to the wing and
 induced velocities. Confirm that `d = 0` is unchanged.
 
-### [ ] 7. Reset the dynamic wake startup counter on restart
+### [x] 7. Reset the dynamic wake startup counter on restart
+
+**Decision (2027-01-01): confirmed and fixed with item 5.** `initialize_with_velocity_and_time_step`
+resets `number_of_time_steps_completed` to zero before the artificial steps. Body and wing motion
+history is not touched. Test: a wake restarted after 20 steps equals a new wake after the
+initialization and in the next five steps (points, strengths, stored velocities, counter), with
+`ratio_of_wake_affected_by_induced_velocities = 0.5` and both `Freestream` and `ActualVelocity`.
+This test fails without the reset.
 
 **Where:** `stormbird/src/lifting_line/simulation/dynamic.rs:162–168,287–309`,
 `wake/dynamic_wake/initialization.rs:32–52` and `wake/dynamic_wake/update_data.rs:158–178`.

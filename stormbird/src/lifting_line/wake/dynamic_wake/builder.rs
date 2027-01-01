@@ -108,7 +108,9 @@ pub struct DynamicWakeBuilder {
     pub far_field_ratio: Float,
     #[serde(default)]
     /// Damping factor for the shape of the wake. A value of 0.0 means no damping (the wake moves
-    /// freely), while a value of 1.0 means that the wake points are fixed in space.
+    /// freely), while a value of 1.0 means that the wake points are fixed in space. Must be
+    /// between 0.0 and 1.0. The damping is only applied to the time steps of the simulation, not
+    /// to the artificial time steps that initialize the wake shape.
     pub shape_damping_factor: Float,
     #[serde(default)]
     /// Switch to set the strength update to be "steady-state"
@@ -135,6 +137,13 @@ impl DynamicWakeBuilder {
                 "nr_panels_per_line_element must be at least 2 for a dynamic wake, but is {}. Use \
                 a quasi-steady wake for single-panel wakes.",
                 self.nr_panels_per_line_element
+            ));
+        }
+
+        if !(0.0..=1.0).contains(&self.shape_damping_factor) {
+            error_messages.push(format!(
+                "shape_damping_factor must be between 0.0 and 1.0, but is {}.",
+                self.shape_damping_factor
             ));
         }
 
