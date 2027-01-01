@@ -206,6 +206,18 @@ impl KinematicsTracker {
         }
     }
 
+    /// Replaces the local wing angles of the last completed time step (or the initial angles), so
+    /// that the next wing angle rates are taken against the given angles. The rest of the history
+    /// is not changed.
+    pub fn set_previous_wing_angles(&mut self, wing_angles: &[Float]) {
+        assert_eq!(
+            wing_angles.len(), self.previous_wing_angles.len(),
+            "The number of wing angles must not change"
+        );
+
+        self.previous_wing_angles = wing_angles.to_vec();
+    }
+
     /// Stores the motion of a completed time step, from [`resolve`](KinematicsTracker::resolve),
     /// together with the local wing angles of the step
     pub fn commit_motion(&mut self, motion: AppliedMotion, wing_angles: &[Float]) {

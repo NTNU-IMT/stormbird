@@ -33,6 +33,15 @@ impl CompleteSailModel<Dynamic> {
         self.lifting_line_simulation.set_motion(motion)
     }
 
+    /// Sets the local wing angles of the sails as initial values, so that the wing angle rates of
+    /// the next time step are zero, see
+    /// [`Simulation::set_initial_local_wing_angles`](crate::lifting_line::simulation::Simulation::set_initial_local_wing_angles).
+    /// Use [`set_local_wing_angles`](CompleteSailModel::set_local_wing_angles) for changes during a
+    /// simulation.
+    pub fn set_initial_local_wing_angles(&mut self, local_wing_angles: &[Float]) {
+        self.lifting_line_simulation.set_initial_local_wing_angles(local_wing_angles);
+    }
+
     /// The freestream velocity for the next time step, in world axes, at the freestream velocity
     /// points of the lifting line simulation: the true wind from the wind condition at the given
     /// time (see [`true_wind_velocity`](CompleteSailModel::true_wind_velocity)), with the inflow

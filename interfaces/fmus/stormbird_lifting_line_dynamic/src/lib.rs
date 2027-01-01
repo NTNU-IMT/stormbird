@@ -559,6 +559,12 @@ impl StormbirdLiftingLineDynamic {
 
     /// Sets the control values of the sails from the input, if there is no controller. With a
     /// controller, the input is only used as initial values.
+    ///
+    /// In the first simulated time step of the active sail model (at the start, after the waiting
+    /// iterations, and after a switch of the model), the local wing angles from the input are set
+    /// as initial values, so that they are not a step change from the angles in the builder, which
+    /// would give a large wing angle rate in the first time step. Later changes of the input, without
+    /// a controller, move the wings with a wing angle rate.
     fn set_control_values(&mut self, parameters: &FmuParameters) -> Result<(), FmuError> {
         let nr_sails = self.sail_model()?.get_number_of_sails();
 
@@ -577,7 +583,10 @@ impl StormbirdLiftingLineDynamic {
 
         let model = self.sail_model_mut()?;
 
-        if !model.has_controller() || model_steps_completed == 0 {
+        if model_steps_completed == 0 {
+            model.set_initial_local_wing_angles(&local_wing_angles);
+            model.set_internal_state(&section_models_internal_state);
+        } else if !model.has_controller() {
             model.set_local_wing_angles(&local_wing_angles);
             model.set_internal_state(&section_models_internal_state);
         }

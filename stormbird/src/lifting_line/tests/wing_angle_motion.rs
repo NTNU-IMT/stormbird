@@ -230,6 +230,63 @@ fn unchanged_wing_angles_give_zero_rates() {
     assert_eq!(result.motion.wing_angle_rates, vec![0.0; 3]);
 }
 
+#[test]
+/// Wing angles that are set as initial values, with `set_initial_local_wing_angles`, give zero wing
+/// angle rates in the first time step, and the same result as the same angles in the builder,
+/// also for a kinked wing and a wing with an offset axis. A later change gives a wing angle rate
+/// from the initial angles, unwrapped across ±π.
+fn initial_wing_angles_give_zero_rates() {
+    let initial_angles = [0.1, 0.2, (179.0 as Float).to_radians()];
+
+    let build = |builder_angles: Vec<Float>| {
+        let (mut builder, _) = three_wings();
+
+        builder.local_wing_angles = builder_angles;
+
+        SimulationBuilder::new(
+            builder, SimulationSettings::QuasiSteady(QuasiSteadySettings::default())
+        ).build().unwrap()
+    };
+
+    let mut with_builder_angles = build(initial_angles.to_vec());
+    let mut with_initial_angles = build(Vec::new());
+
+    with_initial_angles.set_initial_local_wing_angles(&initial_angles);
+
+    let wind = SpatialVector::new(-8.0, 3.0, 0.0);
+    let freestream = vec![wind; with_initial_angles.get_freestream_velocity_points().len()];
+
+    let expected = with_builder_angles.do_step(0.0, TIME_STEP, &freestream, FrameVector::zero());
+    let result = with_initial_angles.do_step(0.0, TIME_STEP, &freestream, FrameVector::zero());
+
+    assert_eq!(result.motion.wing_angle_rates, vec![0.0; 3]);
+
+    let force_error = (
+        result.integrated_forces_sum() - expected.integrated_forces_sum()
+    ).length();
+
+    assert!(
+        force_error <= tolerance(1e-12, 1e-5) * expected.integrated_forces_sum().length(),
+        "force {:?}, expected {:?}", result.integrated_forces_sum(), expected.integrated_forces_sum()
+    );
+
+    // A change from 179° to −179° is a change of 2°, not −358°
+    let new_angles = [0.1, 0.25, (-179.0 as Float).to_radians()];
+
+    with_initial_angles.line_force_model.set_local_wing_angles(&new_angles);
+
+    let result = with_initial_angles.do_step(TIME_STEP, TIME_STEP, &freestream, FrameVector::zero());
+
+    let expected_rates = [0.0, 0.05 / TIME_STEP, (2.0 as Float).to_radians() / TIME_STEP];
+
+    for (rate, expected_rate) in result.motion.wing_angle_rates.iter().zip(expected_rates) {
+        assert!(
+            (rate - expected_rate).abs() < tolerance(1e-9, 1e-4),
+            "wing angle rates {:?}, expected {:?}", result.motion.wing_angle_rates, expected_rates
+        );
+    }
+}
+
 // ------------------------------------------------------------------------------------------------
 // Added mass on a wing that rotates around an offset axis
 // ------------------------------------------------------------------------------------------------

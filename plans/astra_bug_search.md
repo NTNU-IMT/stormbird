@@ -313,7 +313,20 @@ coupling is intentional, document the zero-ratio exception explicitly instead.
 should move from old row 1 by freestream relative to the reference frame times `dt` only, while the
 first-panel direction still includes induction. Repeat with a positive ratio covering row 1.
 
-### [ ] 9. Initialize FMU wing-angle history from the initial inputs
+### [x] 9. Initialize FMU wing-angle history from the initial inputs
+
+**Decision (2027-01-01): confirmed and fixed.** A probe gave 1.745 rad/s (10° over 0.1 s) in the
+first simulated step at startup, after waiting and after a model switch. The core keeps its builder
+convention; the new `Simulation::set_initial_local_wing_angles` (and the `CompleteSailModel`
+wrapper) sets the angles and also the previous wing angles of the kinematics tracker
+(`KinematicsTracker::set_previous_wing_angles`), without touching the body motion history. The
+dynamic FMU uses it in the first simulated step of the active model (`model_steps_completed == 0`);
+later input changes without a controller are real commands with a rate. Calm periods do not
+re-seed (the model keeps stepping, item 2). Tests: core `initial_wing_angles_give_zero_rates`
+(same result as builder angles for kinked and offset-axis wings, and a wrapped rate 179° → −179°);
+FMU tests for startup, waiting and switching, the same forces as the builder angle for an
+offset-axis wing, and a wrapped commanded rate. The two FMU rate-limit tests no longer skip the
+first step. All new FMU tests fail on the old logic.
 
 **Where:** `FMU/src/lib.rs:439–449,577–584`, `FMU/src/setup.rs:66–87`,
 `stormbird/src/lifting_line/kinematics.rs:84–96,146–159` and

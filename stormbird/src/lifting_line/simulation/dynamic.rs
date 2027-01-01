@@ -159,6 +159,20 @@ impl Simulation<Dynamic> {
         self.dynamic_state.kinematics.continue_motion_from(&other.dynamic_state.kinematics, other.line_force_model.pose);
     }
 
+    /// Sets the local wing angles as initial values: the angles are set, and also used as the wing
+    /// angles of the previous time step, so that the wing angle rates of the next time step are
+    /// zero. This is for wing angles that are only known when the simulation starts, e.g., from the
+    /// inputs of an FMU, which would otherwise be a step change from the angles of the builder,
+    /// with a large wing angle rate. The motion history of the body is not changed.
+    ///
+    /// Use [`LineForceModel::set_local_wing_angles`](crate::line_force_model::LineForceModel::set_local_wing_angles)
+    /// for changes of the angles during a simulation, which move the wings with a wing angle rate.
+    pub fn set_initial_local_wing_angles(&mut self, local_wing_angles: &[Float]) {
+        self.line_force_model.set_local_wing_angles(local_wing_angles);
+
+        self.dynamic_state.kinematics.set_previous_wing_angles(&self.line_force_model.local_wing_angles);
+    }
+
     /// Restarts the simulation at the next time step: the wake is built again from the inflow of
     /// that step, the dynamic stall models and the previous circulation strength are reset, and
     /// the history of the flow velocity starts again. The motion history is kept, so that the

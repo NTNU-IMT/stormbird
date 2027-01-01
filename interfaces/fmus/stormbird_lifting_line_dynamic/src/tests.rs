@@ -16,6 +16,9 @@ use stormbird::line_force_model::builder::LineForceModelBuilder;
 use stormbird::line_force_model::builder::single_wing::WingBuilder;
 use stormbird::section_models::SectionModel;
 use stormbird::section_models::foil::Foil;
+use stormbird::line_force_model::geometry::WingRotationAxis;
+use stormbird::lifting_line::complete_sail_model::builder::CompleteSailModelBuilder;
+use stormath::frame::FramePoint;
 
 const TIME_STEP: f64 = 0.1;
 
@@ -298,7 +301,12 @@ fn calm_period_keeps_the_flow_history_continuous() {
 
         assert_eq!(fmu.error_code, error_codes::OK);
 
-        reference.set_local_wing_angles(&[10_f64.to_radians()]);
+        // The wing angle input is an initial value in the first step, as in the FMU
+        if i == 0 {
+            reference.set_initial_local_wing_angles(&[10_f64.to_radians()]);
+        } else {
+            reference.set_local_wing_angles(&[10_f64.to_radians()]);
+        }
 
         let wind_condition = inputs::wind_condition(true, *wind_velocity, 90.0);
         let freestream_velocity = reference.true_wind_velocity(&wind_condition, time);
@@ -412,7 +420,8 @@ fn rate_limited_fmu(test_name: &str) -> StormbirdLiftingLineDynamic {
 }
 
 /// Runs the steps with the given start time, communication step size and wind speed, and checks
-/// that the wing angle rate of the motion used in each step after the first is within the limit
+/// that the wing angle rate of the motion used in each step is within the limit. In the first step,
+/// the wing angle input is the initial value, with a zero rate.
 fn assert_wing_angle_rates_within_limit(fmu: &mut StormbirdLiftingLineDynamic, steps: &[(f64, f64, f64)]) {
     let mut max_rate: f64 = 0.0;
 
@@ -421,11 +430,6 @@ fn assert_wing_angle_rates_within_limit(fmu: &mut StormbirdLiftingLineDynamic, s
         fmu.do_step(*time, *time_step);
 
         assert_eq!(fmu.error_code, error_codes::OK);
-
-        // The first step changes the wing angles from the builder to the inputs
-        if i == 0 {
-            continue;
-        }
 
         let rate = applied_motion(fmu).wing_angle_rates[0].abs();
 
@@ -1470,4 +1474,131 @@ fn heave_velocity_with_the_wrong_sign_gives_a_residual() {
             "residuals: {:?}, expected: {}", residuals, expected
         );
     }
+}
+
+/// Parameters with two sail models, each with one sail, where the sail has a rotation axis away
+/// from the wing, so that the wing angle rate gives a velocity at the control points
+fn parameters_with_offset_rotation_axis(nr_iterations_before_building_model: usize) -> Value {
+    let mut sail_model = parameters(1)["sail_model"].clone();
+
+    sail_model["lifting_line_simulation"]["line_force_model"]["wing_builders"][0]["rotation_axis"] =
+        serde_json::to_value(WingRotationAxis {
+            point: FramePoint::from_raw(SpatialVector::new(-4.0, 3.0, 0.0)),
+            direction: FrameVector::new(0.0, 0.0, 1.0),
+        }).unwrap();
+
+    json!({
+        "sail_model": [sail_model.clone(), sail_model],
+        "angles_in_degrees": true,
+        "number_of_iterations_before_building_model": nr_iterations_before_building_model,
+    })
+}
+
+#[test]
+/// The local wing angle input is used as the initial value in the first simulated step of the
+/// active sail model: at the start, after the waiting iterations and after a switch of the sail
+/// model. The wing angle rate is then zero, instead of the change from the angle in the builder
+/// over the first step.
+fn wing_angle_input_is_the_initial_value_in_the_first_step() {
+    for nr_waiting_iterations in [0, 3] {
+        let path = write_file(
+            &format!("initial_wing_angle_{nr_waiting_iterations}"),
+            &parameters_with_offset_rotation_axis(nr_waiting_iterations).to_string()
+        );
+
+        let mut fmu = initialized_fmu(&path);
+
+        let nr_steps = nr_waiting_iterations + 6;
+        let switch_step = nr_waiting_iterations + 3;
+
+        for i in 0..nr_steps {
+            if i == switch_step {
+                fmu.sail_model_index = 1;
+            }
+
+            fmu.do_step(i as f64 * TIME_STEP, TIME_STEP);
+
+            assert_eq!(fmu.error_code, error_codes::OK);
+
+            if fmu.model_steps_completed > 0 {
+                assert_eq!(
+                    applied_motion(&fmu).wing_angle_rates, vec![0.0],
+                    "{} waiting iterations, step {}", nr_waiting_iterations, i
+                );
+            }
+        }
+
+        assert_eq!(fmu.active_sail_model_index, 1);
+        assert_eq!(fmu.model_steps_completed, 3);
+    }
+}
+
+#[test]
+/// With the wing angle input as the initial value, the FMU gives the same forces as the same sail
+/// model with the angle in the builder, also for a wing with a rotation axis away from the wing
+fn wing_angle_input_gives_the_same_forces_as_the_angle_in_the_builder() {
+    let parameters = parameters_with_offset_rotation_axis(0);
+
+    let path = write_file("initial_wing_angle_forces", &parameters.to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    let mut with_builder_angle = parameters["sail_model"][0].clone();
+
+    with_builder_angle["lifting_line_simulation"]["line_force_model"]["local_wing_angles"] =
+        json!([10_f64.to_radians()]);
+
+    let mut reference = serde_json::from_value::<CompleteSailModelBuilder>(with_builder_angle)
+        .unwrap()
+        .build::<Dynamic>()
+        .unwrap();
+
+    for i in 0..4 {
+        let time = i as f64 * TIME_STEP;
+
+        fmu.do_step(time, TIME_STEP);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        let wind_condition = inputs::wind_condition(true, fmu.wind_velocity, 90.0);
+        let freestream_velocity = reference.true_wind_velocity(&wind_condition, time);
+
+        let expected = reference.lifting_line_simulation.do_step(
+            time, TIME_STEP, &freestream_velocity, FrameVector::zero()
+        ).integrated_forces_sum();
+
+        let force = SpatialVector::new(fmu.force_x, fmu.force_y, fmu.force_z);
+
+        assert!(
+            (force - expected).length() <= 1e-9 * (1.0 + expected.length()),
+            "Step {}: force {:?}, expected {:?}", i, force, expected
+        );
+    }
+}
+
+#[test]
+/// Without a controller, a change of the wing angle input after the first step moves the wing
+/// with the wing angle rate from the change, unwrapped across ±180°
+fn wing_angle_input_change_gives_a_wing_angle_rate() {
+    let path = write_file(
+        "wing_angle_input_change",
+        &parameters_with_offset_rotation_axis(0).to_string()
+    );
+
+    let mut fmu = initialized_fmu(&path);
+
+    fmu.local_wing_angle_1 = 179.0;
+    fmu.do_step(0.0, TIME_STEP);
+
+    assert_eq!(applied_motion(&fmu).wing_angle_rates, vec![0.0]);
+
+    fmu.local_wing_angle_1 = -179.0;
+    fmu.do_step(TIME_STEP, TIME_STEP);
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+
+    let rate = applied_motion(&fmu).wing_angle_rates[0];
+    let expected = 2_f64.to_radians() / TIME_STEP;
+
+    assert!((rate - expected).abs() < 1e-9, "rate {}, expected {}", rate, expected);
 }

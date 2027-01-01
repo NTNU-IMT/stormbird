@@ -84,7 +84,10 @@ with the `CompleteSailModelBuilder` class in the
 `lifting_line_simulation` is required. The `wind_environment` is the default wind environment if
 not given. The `controller` is optional. Without a controller, the local wing angles and internal
 states are taken from the inputs of the FMU at every time step. With a controller, the inputs are
-only used as initial values.
+only used as initial values. In the first simulated step of a sail model (also after the waiting
+iterations and after a switch of the model), the local wing angles from the inputs are the initial
+angles of the sails, so they do not move the sails with a wing angle rate. Later changes of the
+inputs, without a controller, move the sails with the rate of the change.
 
 The whole parameters file can be set up in Python with the `LiftingLineDynamicFmuParameters` class in
 [stormbird_setup](https://pypi.org/project/stormbird_setup/), which has all the settings in the file
