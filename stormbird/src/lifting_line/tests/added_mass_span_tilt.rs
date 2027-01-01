@@ -3,7 +3,7 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 //! Added mass on a section whose span direction rotates in a steady flow with a spanwise
-//! component (see `plans/astra_bug_search.md`, item 1).
+//! component.
 //!
 //! The flow acceleration is the rate of change of the felt velocity *in the section plane*, i.e.,
 //! with the spanwise part removed before the time derivative, following the control point in a

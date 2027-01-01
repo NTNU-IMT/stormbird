@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     /// The apparent wind direction is measured around the wind rotation axis, so a vertical linear
-    /// velocity does not change it (see `plans/astra_bug_search.md`, item 3)
+    /// velocity does not change it
     fn vertical_velocity_does_not_change_the_apparent_wind_direction() {
         let wind_environment = WindEnvironment::default();
         let condition = WindCondition::new_constant(Float::to_radians(30.0), 8.0);

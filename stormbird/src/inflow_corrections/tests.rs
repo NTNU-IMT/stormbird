@@ -398,7 +398,7 @@ fn direction_and_values(pose: Pose, air_velocity: FrameVector<World>) -> (Float,
 #[test]
 /// The apparent wind direction is measured around the rotation axis, so a velocity along the axis,
 /// e.g., from heel, pitch, heave or vertical gusts, changes neither the direction nor the
-/// corrections (see `plans/astra_bug_search.md`, item 3)
+/// corrections
 fn velocity_along_the_rotation_axis_does_not_change_the_corrections() {
     let rolled = Pose::from_euler_angles(
         FrameVector::zero(),

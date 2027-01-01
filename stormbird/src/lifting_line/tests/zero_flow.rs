@@ -5,9 +5,9 @@
 //! Time steps without freestream velocity (calm air and no motion).
 //!
 //! The dynamic FMU runs the simulation also in calm air, so that the time history stays
-//! continuous (see `plans/astra_bug_search.md`, item 2). The results must then stay finite, for
-//! both solvers and both wake types, with dynamic stall and added mass, both when the calm period
-//! is in the middle of a simulation and when the simulation starts in calm air.
+//! continuous. The results must then stay finite, for both solvers and both wake types, with
+//! dynamic stall and added mass, both when the calm period is in the middle of a simulation and
+//! when the simulation starts in calm air.
 
 use stormath::type_aliases::Float;
 use stormath::frame::FrameVector;
