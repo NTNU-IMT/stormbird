@@ -26,6 +26,7 @@ use super::{
         FirstWakePointsDirection,
         WakeIndices,
         points_with_induced_velocities,
+        points_moved_with_induced_velocities,
     },
 };
 
@@ -100,7 +101,9 @@ pub struct DynamicWakeBuilder {
     /// Ratio that determines how much of the wake points that are affected by the induced
     /// velocities. The default is zero, which means no wake points are affected by the induced
     /// velocities. A value of 1.0 means that all wake points are affected by the induced
-    /// velocities.
+    /// velocities. With the [`ActualVelocity`](FirstWakePointsDirection::ActualVelocity) direction
+    /// of the first wake points, the induced velocities are also computed at the wings and the
+    /// first free wake points, but only used for the direction of the first panels.
     pub ratio_of_wake_affected_by_induced_velocities: Float,
     #[serde(default="DynamicWakeBuilder::default_far_field_ratio")]
     /// Determines how far away from a panel it is necessary to be before the far field method is
@@ -190,11 +193,17 @@ impl DynamicWakeBuilder {
             self.first_wake_points_direction
         );
 
+        let points_moved_with_induced_velocities = points_moved_with_induced_velocities(
+            &indices,
+            self.ratio_of_wake_affected_by_induced_velocities,
+        );
+
         let settings = WakeSettings {
             first_panel_relative_length: self.first_panel_relative_length,
             last_panel_relative_length: self.last_panel_relative_length,
             first_wake_points_direction: self.first_wake_points_direction,
             points_with_induced_velocities,
+            points_moved_with_induced_velocities,
             shape_damping_factor: self.shape_damping_factor,
             steady_state_strength_update: self.steady_state_strength_update,
             far_field_ratio: self.far_field_ratio,

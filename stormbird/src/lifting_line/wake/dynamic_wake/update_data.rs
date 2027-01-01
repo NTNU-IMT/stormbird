@@ -353,16 +353,28 @@ impl DynamicWake {
     }
 
     /// Stream all free wake points based on the Euler method, with the stored velocity at the
+    /// points. The stored induced velocity is only included at the
+    /// [`points_moved_with_induced_velocities`](WakeSettings::points_moved_with_induced_velocities),
+    /// so that the induced velocities that are only computed for the
+    /// [`ActualVelocity`](FirstWakePointsDirection::ActualVelocity) direction do not move the
     /// points. The shape damping is in the stored induced velocity, see
     /// [`update_induced_velocity_at_points`](DynamicWake::update_induced_velocity_at_points).
     fn stream_free_wake_points_based_on_stored_velocity(&mut self, time_step: Float) {
+        let moved_with_induced_velocities = self.settings.points_moved_with_induced_velocities.clone();
+
         for i_stream in (2..self.indices.nr_points_per_line_element).rev() {
             for i_span in 0..self.indices.nr_points_along_span {
                 let previous_flat_index = self.indices.point_index(i_stream - 1, i_span);
                 let current_flat_index  = self.indices.point_index(i_stream, i_span);
 
+                let velocity = if moved_with_induced_velocities.contains(&previous_flat_index) {
+                    self.velocity_at_point(previous_flat_index)
+                } else {
+                    self.freestream_velocity_at_points[previous_flat_index]
+                };
+
                 self.points[current_flat_index] = self.points[previous_flat_index] +
-                    time_step * self.velocity_at_point(previous_flat_index);
+                    time_step * velocity;
             }
         }
     }

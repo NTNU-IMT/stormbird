@@ -283,7 +283,18 @@ the end of step four and using it on step five. The old counter also affects art
 **Check.** Compare the first five steps after restart with a fresh model at identical pose, motion
 and inflow. Enable wake induction and `ActualVelocity`; check the fallback, counter and velocities.
 
-### [ ] 8. Separate induction needed for `ActualVelocity` from induction used for convection
+### [x] 8. Separate induction needed for `ActualVelocity` from induction used for convection
+
+**Decision (2027-01-01): confirmed and fixed.** The ratio and the first-panel direction are kept
+independent. The new `points_moved_with_induced_velocities` (stored in `WakeSettings`) gives the
+streamed rows where the ratio allows induction; `points_with_induced_velocities` (where it is
+computed and stored) is that range plus rows 0 and 1 for `ActualVelocity`. The streaming only adds
+the stored induced velocity inside the moved range, otherwise the freestream alone. The stored
+ranges are unchanged. No reference case uses `ActualVelocity`. Tests in
+`wake/dynamic_wake/tests/induced_velocity_points.rs`: a table test of the moved range, and after
+startup with `ActualVelocity` and no damping, row 2 is old row 1 plus `dt` times the freestream at
+ratio 0 (while the first panels still follow the induced direction), and includes the induction at
+ratio 0.5. The streaming test fails on the old code.
 
 **Where:** `wake/dynamic_wake/settings.rs:99–139`, `wake/dynamic_wake/mod.rs` and
 `wake/dynamic_wake/update_data.rs:232–265,362–375`.
