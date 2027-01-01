@@ -52,7 +52,10 @@ impl AddedMass {
     /// * `span_direction` - the direction of the line element, as a unit vector
     /// * `span_length` - the length of the line element
     /// * `acceleration` - the felt acceleration of the flow at the control point. The component
-    ///   along the span line gives no force.
+    ///   along the span line gives no force. In the lifting line simulation, it is the rate of
+    ///   change of the felt velocity in the section plane, i.e., with the spanwise part removed
+    ///   before the time derivative, so that a rotation of the span direction in a flow with a
+    ///   spanwise component also gives an acceleration.
     pub fn force(
         &self,
         density: Float,

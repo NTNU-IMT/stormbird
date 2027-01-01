@@ -382,6 +382,14 @@ impl Simulation<Dynamic> {
     /// The history is kept in world axes, so that the acceleration follows the control points in
     /// a non-rotating frame (definition A in the motion rework plan), and the result is rotated to
     /// body axes with the current pose.
+    ///
+    /// The velocity is the output of the solvers, where the component along the span is already
+    /// removed. The derivative is therefore taken of the velocity in the section plane, `P u` with
+    /// `P = I - s sᵀ`, and not of the full velocity `u`. This is intended: it is the rate of change
+    /// of the added-mass momentum of a slender section, `m P u`, which also changes when the span
+    /// direction `s` rotates in a flow with a spanwise component (the term `-(u · s) ds/dt`), even
+    /// if neither the section nor the flow accelerates. Differentiating `u` before the projection
+    /// would lose this term. See the test `added_mass_span_tilt`.
     fn flow_acceleration(
         &mut self,
         ctrl_points_velocity: &[SpatialVector],

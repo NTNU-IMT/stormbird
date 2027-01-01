@@ -497,6 +497,13 @@ chord. Call this **definition A**.
 
 **Decided: definition A is kept, and reproduced exactly in the new design.**
 
+*Clarification (2027-01-01, from `astra_bug_search.md` item 1):* the differentiated velocity is
+the solver output, where the spanwise component is already removed, i.e., `P u` with
+`P = I − s sᵀ`, and not the full `u`. This was also the case before the rework, and is kept on
+purpose: `P d(Pu)/dt = P du/dt − (u · s) ds/dt` is the in-plane rate of change of the
+added-mass momentum of a slender section (`m P u`), so a span that tilts in a flow with a
+spanwise component gives a force. Covered by the test `added_mass_span_tilt`.
+
 - The tracker stores the history of the total felt velocity at the control points (including the
   induced velocities, as today) as **world-axis** vectors (`R u_B`), differentiates them with the
   second-order backward difference for non-uniform time steps, and rotates the result to body axes with the current pose. The force is then
