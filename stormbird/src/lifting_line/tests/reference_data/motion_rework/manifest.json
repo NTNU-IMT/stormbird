@@ -92,6 +92,12 @@
       "plan": "inflow_corrections_rework",
       "step": 2,
       "reason": "The inflow corrections are interpolated on the magnitude factor and the angle, instead of the corrected vectors, between the tabulated apparent wind directions, and are applied at all freestream points (also the dynamic wake). The adapter moves the corrections out of the wind environment, with the Wendland weight and a width of 3 m, which gives exactly the tabulated values at the control points: with the old vector interpolation, the quasi-steady cases are unchanged."
+    },
+    {
+      "file": "bug11_corrections_with_heading_and_roll.json",
+      "plan": "astra_bug_search",
+      "step": 3,
+      "reason": "The apparent wind direction of the inflow corrections is measured around the rotation axis, in the plane normal to it, instead of as the full 3D angle with the sign from the axis. The roll, pitch and heave of the case give the relative velocity a component along the axis, which changed the direction before (about 0.02 % of the forces in this case, far from head wind, where the error is largest)."
     }
   ]
 }

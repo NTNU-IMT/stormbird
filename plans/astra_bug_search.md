@@ -110,7 +110,24 @@ Address item 11 in the same change.
 Check entry and exit loads. Repeat with an established dynamic wake and compare shed strengths and
 point positions across the skipped interval, not just the force after flow resumes.
 
-### [ ] 3. Measure apparent wind azimuth in the plane normal to the rotation axis
+### [x] 3. Measure apparent wind azimuth in the plane normal to the rotation axis
+
+**Decision (2027-01-01): confirmed and fixed.** The examples are correct (the triple product is
+exactly zero for `(10, 0, 5)`, which takes the negative branch). With `cos θ = cos φ cos e`, the
+error is largest close to head and following wind: directions with `|φ| < e` are unreachable and
+the sign jumps across zero. New `SpatialVector::signed_angle_around_axis` in Stormath
+(`atan2(n·(a×b), a·b − (a·n)(b·n))`, zero for a zero axis or projection, range (−π, π]);
+`signed_angle_between` is unchanged. Used in `InflowCorrections::apparent_wind_direction`,
+`WindEnvironment::apparent_wind_direction_from_condition_and_linear_velocity` and (as a pure
+simplification, identical results) the controller measurement. The reference direction of the
+corrections only has to be non-parallel to the axis, so it is projected as well. The Python
+mirrors in `stormbird_setup` (`SpatialVector.signed_angle_around_axis`, used by
+`InflowCorrections.apparent_wind_direction` and the wind environment) are changed the same way, so
+the force tuning stays consistent. Only the reference case `bug11_corrections_with_heading_and_roll`
+changed (about 0.02 % of the forces, far from head wind); regenerated alone and recorded in the
+manifest. Tests: Stormath unit tests (both precisions), axial-velocity invariance with identity
+and rolled poses, small lateral velocities near head wind, and the wind environment helper. The
+sign of `linear_velocity` in the environment helpers is left for item 10.
 
 **Where:** `stormbird/src/inflow_corrections/mod.rs:190–191,242–261`,
 `stormbird/src/wind/environment.rs:244–258` and `stormath/src/spatial_vector/vector_math.rs:66–95`.

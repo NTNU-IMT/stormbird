@@ -380,3 +380,71 @@ fn corrected_field_is_continuous() {
         }
     }
 }
+
+/// The apparent wind direction and the correction values of the single sail for the given air
+/// velocity at all control points, with the given pose and no linear velocity
+fn direction_and_values(pose: Pose, air_velocity: FrameVector<World>) -> (Float, Vec<(Float, Float)>) {
+    let mut corrections = single_sail();
+
+    corrections.update(pose, FrameVector::zero(), &vec![air_velocity; corrections.nr_ctrl_points()]);
+
+    let values = [0.0, 12.0, 30.0].iter()
+        .map(|height| corrections.wing_values(0, *height))
+        .collect();
+
+    (corrections.wing_apparent_wind_directions()[0], values)
+}
+
+#[test]
+/// The apparent wind direction is measured around the rotation axis, so a velocity along the axis,
+/// e.g., from heel, pitch, heave or vertical gusts, changes neither the direction nor the
+/// corrections (see `plans/astra_bug_search.md`, item 3)
+fn velocity_along_the_rotation_axis_does_not_change_the_corrections() {
+    let rolled = Pose::from_euler_angles(
+        FrameVector::zero(),
+        SpatialVector::new(0.15, -0.05, 0.6),
+        stormath::rotation::RotationType::XYZ,
+    );
+
+    for pose in [Pose::identity(), rolled] {
+        // The rotation axis of the corrections, in world axes
+        let axis = pose.apply_vector(FrameVector::from_raw(
+            InflowCorrectionsBuilder::default_rotation_axis()
+        ));
+
+        let horizontal = pose.apply_vector(FrameVector::new(8.0, -3.0, 0.0));
+
+        let (direction, values) = direction_and_values(pose, horizontal);
+
+        // Between the two tabulated directions, 0 and 90 degrees
+        assert!((direction - (3.0 as Float).atan2(8.0)).abs() < tolerance(1e-12, 1e-5), "{}", direction);
+
+        for axial in [-5.0, -0.5, 0.5, 5.0] {
+            let (direction_with_axial, values_with_axial) =
+                direction_and_values(pose, horizontal + axial * axis);
+
+            assert!(
+                (direction_with_axial - direction).abs() < tolerance(1e-12, 1e-5),
+                "axial velocity {}: direction {}, expected {}", axial, direction_with_axial, direction
+            );
+
+            for (value, expected) in values_with_axial.iter().zip(&values) {
+                assert!((value.0 - expected.0).abs() < tolerance(1e-12, 1e-5));
+                assert!((value.1 - expected.1).abs() < tolerance(1e-12, 1e-5));
+            }
+        }
+    }
+}
+
+#[test]
+/// Close to head wind, a small lateral velocity of either sign gives a small direction of the same
+/// sign, also with a vertical velocity. The full 3D angle would jump between ±26.6 degrees here.
+fn small_lateral_velocity_gives_a_small_direction() {
+    for lateral in [-1e-3, 1e-3] {
+        let (direction, _) = direction_and_values(Pose::identity(), FrameVector::new(10.0, lateral, 5.0));
+
+        // Right-hand rule around (0, 0, -1): a negative y-component gives a positive direction
+        assert!(direction * lateral < 0.0, "lateral {}: direction {}", lateral, direction);
+        assert!(direction.abs() < 2e-4, "lateral {}: direction {}", lateral, direction);
+    }
+}

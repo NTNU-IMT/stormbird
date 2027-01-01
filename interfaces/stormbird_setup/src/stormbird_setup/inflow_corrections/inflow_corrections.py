@@ -261,7 +261,8 @@ class InflowCorrections(StormbirdSetupBaseModel):
     def apparent_wind_direction(self, velocity: SpatialVector) -> float:
         '''
         The apparent wind direction of a felt velocity in body axes, i.e., the air velocity minus
-        the velocity of the ship, measured from the reference direction around the rotation axis.
+        the velocity of the ship, measured from the reference direction around the rotation axis,
+        i.e., in the plane normal to the axis, so the velocity along the axis does not change it.
         This is the direction that the corrections are looked up with.
         '''
-        return self.reference_direction.signed_angle_between(velocity, self.rotation_axis)
+        return self.reference_direction.signed_angle_around_axis(velocity, self.rotation_axis)

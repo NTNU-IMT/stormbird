@@ -53,7 +53,7 @@ where \\( \mathbf{x} = \mathbf{R}^T (\mathbf{x}\_W - \mathbf{t}) \\) is the poin
 Because the split is made at the origin of the body frame, part of the velocity from a rotation counts as linear velocity at the sails if the origin is far from them. This is usually small in practice, as the sails are set up with the origin of the ship.
 
 ## The apparent wind direction of each sail
-Each sail has its own apparent wind direction, which is used to look up its corrections. It is computed from the *uncorrected* air velocity at the control points of the sail, relative to the linear motion of the ship, and in the body frame. The velocity is interpolated linearly in height to the `apparent_wind_reference_height`. If the reference height is outside the control points, the closest control point is used.
+Each sail has its own apparent wind direction, which is used to look up its corrections. It is computed from the *uncorrected* air velocity at the control points of the sail, relative to the linear motion of the ship, and in the body frame. The velocity is interpolated linearly in height to the `apparent_wind_reference_height`. If the reference height is outside the control points, the closest control point is used. The direction is measured around the `rotation_axis`, i.e., in the plane normal to it, so the velocity along the axis, e.g., from heel, pitch, heave or vertical gusts, does not change it.
 
 Note that this direction is relative to the ship, while the apparent wind direction computed by the [wind environment](./wind_environment.md) is relative to the world axes. The two are the same for a ship that is not rotated, when the directions in the corrections and in the wind environment are the same, as they are by default.
 

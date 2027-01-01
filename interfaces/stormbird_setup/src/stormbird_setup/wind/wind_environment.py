@@ -104,7 +104,8 @@ class WindEnvironment(StormbirdSetupBaseModel):
     ) -> float:
         '''
         Returns the apparent wind direction from the steady true wind at the given height above the
-        water plane, measured from the zero direction vector, around the wind rotation axis.
+        water plane, measured from the zero direction vector, around the wind rotation axis, i.e.,
+        in the plane normal to the axis, so a vertical velocity does not change it.
 
         **Note**: this is the direction relative to the global axes. The inflow corrections are
         looked up with a direction relative to the ship, in body axes, see
@@ -116,7 +117,7 @@ class WindEnvironment(StormbirdSetupBaseModel):
             linear_velocity
         )
 
-        return self.zero_direction_vector.signed_angle_between(
+        return self.zero_direction_vector.signed_angle_around_axis(
             apparent_wind,
             self.wind_rotation_axis
         )

@@ -30,6 +30,7 @@ This file contains an overview of the changes made to stormbird_setup, the Pytho
 
 ### Bug fixes
 - `WindEnvironment.apparent_wind_direction_from_condition_and_linear_velocity` uses the wind at the given height above the water plane. Before, the height was measured from the origin, so a water plane height that is not zero gave the wind at the wrong height (e.g., in the report of the sails-on-ship simulations, which gives the height above the water plane). The function gives the direction relative to the global axes, and is no longer used for the inflow corrections.
+- `InflowCorrections.apparent_wind_direction` (and so the force tuning) and `WindEnvironment.apparent_wind_direction_from_condition_and_linear_velocity` measure the direction around the rotation axis, i.e., in the plane normal to it, with the new `SpatialVector.signed_angle_around_axis`, as in Stormbird 0.15.0. Before, a velocity along the axis changed the direction, and could flip its sign close to head wind.
 
 ### Other changes
 - The `force-tuning` extra requires pystormbird 0.15.0 or newer.

@@ -252,10 +252,7 @@ pub fn apparent_wind_directions_around_wing_axes(
 
         let reference_chord = line_force_model.reference_chord_vectors[first_strip_index].raw();
 
-        reference_chord.project_on_plane(rotation_axis).signed_angle_between(
-            velocity_i.project_on_plane(rotation_axis),
-            rotation_axis
-        )
+        reference_chord.signed_angle_around_axis(*velocity_i, rotation_axis)
     }).collect()
 }
 

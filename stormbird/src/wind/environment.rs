@@ -235,8 +235,9 @@ impl WindEnvironment {
 
     /// Computes the apparent wind direction, in the world frame, from the supplied condition and
     /// linear velocity, with the steady true wind at the given height above the water plane. The
-    /// direction is measured from the `zero_direction_vector`, around the `wind_rotation_axis`.
-    /// The true wind is the wind without the disturbance from a terrain.
+    /// direction is measured from the `zero_direction_vector`, around the `wind_rotation_axis`,
+    /// i.e., in the plane normal to the axis, so a vertical velocity does not change it. The true
+    /// wind is the wind without the disturbance from a terrain.
     ///
     /// **Note**: this is the direction relative to the world axes. The
     /// [inflow corrections](crate::inflow_corrections::InflowCorrections) are looked up with a
@@ -252,7 +253,7 @@ impl WindEnvironment {
         
         let apparent_velocity_vector = true_wind_vector + linear_velocity;
 
-        self.zero_direction_vector.signed_angle_between(
+        self.zero_direction_vector.signed_angle_around_axis(
             apparent_velocity_vector,
             self.wind_rotation_axis
         )
@@ -323,5 +324,30 @@ mod tests {
         
         assert!(starboard_vector[1] < 0.0); // y-axis points towards right, so wind from starboard should be negative in y
         assert!(port_vector[1] > 0.0); // Opposite of above
+    }
+
+    #[test]
+    /// The apparent wind direction is measured around the wind rotation axis, so a vertical linear
+    /// velocity does not change it (see `plans/astra_bug_search.md`, item 3)
+    fn vertical_velocity_does_not_change_the_apparent_wind_direction() {
+        let wind_environment = WindEnvironment::default();
+        let condition = WindCondition::new_constant(Float::to_radians(30.0), 8.0);
+
+        let horizontal = SpatialVector::new(-5.0, 1.0, 0.0);
+
+        let direction = wind_environment.apparent_wind_direction_from_condition_and_linear_velocity(
+            &condition, horizontal, 10.0
+        );
+
+        for vertical in [-3.0, 0.5, 3.0] {
+            let with_vertical = wind_environment.apparent_wind_direction_from_condition_and_linear_velocity(
+                &condition, horizontal + SpatialVector::new(0.0, 0.0, vertical), 10.0
+            );
+
+            assert!(
+                (with_vertical - direction).abs() < 100.0 * Float::EPSILON,
+                "vertical velocity {}: {} instead of {}", vertical, with_vertical, direction
+            );
+        }
     }
 }

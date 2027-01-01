@@ -186,9 +186,11 @@ impl InflowCorrections {
     }
 
     /// The apparent wind direction of a velocity in the frame of the corrections, measured from the
-    /// reference direction around the rotation axis
+    /// reference direction around the rotation axis. Both are projected onto the plane normal to
+    /// the axis, so the velocity along the axis, e.g., from heel, pitch, heave or vertical gusts,
+    /// does not change the direction.
     pub fn apparent_wind_direction(&self, velocity: SpatialVector) -> Float {
-        self.reference_direction.signed_angle_between(velocity, self.rotation_axis)
+        self.reference_direction.signed_angle_around_axis(velocity, self.rotation_axis)
     }
 
     /// Sets the pose and the linear velocity, and updates the apparent wind directions from the
