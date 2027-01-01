@@ -158,8 +158,10 @@ The outputs are:
 - the index of the active sail model, `active_sail_model_index`
 - the error code, see below
 
-If the velocity felt by the sails is zero, e.g., in calm wind with zero ship speed, the sails are
-not simulated, and the outputs are zero.
+If the velocity felt by the sails is zero, e.g., in calm wind with zero ship speed, the forces are
+zero, but the input power and the internal states are still given as outputs. The measured flow
+direction is not defined in that case, so the controller and the optimization of the loading are
+not used, and the sail settings from the previous step are kept.
 
 ## Error codes
 The FMU is designed to not crash, or return an error status to the importer, due to errors in the

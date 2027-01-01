@@ -266,6 +266,126 @@ fn calm_wind_with_moving_ship_gives_forces() {
     assert!(force_magnitude(&fmu) > 0.0);
 }
 
+// ------------------------------------------------------------------------------------------------
+// No freestream velocity
+// ------------------------------------------------------------------------------------------------
+
+/// Wind speeds with a calm period in the middle
+const WIND_WITH_CALM_PERIOD: [f64; 9] = [8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 8.0, 8.0, 8.0];
+
+#[test]
+/// The simulation is run also in calm wind, so that the flow history stays continuous. With added
+/// mass, the forces must match a direct simulation of the same sail model through the same wind,
+/// including the added mass forces when the wind stops and starts again.
+fn calm_period_keeps_the_flow_history_continuous() {
+    let mut with_added_mass = parameters(1);
+
+    with_added_mass["sail_model"]["lifting_line_simulation"]["line_force_model"]["wing_builders"][0]
+        ["added_mass"] = json!({"normal_coefficient": 1.0, "chordwise_coefficient": 1.0});
+
+    let path = write_file("calm_period_history", &with_added_mass.to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    // A fresh copy of the same sail model, simulated directly
+    let mut reference = fmu.sail_model_templates[0].clone();
+
+    for (i, wind_velocity) in WIND_WITH_CALM_PERIOD.iter().enumerate() {
+        let time = i as f64 * TIME_STEP;
+
+        fmu.wind_velocity = *wind_velocity;
+        fmu.do_step(time, TIME_STEP);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        reference.set_local_wing_angles(&[10_f64.to_radians()]);
+
+        let wind_condition = inputs::wind_condition(true, *wind_velocity, 90.0);
+        let freestream_velocity = reference.true_wind_velocity(&wind_condition, time);
+
+        let expected = reference.lifting_line_simulation.do_step(
+            time, TIME_STEP, &freestream_velocity, FrameVector::zero()
+        ).integrated_forces_sum();
+
+        let force = SpatialVector::new(fmu.force_x, fmu.force_y, fmu.force_z);
+
+        assert!(
+            (force - expected).length() <= 1e-9 * (1.0 + expected.length()),
+            "Step {}: force {:?}, expected {:?}", i, force, expected
+        );
+
+        // The wind stops and starts again abruptly, which gives added mass forces in the first
+        // step of the calm period, and in the first step after it
+        if i == 3 || i == 6 {
+            assert!(force.length() > 1.0, "Step {}: no added mass force: {:?}", i, force);
+        }
+    }
+}
+
+#[test]
+/// The measured flow direction is not defined in calm wind, so the controller holds the settings
+fn controller_holds_the_settings_in_calm_wind() {
+    let mut with_controller = parameters(1);
+
+    with_controller["sail_model"]["controller"] = json!({
+        "set_points": [{
+            "apparent_wind_directions_data": [-3.2, 3.2],
+            "angle_of_attack_data": [0.2, 0.2]
+        }]
+    });
+
+    let path = write_file("controller_calm", &with_controller.to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    let wing_angle = |fmu: &StormbirdLiftingLineDynamic| {
+        fmu.sail_model.as_ref().unwrap().lifting_line_simulation.line_force_model.local_wing_angles[0]
+    };
+
+    let mut angle_before_calm = 0.0;
+
+    for (i, wind_velocity) in WIND_WITH_CALM_PERIOD.iter().enumerate().take(6) {
+        fmu.wind_velocity = *wind_velocity;
+        fmu.do_step(i as f64 * TIME_STEP, TIME_STEP);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+
+        if i == 2 {
+            angle_before_calm = wing_angle(&fmu);
+        } else if i > 2 {
+            assert_eq!(wing_angle(&fmu), angle_before_calm, "Step {}", i);
+        }
+    }
+}
+
+#[test]
+/// The input power and the internal state do not depend on the flow, and are given as outputs also
+/// in calm wind
+fn input_power_and_internal_state_in_calm_wind() {
+    let mut with_power = parameters(2);
+
+    with_power["sail_model"]["lifting_line_simulation"]["line_force_model"]["wing_builders"][0]
+        ["input_power_model"] = json!("DirectFromInternalState");
+
+    let path = write_file("input_power_calm", &with_power.to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    fmu.wind_velocity = 0.0;
+    fmu.section_models_internal_state_1 = 5000.0;
+
+    run_steps(&mut fmu, 3);
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert_eq!(force_magnitude(&fmu), 0.0);
+    assert!((fmu.input_power_sail_1 - 5000.0).abs() < 1e-9);
+    assert_eq!(fmu.input_power_sail_2, 0.0);
+    assert_eq!(fmu.input_power_sail_3, 0.0);
+    assert!((fmu.input_power - 5000.0).abs() < 1e-9);
+    assert!((fmu.controller_section_models_internal_state_1 - 5000.0).abs() < 1e-9);
+    assert_eq!(fmu.controller_section_models_internal_state_3, 0.0);
+}
+
 #[test]
 /// A non-zero pose in the first time step should not give a velocity, neither in the simulation,
 /// which uses the velocity input, nor in the debug outputs, as there is no previous input

@@ -14,6 +14,7 @@ This file contains an overview of the changes made to the steady Stormbird lifti
 - The parameters file can be set up in Python with the new `LiftingLineSteadyFmuParameters` class in stormbird_setup 0.15.0.
 
 ### Bug fixes, compared with the steady state mode of the lifting line FMU 0.14
+- When the sails feel no velocity (calm wind and zero ship speed), the input power and the internal states are given as outputs. Before, all outputs were set to zero, also the power from input power models that do not depend on the flow, such as `DirectFromInternalState`. The controller and the optimization of the loading are not used in that case, as the measured flow direction is not defined, and the sail settings from the previous step are kept.
 - The sail model no longer uses the time history of the simulation in the iterations, so a sail model with added mass gets no false added-mass forces from the change in the conditions between the communication steps. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
 - With `optimize_loading`, the thrust is computed in the body frame, so it follows the heading of the ship. Before, a heading could give a different, wrong, optimal loading. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).
 - The inflow corrections are looked up with the apparent wind direction relative to the ship, so the corrected forces no longer change with the heading. See the [Stormbird change log](../../../stormbird/CHANGELOG.md).

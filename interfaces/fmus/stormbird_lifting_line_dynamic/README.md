@@ -273,8 +273,11 @@ time. The heave and the velocities are averaged component by component. Measured
 used directly in the forces, including the added mass forces, which depend on the rate of change of
 the velocity, so noise in the measurements may need to be filtered.
 
-The sails are simulated as long as the velocity they feel, i.e., the wind minus the motion of the
-sails, is not zero. A moving ship in calm wind therefore gives forces.
+The sails are simulated in every step. The velocity they feel is the wind minus the motion of the
+sails, so a moving ship in calm wind gives forces. Steps where the felt velocity is zero are also
+simulated, so that the time history continues: added mass, the dynamic wake and the input power can
+still give outputs. The measured flow direction is not defined in such steps, so the controller is
+not updated, and the sail settings are held until the flow returns.
 
 ## Time steps and the controller
 Each call to `do_step` is a time step in the lifting line simulation, with the time and time step

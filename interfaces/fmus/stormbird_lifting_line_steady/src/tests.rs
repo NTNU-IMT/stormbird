@@ -345,6 +345,70 @@ fn input_power_is_given_as_output() {
     assert!((fmu.input_power - 5000.0).abs() < 1e-9);
 }
 
+#[test]
+/// The input power and the internal state do not depend on the flow, and are given as outputs also
+/// without wind and ship speed
+fn input_power_and_internal_state_without_flow() {
+    let mut with_power = parameters(2);
+
+    with_power["sail_model"]["lifting_line_simulation"]["line_force_model"]["wing_builders"][0]
+        ["input_power_model"] = json!("DirectFromInternalState");
+
+    let path = write_file("input_power_without_flow", &with_power.to_string());
+
+    let mut fmu = initialized_fmu(&path);
+
+    fmu.wind_velocity = 0.0;
+    fmu.ship_speed = 0.0;
+    fmu.section_models_internal_state_1 = 5000.0;
+
+    run_steps(&mut fmu, 1);
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert_eq!(force_magnitude(&fmu), 0.0);
+    assert!((fmu.input_power_sail_1 - 5000.0).abs() < 1e-9);
+    assert_eq!(fmu.input_power_sail_2, 0.0);
+    assert!((fmu.input_power - 5000.0).abs() < 1e-9);
+    assert!((fmu.controller_section_models_internal_state_1 - 5000.0).abs() < 1e-9);
+    assert_eq!(fmu.controller_section_models_internal_state_3, 0.0);
+}
+
+#[test]
+/// Without flow, the measured flow direction is not defined, so the controller is not used, and
+/// the sail settings from the previous step are kept, also with optimization of the loading
+fn controller_holds_the_settings_without_flow() {
+    for optimize_loading in [false, true] {
+        let mut with_controller = parameters_with_controller();
+
+        with_controller["optimize_loading"] = json!(optimize_loading);
+
+        let path = write_file(
+            &format!("controller_without_flow_{}", optimize_loading),
+            &with_controller.to_string()
+        );
+
+        let mut fmu = initialized_fmu(&path);
+
+        let wing_angles = |fmu: &StormbirdLiftingLineSteady| {
+            fmu.sail_model.as_ref().unwrap().lifting_line_simulation.line_force_model
+                .local_wing_angles.clone()
+        };
+
+        run_steps(&mut fmu, 1);
+
+        let angles_with_flow = wing_angles(&fmu);
+
+        fmu.wind_velocity = 0.0;
+        fmu.ship_speed = 0.0;
+
+        run_steps(&mut fmu, 2);
+
+        assert_eq!(fmu.error_code, error_codes::OK);
+        assert_eq!(force_magnitude(&fmu), 0.0);
+        assert_eq!(wing_angles(&fmu), angles_with_flow);
+    }
+}
+
 // ------------------------------------------------------------------------------------------------
 // Errors
 // ------------------------------------------------------------------------------------------------

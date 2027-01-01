@@ -496,20 +496,12 @@ impl StormbirdLiftingLineDynamic {
             ));
         }
 
-        let non_zero_input = felt_ctrl_points_velocity.iter()
-            .any(|velocity| velocity.length_squared() > 0.0);
-
-        if !non_zero_input {
-            // The simulation is not run, but the motion is kept track of
-            self.sail_model_mut()?.lifting_line_simulation.advance_motion(
-                simulation_time_step, reference_frame_velocity
-            );
-
-            self.set_zero_force_output();
-            self.set_measurement_output(&[]);
-
-            return Ok(());
-        }
+        // The simulation is run also when the sails feel no freestream velocity, so that the time
+        // history (flow acceleration, dynamic wake and dynamic stall) stays continuous, and the
+        // loads that remain without freestream, e.g., from added mass, wake induction and input
+        // power, are part of the output. Only the controller is held, see below.
+        let felt_freestream_is_zero = felt_ctrl_points_velocity.iter()
+            .all(|velocity| velocity.length_squared() == 0.0);
 
         let controller_loading = self.controller_loading;
 
@@ -532,7 +524,12 @@ impl StormbirdLiftingLineDynamic {
         // The controller uses the communication step size, rather than the time since the previous
         // step, as the sail settings it computes are first used in the next step, at the end of
         // the communication step. The rate limits are therefore applied over this interval.
-        model.update_controller(model_time, time_step, &flow_measurements);
+        //
+        // Without freestream velocity, the measured flow direction is not defined, so the
+        // controller is not updated, and the sail settings are held until the flow returns.
+        if !felt_freestream_is_zero {
+            model.update_controller(model_time, time_step, &flow_measurements);
+        }
 
         self.model_steps_completed += 1;
 

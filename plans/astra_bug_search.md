@@ -71,7 +71,21 @@ has no acceleration, so an isotropic added-mass model should give zero force. Th
 `−1.000005` and `−1.000000` m/s² for steps of `0.1`, `0.01` and `0.001` s. Check both solvers
 and retain a fixed-span case as a control.
 
-### [ ] 2. Keep the FMU's aerodynamic history continuous through zero apparent flow
+### [x] 2. Keep the FMU's aerodynamic history continuous through zero apparent flow
+
+**Decision (2027-01-01): confirmed and fixed, together with item 11.** The zero-flow early return
+is removed from the dynamic FMU, so every step runs `do_step`. A probe over foil and rotor,
+quasi-steady and dynamic wake, both solvers, dynamic stall and added mass, with calm mid-run and at
+the start, gave finite results everywhere (pinned by `stormbird/src/lifting_line/tests/zero_flow.rs`).
+The probe also showed that the old branch hid real loads (added mass on entering and leaving calm,
+dynamic-wake induction on a spinning rotor). Not raised by the review: with the branch removed, the
+controller reacted to the undefined flow direction in calm (wing angle −90° → 0° → −90°), so the
+controller is now held (not updated) when the felt freestream at all control points is zero.
+A run that starts in calm now builds the dynamic wake from rest (relates to item 5). The long
+elapsed interval seen by the first controller update after calm belongs to item 4 / design
+question 2. FMU tests: `calm_period_keeps_the_flow_history_continuous` (matches a direct core
+simulation with added mass, fails on the old code), `controller_holds_the_settings_in_calm_wind`.
+Book (`fmu_version.md`), FMU READMEs and changelogs updated.
 
 **Where:** `FMU/src/lib.rs:401–422,499–511`, `stormbird/src/lifting_line/simulation/dynamic.rs:127–148,385–398`
 and `stormbird/src/lifting_line/kinematics.rs:224–259`.
@@ -254,7 +268,14 @@ and document it explicitly and provide a migration path. Apply the azimuth corre
 **Check.** Compare both vector helpers with the core felt freestream for pure translation, with
 no gusts for the steady comparison. Include crosswind to catch direction errors as well as speed.
 
-### [ ] 11. Preserve input power and internal-state outputs at zero flow
+### [x] 11. Preserve input power and internal-state outputs at zero flow
+
+**Decision (2027-01-01): confirmed and fixed with item 2** (the outputs now come from the normal
+result). Also fixed in the steady FMU, which had the same early return: in calm it now solves the
+lifting line simulation directly with the current settings, skipping the controller and the
+loading optimization. Tests: `input_power_and_internal_state_in_calm_wind` (dynamic),
+`input_power_and_internal_state_without_flow` and `controller_holds_the_settings_without_flow`
+(steady, the latter with and without `optimize_loading`).
 
 **Where:** `FMU/src/lib.rs:499–511`, `interfaces/fmus/stormbird_fmu_common/src/outputs.rs:43–82`
 and `stormbird/src/line_force_model/input_power.rs:61–78`.

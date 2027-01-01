@@ -149,7 +149,7 @@ The outputs of both FMUs are:
 
 The FMUs support up to 10 sails, which is the number of inputs and outputs for each sail.
 
-The sails are simulated in each step where the velocity they feel, i.e., the wind minus the velocity of the sails, is not zero. A moving ship in calm wind therefore gives forces. If the felt velocity is zero, the outputs are zero.
+The sails are simulated in every step. The velocity they feel is the wind minus the velocity of the sails, so a moving ship in calm wind gives forces. If the felt velocity is zero, e.g., in calm wind with a ship at rest, the forces are usually close to zero, but the input power and internal states are still given as outputs, and in the dynamic FMU, the time history continues, so added mass and the dynamic wake can still give forces. The measured flow direction is not defined without a felt velocity, so a controller is not used in such steps, and the sail settings from the previous step are kept.
 
 ## The steady FMU
 The steady FMU runs an independent [steady-state simulation](../lifting_line/complete_sail_model.md#steady-state-simulations) of the complete sail model in each step. The ship is given by two inputs, in addition to the common inputs above:

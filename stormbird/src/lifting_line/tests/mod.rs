@@ -22,6 +22,7 @@ mod complete_sail_model;
 mod motion_rework_reference;
 mod added_mass_steady_turn;
 mod added_mass_span_tilt;
+mod zero_flow;
 mod motion_input;
 mod body_frame_results;
 mod wake_convection;

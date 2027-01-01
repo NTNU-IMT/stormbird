@@ -16,6 +16,7 @@ mod setup;
 use fmu_from_struct::prelude::*;
 
 use stormath::spatial_vector::SpatialVector;
+use stormath::frame::FrameVector;
 use stormbird::common_utils::motion::PoseInput;
 use stormbird::common_utils::results::simulation::SimulationResult;
 use stormbird::common_utils::simulation_mode::Steady;
@@ -378,21 +379,26 @@ impl StormbirdLiftingLineSteady {
             ));
         }
 
-        let non_zero_input = felt_ctrl_points_velocity.iter()
-            .any(|velocity| velocity.length_squared() > 0.0);
-
-        if !non_zero_input {
-            self.set_zero_force_output();
-            self.set_measurement_output(&[]);
-
-            return Ok(());
-        }
+        let felt_freestream_is_zero = felt_ctrl_points_velocity.iter()
+            .all(|velocity| velocity.length_squared() == 0.0);
 
         let controller_loading = self.controller_loading;
 
         let model = self.sail_model_mut()?;
 
-        let result = if parameters.optimize_loading {
+        let result = if felt_freestream_is_zero {
+            // Without freestream velocity, the flow direction that the controller measures is not
+            // defined, so the model is solved with the current sail settings, without the
+            // controller and the optimization of the loading. The result gives the loads that
+            // remain without freestream, e.g., the input power.
+            let reference_frame_velocity = FrameVector::from_raw(reference_frame_velocity);
+
+            let freestream_velocity = model.freestream_velocity_with_reference_frame_velocity(
+                &wind_condition, reference_frame_velocity
+            );
+
+            model.lifting_line_simulation.solve(&freestream_velocity, reference_frame_velocity)
+        } else if parameters.optimize_loading {
             model.simulate_optimal(&wind_condition, ship_speed, controller_loading)
         } else {
             model.simulate(&wind_condition, ship_speed, controller_loading)
