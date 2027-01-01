@@ -1,0 +1,446 @@
+# Astra bug search: motion, forces and the dynamic wake
+
+**Status (2027-01-01):** source review complete. No fixes implemented. Work from the top down;
+mark each item `[~]` when started and `[x]` when fixed or closed with a recorded decision.
+Priority reflects the potential effect on loads and how readily the problem can occur. Some
+findings only apply to optional settings. The last section lists design questions, not confirmed bugs.
+
+The review covered Stormath, the Stormbird core motion and force paths, the lifting-line wake and
+`interfaces/fmus/stormbird_lifting_line_dynamic`. It excludes the other interfaces, CFD and issues
+already in [known_missing_features_and_minor_bugs.md](known_missing_features_and_minor_bugs.md).
+See [motion_rework.md](motion_rework.md) for the intended frame and time conventions.
+
+Evidence is from reading the code and working through examples, not from running the Rust or FMU
+test suites. Isolated arithmetic checks were made for items 1, 15, 16 and 17. Each **Check** below
+is a proposed targeted reproduction, not a passing test. Establish the failure before changing the
+code. For a change to forces, verify the physical expectation before updating reference results.
+
+Paths below are relative to the repository root. `FMU/` means
+`interfaces/fmus/stormbird_lifting_line_dynamic/` and `wake/` means
+`stormbird/src/lifting_line/wake/`. Line numbers refer to the reviewed version.
+
+## High priority — loads and simulation history
+
+### [x] 1. Differentiate the full felt velocity before removing spanwise acceleration
+
+**Decision (2027-01-01): closed as intended behavior, no change to the force calculation.** The
+arithmetic above is correct, but the current form is the physically preferred one. For a slender
+section, the added-mass momentum per length is `m P u` (axial flow carries none), and the in-plane
+part of its rate of change in a non-rotating frame is exactly `P d(Pu)/dt`, the current code. The
+term `−(u · s) ds/dt` is the change in cross-flow when the span tilts (also found in slender-body
+theory). For isotropic sections (rotor sails) this is the exact strip-theory result; for foils,
+both forms miss the chord-rotation coupling already listed as a known limitation. The behavior is
+unchanged from before the motion rework. Documented in `Simulation::flow_acceleration`,
+`AddedMass::force`, one phrase in `book/src/line_model/force_calculations.md` and
+`motion_rework.md` (definition A). Pinned by `stormbird/src/lifting_line/tests/added_mass_span_tilt.rs`
+(the check case below, both solvers, with a fixed-span control; passes in double and single
+precision).
+
+**Where:** `stormbird/src/lifting_line/solvers/iterative.rs:428–444`,
+`stormbird/src/lifting_line/solvers/linearized.rs:256–267`,
+`stormbird/src/lifting_line/simulation/dynamic.rs:247–265,385–398` and
+`stormbird/src/line_force_model/added_mass.rs`.
+
+**Problem and reasoning.** Both solvers call `remove_span_velocity` before returning
+`output_ctrl_points_velocity`. The simulation rotates that result to world axes and stores it for
+finite differences. `AddedMass::force` projects the resulting acceleration again. Definition A in
+`motion_rework.md` instead calls for differentiating the total felt velocity following the moving
+control point in non-rotating axes, *then* projecting the acceleration.
+
+Let `u` be the full felt velocity including induction, `s` the unit span direction in world axes and
+`P = I − s sᵀ`. In the continuous-time limit:
+
+```text
+Intended:  P d(u)/dt
+Current:   P d(Pu)/dt = P d(u)/dt − (u · s) ds/dt
+```
+
+The extra term survives as the time step tends to zero. A vertical rotor in a pure yaw turn does
+not expose it because its span direction stays fixed. Pitch or roll with spanwise flow does.
+This is separate from the missing physical coupling terms in the known added-mass limitations.
+
+**Suggested fix.** Retain the full velocity after combining felt freestream and corrected induction,
+before the solver's section-plane projection. Supply that vector to the acceleration history in
+both solvers. Keep the projected velocity for circulation and sectional aerodynamics. Keep the
+world-axis differentiation and the final acceleration projection in `AddedMass::force`.
+
+**Check.** Put a control point at the pitch center, suppress induction and use a constant world
+velocity `(10, 0, 5)` m/s. At the instant `s = (0, 0, 1)`, pitch at `0.2` rad/s about y. The point
+has no acceleration, so an isotropic added-mass model should give zero force. The extra term is
+`(−1, 0, 0)` m/s². Evaluating the current difference formula gives x-accelerations of `−1.000501`,
+`−1.000005` and `−1.000000` m/s² for steps of `0.1`, `0.01` and `0.001` s. Check both solvers
+and retain a fixed-span case as a control.
+
+### [ ] 2. Keep the FMU's aerodynamic history continuous through zero apparent flow
+
+**Where:** `FMU/src/lib.rs:401–422,499–511`, `stormbird/src/lifting_line/simulation/dynamic.rs:127–148,385–398`
+and `stormbird/src/lifting_line/kinematics.rs:224–259`.
+
+**Problem and reasoning.** When all felt freestream velocities at the control points are zero,
+`step` only calls `advance_motion`, clears the outputs and returns. The FMU advances the previous
+sample time, but the core stores no flow sample and does not advance the wake or dynamic stall.
+The next solve treats old velocities as if they belonged to the immediately preceding samples.
+Zero *freestream* also does not imply zero wake induction, acceleration or gyroscopic moment.
+
+For one-second samples `[10, 10, 0, 0, 10]` m/s with no induction, the final backward difference
+uses `[10, 10, 10]` instead of `[0, 0, 10]`, giving `0` instead of `15` m/s². The load on entering
+zero flow is suppressed too. This is not the deliberate initial waiting period before simulation.
+
+**Suggested fix.** Prefer the ordinary `do_step` path for zero flow, including controller and output
+updates. First check that zero velocities and degenerate wake directions are safe for both solvers.
+If a special path is necessary, it must advance the same histories and evaluate loads that can
+remain nonzero. Clearing the history alone would still discard the acceleration transient.
+Address item 11 in the same change.
+
+**Check.** Compare the sequence above in the FMU and a direct core simulation with added mass on.
+Check entry and exit loads. Repeat with an established dynamic wake and compare shed strengths and
+point positions across the skipped interval, not just the force after flow resumes.
+
+### [ ] 3. Measure apparent wind azimuth in the plane normal to the rotation axis
+
+**Where:** `stormbird/src/inflow_corrections/mod.rs:190–191,242–261`,
+`stormbird/src/wind/environment.rs:244–258` and `stormath/src/spatial_vector/vector_math.rs:66–95`.
+
+**Problem and reasoning.** `signed_angle_between` measures the full 3D angle; its axis only chooses
+the sign. The callers want an angle *around* the axis. With reference `+x` and axis `−z`, velocity
+`(10, 0, 5)` gives `−26.57°` instead of `0°`. A tiny lateral change across zero can flip the sign
+of that entire angle. Heave, heel, pitch or vertical gusts can therefore select incorrect inflow
+correction tables, changing the corrected air velocity at the sails and wake points.
+
+**Suggested fix.** Project the reference and velocity onto the plane normal to the axis before
+measuring their angle, as in `stormbird/src/controller/measurements.rs:255–258`. Alternatively,
+add a dedicated azimuth helper using `atan2` and a normalized axis. Define the fallback when either
+projection is negligible. Do not silently change the meaning of the general 3D signed-angle API.
+
+**Check.** Vary only the axial velocity and verify identical direction brackets and correction
+factors. With `(10, −10, 10)` expect `45°`, not `54.74°`. Repeat with a rotated correction frame
+and with small positive and negative lateral velocities.
+
+### [ ] 4. Apply FMU controller rate limits over the interval in which the change takes effect
+
+**Where:** `FMU/src/lib.rs:532–535`, `stormbird/src/controller/dynamic.rs:95–112` and
+`stormbird/src/controller/set_points/dynamic.rs:20–51`.
+
+**Problem and reasoning.** The result-based FMU controller computes settings for the next call.
+The FMU passes the upcoming communication step, but after the first update the controller normally
+uses `time − last_update_time`, the preceding interval. At a limit of `10°/s`, a change from a
+`1 s` step to a `0.01 s` step permits `10°` instead of `0.1°`. The tracker then sees `1000°/s`.
+This affects off-axis point velocities and internal-state limits as well as the controller output.
+
+**Suggested fix.** Distinguish measurement time from the effective time of the commanded settings.
+For the FMU, accumulate elapsed time between effective output times, using the upcoming interval
+for the first command. Preserve the scheduling clock for `start_time` and the semantics of core
+callers that apply changes immediately. Account for settings held across multiple controller calls.
+
+**Check.** Use a distant target with updates every step and communication intervals `1, 0.01, 0.01 s`.
+Measure the changes between settings actually used by successive solves. Repeat with increasing
+steps, internal-state limits and `time_steps_between_updates > 1`.
+
+### [ ] 5. Build the initial wake without damping against uninitialized points
+
+**Where:** `wake/dynamic_wake/builder.rs:166–174,227–230`,
+`wake/dynamic_wake/initialization.rs:32–52` and `wake/dynamic_wake/update_data.rs:185–193,320–333`.
+
+**Problem and reasoning.** The builder places all rows on the wing. Artificial initialization steps
+then use the regular damped update. At `shape_damping_factor = 1`, every free point keeps its
+initial position, and the last panel has no direction to extend along. The result is a collapsed
+wake, not an initialized wake held fixed. With `d = 0.9`, six updates from zero displacement toward
+`0.75 m` reach only `0.75 (1 − 0.9⁶) = 0.3514 m` in that pass. On restart the old free points can
+instead leave part of the old wake shape in the new one.
+
+**Suggested fix.** Build the complete starting geometry without shape damping in both builder and
+simulation initialization. Apply the configured damping only to subsequent physical updates. Make
+sure a restart does not depend on old free-point positions. Coordinate with items 6 and 7.
+
+**Check.** For nonzero uniform inflow, compare the initial first-panel length and downstream rows
+for damping `0`, `0.9` and `1`. With `1`, check that the initialized free points stay fixed under
+unchanged conditions. Restart after changing wind direction and compare with a fresh model.
+
+## Medium priority — wake behavior, initialization and outputs
+
+### [ ] 6. Decide how shape damping should follow moving geometry
+
+**Where:** `wake/dynamic_wake/update_data.rs:185–193,320–333,362–375` and
+`book/src/lifting_line/wake.md:243–254`.
+
+**Problem and reasoning.** The code implements the documented blend of absolute old and new
+positions. For the first free row that conflicts with the separately specified fixed first-panel
+length. Start at `x = 0` with the free point at `0.75 m`, translate the wing to `1 m` and keep the
+same direction. At `d = 0.5` the endpoint becomes `(0.75 + 1.75)/2 = 1.25 m`: the panel is only
+`0.25 m` long. A `2 m` translation reverses it. Representing the same translation through the
+reference frame can give a different relative shape. This requires a convention decision.
+
+**Suggested fix.** For the attached panel, damp the direction relative to its attachment, normalize
+with a fallback for opposing or zero directions, and enforce the target length. For downstream
+rows, consider damping departures from undisturbed convection rather than absolute positions.
+Specify whether `d = 1` freezes world positions or relative shape and document any exception for
+the attached row before changing behavior.
+
+**Check.** Repeat the example above and compare equivalent translating-wing and moving-reference
+cases in uniform air, with no fixed external geometry. Compare points relative to the wing and
+induced velocities. Confirm that `d = 0` is unchanged.
+
+### [ ] 7. Reset the dynamic wake startup counter on restart
+
+**Where:** `stormbird/src/lifting_line/simulation/dynamic.rs:162–168,287–309`,
+`wake/dynamic_wake/initialization.rs:32–52` and `wake/dynamic_wake/update_data.rs:158–178`.
+
+**Problem and reasoning.** `restart()` requests initialization and the wake clears strengths and
+velocities, but `number_of_time_steps_completed` survives. The `> 2` gate controls both induction
+at wake points and the startup fallback for `ActualVelocity`. A wake restarted after 100 steps can
+compute induction after its first solve and use it on step two, rather than first computing it at
+the end of step four and using it on step five. The old counter also affects artificial updates.
+
+**Suggested fix.** Reset the counter before the artificial steps in
+`initialize_with_velocity_and_time_step`. Preserve body and wing motion history as intended.
+
+**Check.** Compare the first five steps after restart with a fresh model at identical pose, motion
+and inflow. Enable wake induction and `ActualVelocity`; check the fallback, counter and velocities.
+
+### [ ] 8. Separate induction needed for `ActualVelocity` from induction used for convection
+
+**Where:** `wake/dynamic_wake/settings.rs:99–139`, `wake/dynamic_wake/mod.rs` and
+`wake/dynamic_wake/update_data.rs:232–265,362–375`.
+
+**Problem and reasoning.** With `ActualVelocity` and `ratio_of_wake_affected_by_induced_velocities = 0`,
+rows 0 and 1 still need induction for the first-panel direction. That calculation is intentional.
+However, streaming row 1 into row 2 calls `velocity_at_point`, which adds the same induction to
+convection. With at least three panels this affects a streamed row despite the documented zero
+fraction. The existing range check only verifies where induction is computed, not how it is used.
+
+**Suggested fix.** Track the streamed rows allowed to use induction separately from the larger
+range where it must be computed. Retain both row samples for the first-panel direction. If the
+coupling is intentional, document the zero-ratio exception explicitly instead.
+
+**Check.** After startup, use nonzero induction at row 1 and no damping. At ratio zero, row 2
+should move from old row 1 by freestream relative to the reference frame times `dt` only, while the
+first-panel direction still includes induction. Repeat with a positive ratio covering row 1.
+
+### [ ] 9. Initialize FMU wing-angle history from the initial inputs
+
+**Where:** `FMU/src/lib.rs:439–449,577–584`, `FMU/src/setup.rs:66–87`,
+`stormbird/src/lifting_line/kinematics.rs:84–96,146–159` and
+`stormbird/src/line_force_model/force_calculations.rs:124–140`.
+
+**Problem and reasoning.** The core intentionally differences the first wing angles against the
+builder angles. The FMU describes its inputs as initial settings but applies them after creating
+that history. An initial `30°` instead of the builder's `0°` over `0.01 s` produces `52.36 rad/s`,
+or `52.36 m/s` at a control point `1 m` off-axis. This can occur after model selection or waiting,
+because the waiting branch advances motion before applying control inputs. On-axis points hide it.
+
+**Suggested fix.** If these values are initial conditions, seed only the previous wing angles when
+the initial controls are first applied to each activated model. Preserve transferred body motion.
+Do not reseed on every zero-flow call or suppress real subsequent commands. Leave the core's
+builder convention intact.
+
+**Check.** Compare an off-axis wing initialized through the builder with one initialized through
+FMU inputs. Check startup, waiting and model switching, then command a real angle change and verify
+that the next rate is nonzero and correctly wrapped.
+
+### [ ] 10. Resolve the linear-velocity sign in the apparent-wind helpers
+
+**Where:** `stormbird/src/wind/environment.rs:204–258`.
+
+**Problem and reasoning.** `steady_apparent_wind_velocity_vector_at_location`, its unsteady
+counterpart and `apparent_wind_direction_from_condition_and_linear_velocity` add `linear_velocity`.
+If the argument is the actual body velocity, this is opposite to the main felt-velocity convention.
+Air at `(10, 0, 0)` and a ship at `(−5, 0, 0)` give `5` instead of `15 m/s`. The main lifting-line
+and FMU force paths use the newer subtraction and do not depend on these helpers.
+
+**Suggested fix.** Establish whether existing callers pass ship velocity or its negative. Prefer
+subtracting actual ship velocity consistently. If preserving an additive wind contribution, name
+and document it explicitly and provide a migration path. Apply the azimuth correction in item 3.
+
+**Check.** Compare both vector helpers with the core felt freestream for pure translation, with
+no gusts for the steady comparison. Include crosswind to catch direction errors as well as speed.
+
+### [ ] 11. Preserve input power and internal-state outputs at zero flow
+
+**Where:** `FMU/src/lib.rs:499–511`, `interfaces/fmus/stormbird_fmu_common/src/outputs.rs:43–82`
+and `stormbird/src/line_force_model/input_power.rs:61–78`.
+
+**Problem and reasoning.** The zero-flow branch clears forces and measurements, which also clears
+power and reported internal state. `DirectFromInternalState` and `InterpolateFromInternalState`
+can consume power independently of flow. A constant state of `5000` with the direct model should
+report `5000 W`, not zero. The input was already applied before the early return.
+
+**Suggested fix.** Prefer normal result and measurement generation as part of item 2. If an early
+return remains, compute the applicable power and report the actual active states separately.
+
+**Check.** In calm air without a controller, check per-sail power, total power and state for the
+direct and interpolated models. Ensure unused sail slots still report zero.
+
+### [ ] 12. Account for moving-average timing in FMU motion diagnostics
+
+**Where:** `FMU/src/input_filters.rs:109–118`, `FMU/src/lib.rs:422–432,709–720`,
+`stormbird/src/lifting_line/kinematics.rs:187–206` and `stormath/src/smoothing/moving_average.rs`.
+
+**Problem and reasoning.** Sample-based averages of poses are differenced over the latest raw
+sample interval. For a two-sample window at times `[0, 1, 3] s` and constant heave speed `1 m/s`,
+filtered heights are `[0, 0.5, 2] m`. The final derivative is `(2 − 0.5)/2 = 0.75 m/s` while the
+filtered velocity is `1 m/s`. The residual is `0.25 m/s` for consistent inputs. A filling window
+can also cause this at constant step size. The diagnostic velocity is not itself used for forces.
+
+**Suggested fix.** Decide whether diagnostics should check raw inputs or filtered motion. For raw
+inputs keep a separate unfiltered history. For filtered motion consider a time-based filter or
+track effective window times and align velocities accordingly. Do not substitute filter times for
+physical wake integration intervals. Document any remaining startup or rotation limitations.
+
+**Check.** Use the example above, constant-step startup and a constant-rate rotation. Compare with
+filtering disabled and verify that deliberately inconsistent inputs still produce a residual.
+
+### [ ] 13. Interpolate span-point values using the actual line-element lengths
+
+**Where:** `stormbird/src/line_force_model/geometry.rs:155–199`, `wake/quasi_steady_wake.rs:83–89`
+and `wake/dynamic_wake/update_data.rs:216–229`.
+
+**Problem and reasoning.** The shared point receives the arithmetic mean of neighboring midpoint
+values. This is linear interpolation to the shared endpoint only for equal spacing. For endpoints
+`0, 1, 4` and `u(z) = z`, the control values are `0.5, 2.5`. The mean is `1.5` instead of `1`.
+Rigid-body rotational velocity is linear in position, so this affects wake directions even in
+uniform air. The same mapping is used for chord vectors at span points.
+
+**Suggested fix.** Supply geometry or precomputed weights to the mapping. For adjacent lengths
+`L1, L2`, use `(L2 u1 + L1 u2)/(L1 + L2)` for interpolation along the span. For bent wings,
+consider evaluating known rigid-body velocities directly at span points. Retain the existing
+nearest-value endpoint convention when extrapolation is disabled.
+
+**Check.** Use the unequal straight elements above with a known rotational velocity and compare
+against `ω × x` at the shared point. Include uniform spacing and separate adjacent wings.
+
+### [ ] 14. Clear fixed induction when switching to steady-state strength updating
+
+**Where:** `wake/frozen_wake.rs:240–260,304–327,338–347,375–382`.
+
+**Problem and reasoning.** With `steady_state_strength_update`, the variable influence matrix
+covers the entire strip. `update_fixed_velocities` returns without clearing the previous free-wake
+contribution. Switching a developed dynamic wake to this setting can add old induction of `−2 m/s`
+to a new whole-wake value of `−3 m/s`, yielding `−5 m/s`. Old body-axis values may also be rotated
+again. A model built with this setting from the start has zero buffers and is unaffected.
+
+**Suggested fix.** Zero both fixed self- and other-induced arrays before returning, or make the
+transition explicitly rebuild the frozen wake. If runtime changes are unsupported, enforce that
+rather than silently accepting the change.
+
+**Check.** Switch after nonzero free-wake induction develops. Compare with a newly built frozen
+wake for the same geometry and strengths, including a non-identity body orientation.
+
+## Lower priority — numerical robustness and edge cases
+
+### [ ] 15. Preserve small angles near parallel and antiparallel vectors
+
+**Where:** `stormath/src/spatial_vector/vector_math.rs:66–95`.
+
+**Problem and reasoning.** `acos` of the normalized dot product loses the angle when the cosine
+rounds to `±1`. Against `(1, 0, 0)`, `(1, 1e−9, 0)` can give zero in double precision, as can
+`(1, 1e−4, 0)` in single precision. This affects small angles of attack and measurements near zero.
+
+**Suggested fix.** Use `atan2(|a × b|, a · b)` for the unsigned angle, preserving the zero-vector
+policy and signed-angle convention. Scale inputs where necessary to avoid overflow. This does not
+replace the azimuth projection in item 3.
+
+**Check.** Compare small known angles near zero and π in both precisions. Check signs, exact
+parallel and antiparallel vectors, and zero vectors.
+
+### [ ] 16. Avoid interpreting spanwise projection noise as a flow direction
+
+**Where:** `stormath/src/spatial_vector/vector_math.rs:100–110`, `stormath/src/consts.rs` and
+`stormbird/src/line_force_model/force_calculations.rs:202–223`.
+
+**Problem and reasoning.** Subtracting the projection of `(1, 0, 1)` on a parallel span can leave
+components of order `2.2e−16` in double precision. `MIN_POSITIVE` is the smallest positive normal
+number, not a roundoff tolerance. A residual perpendicular to a y-directed chord can yield an
+angle near `±90°` rather than zero. Direct loading is usually tiny, but stall history or a
+normalized wake direction can retain a large error. Repeated projections can change the residual.
+
+**Suggested fix.** Detect negligible transverse speed relative to the original velocity scale and
+machine epsilon where the original scale is still available. Define safe zero-direction behavior
+for angle and wake callers. Avoid a blanket absolute cutoff that suppresses real low-speed flow.
+
+**Check.** Use exactly spanwise flow along tilted spans and then add a small resolvable transverse
+component. Check both the direct angle helper and the full solver path in both precisions.
+
+### [ ] 17. Reduce cancellation in the non-uniform backward derivative
+
+**Where:** `stormath/src/finite_difference.rs:71–77` and `stormbird/src/lifting_line/kinematics.rs:224–259`.
+
+**Problem and reasoning.** The coefficients are correct, but multiplying absolute velocities by
+large coefficients before subtracting can create acceleration from constant velocity. For `f32`,
+`[1, 1, 1] m/s` with intervals `[2⁻²⁴, 1] s` gives `2 m/s²` in an isolated arithmetic check.
+This is an extreme step ratio, not an ordinary fixed-step error.
+
+**Suggested fix.** Use the equivalent difference form with the current newest and oldest weights:
+
+```rust
+(data[2] - data[1]) * coefficient_newest
+    - (data[1] - data[0]) * coefficient_oldest
+```
+
+**Check.** Identical samples must give zero for finite coefficients. Check a quadratic at unequal
+intervals and the ordinary equal-step case to verify the signs and interval ordering.
+
+### [ ] 18. Normalize large finite rotation axes without overflowing the squared norm
+
+**Where:** `stormath/src/spatial_vector/vector_math.rs:19–45`, `stormath/src/rotation/quaternion.rs:124–137`
+and `stormbird/src/line_force_model/geometry.rs:243–258`.
+
+**Problem and reasoning.** A finite axis `(1e200, 0, 0)` in `f64` has an overflowing squared norm.
+Dividing by infinity produces a zero axis, which can turn a quarter turn into the identity. Finite
+component and nonzero-length checks do not reject an infinite computed length. The equivalent
+single-precision example is `(1e20, 0, 0)`.
+
+**Suggested fix.** Scale by the largest absolute component before normalizing, or use a robust
+norm such as chained `hypot`. Handle zero and non-finite axes explicitly at input boundaries.
+
+**Check.** Rotating `+y` by `π/2` around each scaled x-axis must produce `+z`, as for a unit axis.
+Include a very small finite axis and the documented zero-axis behavior.
+
+### [ ] 19. Clear stale FMU motion diagnostics and the active index after errors
+
+**Where:** `FMU/src/lib.rs:357–384,709–737` and `FMU/README.md:285–295`.
+
+**Problem and reasoning.** `set_error` removes the model and clears shared forces and measurements,
+but leaves calculated linear and angular velocities, consistency residuals and the active model
+index unchanged. Later calls return immediately. This contradicts the documented rule that all
+outputs except `error_code` are zero after an error.
+
+**Suggested fix.** Centralize clearing of all non-error outputs on terminal errors. Keep this
+separate from normal zero-flow handling, where the model and motion remain valid.
+
+**Check.** Produce nonzero diagnostics on a nonzero model index, select an invalid index and verify
+that only `error_code` remains nonzero, including on the following call.
+
+### [ ] 20. Correct optional endpoint extrapolation and handle one-element wings
+
+**Where:** `stormbird/src/line_force_model/geometry.rs:170–196` and
+`stormbird/src/line_force_model/value_mapping.rs:84–101`.
+
+**Problem and reasoning.** With `extrapolate_ends = true`, the helper adds a full midpoint-to-midpoint
+difference. On a uniform grid the endpoint is only half that distance away. Values `0.5, 1.5` at
+those positions give `−0.5` at zero instead of `0`. A one-element wing has no second midpoint;
+neighbor indexing can read another wing or panic. The reviewed lifting-line wake calls use `false`.
+
+**Suggested fix.** Use the actual endpoint and midpoint distances from item 13 on both ends.
+For one element, return its value at both endpoints or reject extrapolation explicitly. Never
+index outside the current wing range.
+
+**Check.** Extrapolate a linear field on uniform and unequal elements. Include a single-element
+wing alone and between two other wings with distinct values.
+
+## Design and documentation questions, not additional confirmed bugs
+
+1. **`ActualVelocity` time levels.** `wake/dynamic_wake/update_data.rs` combines current freestream
+   sampled at the old points, previous induction and current body motion. This is intentional in
+   [motion_rework.md](motion_rework.md) (step 5). Clarify `book/src/lifting_line/wake.md:249`
+   rather than changing the algorithm to use an entirely previous-step velocity.
+2. **Controller `start_time`.** The first update is unconditional by design; see
+   `book/src/utils/control_system.md:121`. Decide whether the first update after the hold should
+   receive a rate allowance for the entire waiting period. This differs from item 4.
+3. **Controller speed convention.** `stormbird/src/controller/input.rs` measures full speed on the
+   freestream path, while the result path sees section-plane speed. For a vertical sail with
+   `(10, 0, 5)` and no induction this is `11.18` versus `10 m/s`. Decide which quantity each path
+   should measure during the planned controller review. Do not change it accidentally in item 1.
+4. **Gyroscopic moment for a tilted local rotation axis.** The body-only precession rate in
+   `stormbird/src/line_force_model/force_calculations.rs:942–989` is appropriate for a straight
+   rotor turning about its own span. If a local wing rotation can tilt the rotor axis, decide
+   whether to include that precession rate or document the restriction. This extends the model.
