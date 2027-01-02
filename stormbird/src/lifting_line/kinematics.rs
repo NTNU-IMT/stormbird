@@ -282,6 +282,7 @@ fn wrapped_angle_difference(angle: Float, previous: Float) -> Float {
 mod tests {
     use super::*;
 
+    #[cfg(not(feature = "single_precision"))]
     use stormath::rotation::Quaternion;
     use stormath::spatial_vector::SpatialVector;
 
@@ -360,12 +361,15 @@ mod tests {
     /// function, which reconstructed the axis from the rotation matrix, only got the sign wrong
     /// when the rotation was within about 1e-6 of π. The tests are not run in single precision,
     /// where a rotation this close to π cannot be represented.
+    #[cfg(not(feature = "single_precision"))]
     const CLOSE_TO_HALF_TURN: Float = 5e-7;
 
     /// Relative tolerance for the angular velocity close to a half turn
+    #[cfg(not(feature = "single_precision"))]
     const HALF_TURN_TOLERANCE: Float = 1e-9;
 
     /// The finite difference velocity of a tracker at the previous pose, for the current pose
+    #[cfg(not(feature = "single_precision"))]
     fn finite_difference_angular_velocity(
         previous: Pose, current: Pose, time_step: Float
     ) -> SpatialVector {
@@ -381,6 +385,7 @@ mod tests {
         ).body_velocity.angular.raw()
     }
 
+    #[cfg(not(feature = "single_precision"))]
     fn assert_close(actual: SpatialVector, expected: SpatialVector, description: &str) {
         assert!(
             (actual - expected).length() < HALF_TURN_TOLERANCE * expected.length(),
