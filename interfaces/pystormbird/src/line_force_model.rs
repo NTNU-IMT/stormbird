@@ -108,7 +108,7 @@ impl LineForceModel {
 
     #[getter]
     pub fn ctrl_point_spanwise_distance_non_dimensional(&self) -> Vec<f64> {
-        self.data.ctrl_point_spanwise_distance_non_dimensional.clone()
+        self.data.ctrl_point_spanwise_distances.non_dimensional.clone()
     }
 }
 

@@ -62,59 +62,14 @@ impl LineForceModel {
         self.world_geometry = self.body_geometry.transformed(&self.pose, &self.wing_indices);
     }
 
-    /// Updates the distance along the span from the center of each wing to each control point, both
-    /// in dimensional and non-dimensional form
+    /// Updates the distance along the span from the center of each wing to each control point, see
+    /// [`SpanwiseDistances`]
     pub fn update_ctrl_point_spanwise_distance(&mut self) {
-        self.ctrl_point_spanwise_distance = Vec::with_capacity(self.nr_span_lines());
-        self.ctrl_point_spanwise_distance_non_dimensional = Vec::with_capacity(self.nr_span_lines());
-
-        for wing_index in 0..self.wing_indices.len() {
-            let start_point =
-                self.reference_span_lines[self.wing_indices[wing_index].start].start_point;
-
-            let mut previous_point = start_point;
-            let mut previous_distance = 0.0;
-
-            let mut current_wing_span_distance: Vec<Float> = Vec::new();
-
-            for i in self.wing_indices[wing_index].clone() {
-                let line = &self.reference_span_lines[i];
-
-                let increase_in_distance = line.ctrl_point().distance(previous_point);
-                previous_point = line.ctrl_point();
-
-                current_wing_span_distance.push(previous_distance + increase_in_distance);
-
-                previous_distance += increase_in_distance;
-            }
-
-            let end_point = self.reference_span_lines
-                [self.wing_indices[wing_index].clone().last().unwrap()]
-            .end_point;
-
-            let total_distance =
-                current_wing_span_distance.last().unwrap() + end_point.distance(previous_point);
-
-            for &span_distance in &current_wing_span_distance {
-                let relative_distance = span_distance / total_distance;
-
-                self.ctrl_point_spanwise_distance.push(span_distance - 0.5 * total_distance);
-                self.ctrl_point_spanwise_distance_non_dimensional.push(relative_distance - 0.5);
-            }
-        }
-
-        self.ctrl_point_spanwise_distance_circulation_model = 
-            self.ctrl_point_spanwise_distance_non_dimensional.iter().enumerate().map(
-                |(index, value)| {
-                    let wing_index = self.wing_index_from_global(index);
-                        match self.non_zero_circulation_at_ends[wing_index] {
-                            [true, true] => *value, // TODO: consider if this case should behave differently. Not clear how it should be handled....
-                            [true, false] => (value + 0.5) / 2.0,
-                            [false, true] => (value - 0.5) / 2.0,
-                            [false, false] => *value
-                        }
-                }
-            ).collect();
+        self.ctrl_point_spanwise_distances = SpanwiseDistances::new(
+            &self.reference_span_lines,
+            &self.wing_indices,
+            &self.non_zero_circulation_at_ends,
+        );
     }
 
     /// Sets a constant internal state for each wing

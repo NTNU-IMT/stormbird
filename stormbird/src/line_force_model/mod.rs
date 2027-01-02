@@ -33,6 +33,8 @@ pub mod wing_internal_state;
 pub mod added_mass;
 /// Model for the gyroscopic moment from a rotor sail
 pub mod gyroscopic_moment;
+/// The spanwise distance of the control points from the center of each wing
+pub mod spanwise_distance;
 
 pub mod corrections;
 /// Re-exports of commonly used structures, to simplify imports
@@ -57,6 +59,7 @@ use gyroscopic_moment::GyroscopicMoment;
 use builder::single_wing::SingleWing;
 use span_line::*;
 use geometry::{LineGeometry, WingRotationAxis};
+use spanwise_distance::SpanwiseDistances;
 use crate::common_utils::frames::{Body, World, Pose};
 
 use force_calculations::ForceCalculationSettings;
@@ -127,12 +130,10 @@ pub struct LineForceModel {
     /// current pose of the body. Built by
     /// [`update_world_geometry`](LineForceModel::update_world_geometry).
     pub world_geometry: LineGeometry<World>,
-    /// The spanwise distance from the center of each wing for each control point
-    pub ctrl_point_spanwise_distance: Vec<Float>,
-    /// The non-dimensional spanwise distance from the center of each wing for each control point
-    pub ctrl_point_spanwise_distance_non_dimensional: Vec<Float>,
-    /// Effective values for the ctrl point spanwise distance when applying prescribed circulation
-    pub ctrl_point_spanwise_distance_circulation_model: Vec<Float>,
+    /// The spanwise distance from the center of each wing for each control point, in the
+    /// different forms that the calculations use. Computed from the reference geometry when the
+    /// model is built.
+    pub ctrl_point_spanwise_distances: SpanwiseDistances,
     /// Models for estimating the input power for the sails
     pub input_power_models: Vec<InputPowerModel>,
     /// Empirical corrections of the forces on each wing
@@ -184,9 +185,7 @@ impl LineForceModel {
             angle_of_attack_correction: Default::default(),
             body_geometry: LineGeometry::default(),
             world_geometry: LineGeometry::default(),
-            ctrl_point_spanwise_distance: Vec::new(),
-            ctrl_point_spanwise_distance_non_dimensional: Vec::new(),
-            ctrl_point_spanwise_distance_circulation_model: Vec::new(),
+            ctrl_point_spanwise_distances: SpanwiseDistances::default(),
             input_power_models: Vec::new(),
             force_corrections: Vec::new(),
             added_mass: Vec::new(),

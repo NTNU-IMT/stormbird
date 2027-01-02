@@ -113,8 +113,8 @@ impl LineForceModel {
     ) -> Vec<Float> {        
         let mut smoothed_values: Vec<Float> = Vec::with_capacity(noisy_values.len());
         
-        let span_distance = &self.ctrl_point_spanwise_distance;
-        let span_distance_non_dim = &self.ctrl_point_spanwise_distance_non_dimensional;
+        let span_distance = &self.ctrl_point_spanwise_distances.dimensional;
+        let span_distance_non_dim = &self.ctrl_point_spanwise_distances.non_dimensional;
 
         for (wing_index, wing_indices) in self.wing_indices.iter().enumerate() {
             let settings = &smoothing_settings[wing_index];
@@ -233,7 +233,7 @@ impl LineForceModel {
             ))
             .collect();
 
-        let effective_relative_span_distance = &self.ctrl_point_spanwise_distance_circulation_model;
+        let effective_relative_span_distance = &self.ctrl_point_spanwise_distances.circulation_model;
 
         let prescribed_shape_vector = if prescribed_circulation.curve_fit_shape_parameters {
             let mut local_shape_vector = Vec::with_capacity(nr_wings);

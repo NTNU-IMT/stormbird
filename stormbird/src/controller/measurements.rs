@@ -84,7 +84,7 @@ impl SpanwiseMeasurementBuilder {
             )));
         }
 
-        let non_dim_locations = &line_force_model.ctrl_point_spanwise_distance_non_dimensional;
+        let non_dim_locations = &line_force_model.ctrl_point_spanwise_distances.non_dimensional;
 
         let nr_wings = line_force_model.wing_indices.len();
 

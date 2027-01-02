@@ -263,7 +263,7 @@ impl LineForceModel {
 
         self.wing_indices[wing_index].clone().map(|section_index| {
             let span_length = self.body_geometry.span_lines[section_index].length();
-            let non_dim_span_location = self.ctrl_point_spanwise_distance_non_dimensional[section_index];
+            let non_dim_span_location = self.ctrl_point_spanwise_distances.non_dimensional[section_index];
 
             SegmentFlowConditions {
                 angle_of_attack: angles_of_attack[section_index],
@@ -979,7 +979,7 @@ impl LineForceModel {
 
             for i in real_indices() {
                 let revolutions_per_second = self.internal_state[wing_index].value_at(
-                    self.ctrl_point_spanwise_distance_non_dimensional[i]
+                    self.ctrl_point_spanwise_distances.non_dimensional[i]
                 );
 
                 moments[i] = gyroscopic_moment.moment(

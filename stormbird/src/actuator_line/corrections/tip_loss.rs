@@ -77,7 +77,7 @@ impl TipLossCorrection {
     /// the mean value over the span, weighted with the length of each line segment, is the same as
     /// before the correction.
     pub fn apply(&self, circulation_strength: &mut [Float], line_force_model: &LineForceModel) {
-        let non_dim_span_positions = &line_force_model.ctrl_point_spanwise_distance_circulation_model;
+        let non_dim_span_positions = &line_force_model.ctrl_point_spanwise_distances.circulation_model;
 
         for wing_indices in &line_force_model.wing_indices {
             let mut raw_integral = 0.0;
