@@ -285,6 +285,9 @@ fn initial_wing_angles_give_zero_rates() {
             "wing angle rates {:?}, expected {:?}", result.motion.wing_angle_rates, expected_rates
         );
     }
+
+    // The rates are passed on to the force calculations, for the gyroscopic moment
+    assert_eq!(result.force_input.wing_angle_rates, result.motion.wing_angle_rates);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -532,7 +535,7 @@ fn controller_uses_the_stored_axis_and_gyroscopic_moments_use_the_span() {
 
     let angular_velocity = SpatialVector::new(0.1, -0.05, 0.02);
 
-    let moment: SpatialVector = model.sectional_gyroscopic_moments(angular_velocity).iter()
+    let moment: SpatialVector = model.sectional_gyroscopic_moments(angular_velocity, &[]).iter()
         .fold(SpatialVector::default(), |sum, moment| sum + *moment);
 
     let angular_momentum = moment_of_inertia * 2.0 * PI * revolutions_per_second;

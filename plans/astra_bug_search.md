@@ -682,3 +682,10 @@ wing alone and between two other wings with distinct values.
    `stormbird/src/line_force_model/force_calculations.rs:942–989` is appropriate for a straight
    rotor turning about its own span. If a local wing rotation can tilt the rotor axis, decide
    whether to include that precession rate or document the restriction. This extends the model.
+   **Decision (2027-01-02): fixed now (user decision), with the documentation focused on rotor
+   sails.** The spin axis turns with `ω_body + θ̇_k a_k`; the wing angle rates are passed to the
+   force calculations in the new `SectionalForcesInput::wing_angle_rates`. Nothing changes with the
+   default axis along the span. The feature is meant for straight rotor sails spinning around their
+   own axis; the general form is kept in case the use changes. Test
+   `gyroscopic_moment_with_wing_angle_rate` (default axis unchanged; horizontal axis gives
+   `L × (ω + θ̇ a)`), and the rates reach the force input in a dynamic simulation.

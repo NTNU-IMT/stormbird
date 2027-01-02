@@ -67,8 +67,15 @@ pub struct SectionalForcesInput {
     /// The *felt* acceleration at each control point, meaning the acceleration of the fluid from 
     /// the perspective of the wings, **not** the acceleration of the wings themselves.
     pub acceleration: Vec<SpatialVector>,
-    /// The rotational velocity of the entire system. Primarily relevant for gyroscopic effects.
+    /// The angular velocity of the body, in body axes. Used for the gyroscopic moment of rotor
+    /// sails.
     pub rotation_velocity: SpatialVector,
+    /// The rate of change of the local wing angle of each wing (rad/s), around its rotation axis.
+    /// Used, together with the angular velocity of the body, for the gyroscopic moment of rotor
+    /// sails, where it only matters if the rotation axis is not along the span. Empty gives zero
+    /// rates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wing_angle_rates: Vec<Float>,
 }
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]

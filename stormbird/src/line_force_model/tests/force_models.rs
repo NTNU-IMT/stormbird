@@ -17,6 +17,8 @@ use crate::line_force_model::gyroscopic_moment::GyroscopicMoment;
 use crate::section_models::rotating_cylinder::RotatingCylinder;
 use crate::section_models::dynamic_stall::DynamicStallModelBuilder;
 use crate::error::Error;
+use crate::line_force_model::geometry::WingRotationAxis;
+use stormath::frame::{FramePoint, FrameVector};
 
 const CHORD_LENGTH: Float = 2.0;
 const DENSITY: Float = 1.2;
@@ -69,6 +71,7 @@ fn force_input(
         acceleration: vec![acceleration; nr_span_lines],
         // The sectional forces are computed in the body frame. The pose is the identity here.
         rotation_velocity,
+        wing_angle_rates: Vec::new(),
     }
 }
 
@@ -231,6 +234,69 @@ fn gyroscopic_moment() {
             assert_eq!(forces.gyroscopic_moment[i], SpatialVector::default());
         }
     }
+}
+
+#[test]
+/// The spin axis of the rotor turns with the angular velocity of the body plus the rate of the local
+/// wing angle around the rotation axis. With the default axis along the span, the wing angle rate
+/// only turns the rotor around its own axis, and does not change the moment. With a horizontal
+/// rotation axis, e.g., a rotor that is tilted down, the tilting rate gives a moment L × (rate a).
+fn gyroscopic_moment_with_wing_angle_rate() {
+    let moment_of_inertia = 1500.0;
+    let revolutions_per_second = 2.5;
+    let wing_angle_rate = 0.2;
+
+    let angular_momentum = moment_of_inertia * 2.0 * PI * revolutions_per_second *
+        SpatialVector::from([0.0, 0.0, 1.0]);
+
+    let total_moment = |line_force_model: &LineForceModel, rotation_velocity: SpatialVector| {
+        let mut input = force_input(
+            line_force_model, SpatialVector::default(), SpatialVector::default(), rotation_velocity
+        );
+
+        input.wing_angle_rates = vec![wing_angle_rate];
+
+        line_force_model.sectional_forces(&input).integrate_moments(line_force_model)[0].gyroscopic
+    };
+
+    let rotation_velocity = SpatialVector::from([0.1, -0.05, 0.0]);
+
+    // Default axis, along the span
+    let mut line_force_model = build(WingBuilder {
+        gyroscopic_moment: GyroscopicMoment { moment_of_inertia },
+        ..wing_builder(SectionModel::RotatingCylinder(RotatingCylinder::default()))
+    });
+
+    line_force_model.set_internal_state(&[revolutions_per_second]);
+
+    assert_vectors_equal(
+        total_moment(&line_force_model, rotation_velocity),
+        angular_momentum.cross(rotation_velocity)
+    );
+
+    // Horizontal rotation axis through the bottom of the rotor
+    let axis_direction = SpatialVector::from([1.0, 0.0, 0.0]);
+
+    let mut line_force_model = build(WingBuilder {
+        gyroscopic_moment: GyroscopicMoment { moment_of_inertia },
+        rotation_axis: Some(WingRotationAxis {
+            point: FramePoint::origin(),
+            direction: FrameVector::from_raw(2.0 * axis_direction),
+        }),
+        ..wing_builder(SectionModel::RotatingCylinder(RotatingCylinder::default()))
+    });
+
+    line_force_model.set_internal_state(&[revolutions_per_second]);
+
+    assert_vectors_equal(
+        total_moment(&line_force_model, rotation_velocity),
+        angular_momentum.cross(rotation_velocity + wing_angle_rate * axis_direction)
+    );
+
+    assert_vectors_equal(
+        total_moment(&line_force_model, SpatialVector::default()),
+        angular_momentum.cross(wing_angle_rate * axis_direction)
+    );
 }
 
 #[test]

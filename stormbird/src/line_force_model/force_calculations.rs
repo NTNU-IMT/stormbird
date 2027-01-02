@@ -734,6 +734,7 @@ impl LineForceModel {
             dynamic_stall_states,
             acceleration: FrameVector::slice_as_raw(ctrl_point_acceleration).to_vec(),
             rotation_velocity: motion.body_velocity.angular.raw(),
+            wing_angle_rates: motion.wing_angle_rates.clone(),
         }
     }
 
@@ -778,7 +779,9 @@ impl LineForceModel {
             viscous_lift,
             sectional_drag,
             added_mass: self.sectional_added_mass_force(&input.acceleration),
-            gyroscopic_moment: self.sectional_gyroscopic_moments(input.rotation_velocity),
+            gyroscopic_moment: self.sectional_gyroscopic_moments(
+                input.rotation_velocity, &input.wing_angle_rates
+            ),
             total: vec![SpatialVector::default(); self.nr_span_lines()],
         };
 
@@ -935,12 +938,20 @@ impl LineForceModel {
     /// The moment of inertia of a wing is distributed over the line elements in proportion to their
     /// length. Virtual line elements get no moment.
     ///
+    /// The spin axis of the rotor turns with the angular velocity of the body plus the rate of the
+    /// local wing angle around the wing rotation axis. For a rotor sail, the rotation axis is along
+    /// the span by default, so the wing angle only turns the rotor around its own axis, which gives
+    /// no moment.
+    ///
     /// # Arguments
     /// * `rotation_velocity` - the angular velocity of the body, in body axes. The moments are in
     ///   body axes.
+    /// * `wing_angle_rates` - the rate of change of the local wing angle of each wing. Empty gives
+    ///   zero rates.
     pub fn sectional_gyroscopic_moments(
         &self, 
-        rotation_velocity: SpatialVector
+        rotation_velocity: SpatialVector,
+        wing_angle_rates: &[Float],
     ) -> Vec<SpatialVector> {
         let span_line_vectors = self.body_span_line_vectors();
 
@@ -961,6 +972,11 @@ impl LineForceModel {
                 continue;
             }
 
+            let wing_angle_rate = wing_angle_rates.get(wing_index).copied().unwrap_or(0.0);
+
+            let axis_rotation_velocity = rotation_velocity +
+                wing_angle_rate * self.wing_rotation_axes[wing_index].direction.raw().normalize();
+
             for i in real_indices() {
                 let revolutions_per_second = self.internal_state[wing_index].value_at(
                     self.ctrl_point_spanwise_distance_non_dimensional[i]
@@ -970,7 +986,7 @@ impl LineForceModel {
                     span_line_vectors[i].length() / span,
                     revolutions_per_second,
                     span_line_vectors[i].normalize(),
-                    rotation_velocity
+                    axis_rotation_velocity
                 );
             }
         }
