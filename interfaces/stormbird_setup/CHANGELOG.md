@@ -2,7 +2,7 @@
 
 This file contains an overview of the changes made to stormbird_setup, the Python library for setting up Stormbird models. See the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the underlying models.
 
-## 0.15.0 - unreleased
+## 0.15.0 - 2027-01-02
 ### Breaking changes
 - `LiftingLineFmuParameters` is renamed to `LiftingLineDynamicFmuParameters`, for the dynamic lifting line FMU, `StormbirdLiftingLineDynamic`, as the lifting line FMU is split into a dynamic and a steady FMU in version 0.15.0. The `steady_state` and `steady_state_optimize_loading` fields are removed (the steady state mode is the separate steady FMU, see the new `LiftingLineSteadyFmuParameters` below), and so is the check that the steady state mode uses quasi-steady settings.
 - The `use_motion_velocity`, `motion_velocity_in_body_fixed_frame` and `use_motion_velocity_linear_as_freestream` fields of `LiftingLineDynamicFmuParameters` are removed, as in the dynamic lifting line FMU 0.15.0, where the velocity inputs are always used, in body axes, and the linear velocity input is always the velocity of the ship (its horizontal part is the velocity of the reference frame, and the only translation is the heave input).
