@@ -249,8 +249,10 @@ impl WingRotationAxis {
         }
     }
 
-    /// Checks that the point and the direction are finite, and that the direction has a non-zero
-    /// length.
+    /// Checks that the point and the direction are finite, and that the direction has a finite,
+    /// non-zero length. The length is checked as computed, so that a direction with huge or tiny
+    /// components, where the squared length overflows or underflows, is also rejected, rather than
+    /// normalized to a zero vector.
     pub fn check(&self) -> Result<(), Error> {
         let point = self.point.raw();
         let direction = self.direction.raw();
@@ -263,7 +265,9 @@ impl WingRotationAxis {
             )));
         }
 
-        if !is_finite([direction[0], direction[1], direction[2]]) || direction.length() == 0.0 {
+        let length = direction.length();
+
+        if !is_finite([direction[0], direction[1], direction[2]]) || !(length > 0.0 && length.is_finite()) {
             return Err(Error::invalid_input(format!(
                 "The direction of the wing rotation axis must be finite and have a non-zero \
                 length, but is {:?}", direction

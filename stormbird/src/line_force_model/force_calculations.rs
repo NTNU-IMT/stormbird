@@ -59,7 +59,6 @@ use super::*;
 
 use serde::{Serialize, Deserialize};
 
-use stormath::consts::MIN_POSITIVE;
 
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -203,24 +202,14 @@ impl LineForceModel {
         let geometry = &self.body_geometry;
 
         let angles_of_attack = (0..velocity.len()).map(|index| {
-            let span_direction = geometry.span_lines[index].direction().raw();
-
-            let velocity_in_section_plane = velocity[index].project_on_plane(span_direction);
-
-            // The chord vector is projected as well, so that a chord that is not normal to the
-            // span line, e.g., a horizontal chord on a raked span line, is measured in the same
-            // plane as the velocity
-            let chord_in_section_plane = geometry.chord_vectors[index].raw()
-                .project_on_plane(span_direction);
-
-            if velocity_in_section_plane.length() > MIN_POSITIVE {
-                chord_in_section_plane.signed_angle_between(
-                    velocity_in_section_plane,
-                    span_direction
-                )
-            } else {
-                0.0
-            }
+            // Both the velocity and the chord vector are projected onto the plane normal to the
+            // span line, so that a chord that is not normal to the span line, e.g., a horizontal
+            // chord on a raked span line, is measured in the same plane as the velocity. The angle
+            // is computed with atan2, which keeps small angles
+            geometry.chord_vectors[index].raw().signed_angle_around_axis(
+                velocity[index],
+                geometry.span_lines[index].direction().raw()
+            )
         }).collect();
 
         match &self.angle_of_attack_correction {

@@ -343,6 +343,26 @@ fn the_span_velocity_does_not_change_the_angle_of_attack() {
 }
 
 #[test]
+/// Small angles of attack are kept, in both precisions, also with a span velocity. With the arc
+/// cosine of the normalized dot product, angles below about 1e-4 rad were zero in single precision.
+fn small_angles_of_attack_are_kept() {
+    let line_force_model = build(wing_builder(SectionModel::SingleElementFoil(Foil::default())));
+
+    let nr_span_lines = line_force_model.nr_span_lines();
+
+    for angle in [-1e-3 as Float, -1e-5, 1e-6, 1e-4, 1e-2] {
+        let velocity = SpatialVector::new(20.0 * angle.cos(), 20.0 * angle.sin(), 3.0);
+
+        for calculated in line_force_model.angles_of_attack(&vec![velocity; nr_span_lines]) {
+            assert!(
+                (calculated - angle).abs() < 10.0 * Float::EPSILON * angle.abs(),
+                "angle {}: {}", angle, calculated
+            );
+        }
+    }
+}
+
+#[test]
 /// The chord vector is projected onto the plane normal to the span line, in the same way as the
 /// velocity, so that a chord that is not normal to the span line, e.g., a horizontal chord on a
 /// raked span line, does not change the angle of attack.

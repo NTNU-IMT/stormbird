@@ -430,6 +430,15 @@ fn invalid_rotation_axis_gives_an_error() {
             point: FramePoint::new(0.0, Float::INFINITY, 0.0),
             direction: FrameVector::new(0.0, 0.0, 1.0),
         },
+        // Finite components, but the squared length overflows or underflows
+        WingRotationAxis {
+            point: FramePoint::origin(),
+            direction: FrameVector::new(0.0, 0.0, 0.5 * Float::MAX),
+        },
+        WingRotationAxis {
+            point: FramePoint::origin(),
+            direction: FrameVector::new(0.0, 0.0, Float::MIN_POSITIVE),
+        },
     ];
 
     for axis in invalid_axes {

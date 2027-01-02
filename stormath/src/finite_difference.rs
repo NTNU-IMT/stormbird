@@ -53,6 +53,11 @@ where T:
 ///
 /// For equal step sizes, this is the same as [`first_derivative_second_order_backward`].
 ///
+/// As the middle coefficient is the sum of the other two, the derivative is computed in the
+/// equivalent form `c2 (f2 − f1) − c0 (f1 − f0)`, with the differences taken first. This gives
+/// exactly zero for constant data, and avoids the round-off from subtracting large products of
+/// nearly equal values, e.g., in single precision or with very different step sizes.
+///
 /// # Arguments
 /// * `data` - The data to calculate the derivative on, `[f0, f1, f2]`. The last element is the
 ///   newest data point, while the first is the oldest data point.
@@ -71,10 +76,9 @@ where T:
     let [h1, h2] = step_sizes;
 
     let coefficient_newest = (2.0 * h2 + h1) / (h2 * (h1 + h2));
-    let coefficient_middle = (h1 + h2) / (h1 * h2);
     let coefficient_oldest = h2 / (h1 * (h1 + h2));
 
-    data[2] * coefficient_newest - data[1] * coefficient_middle + data[0] * coefficient_oldest
+    (data[2] - data[1]) * coefficient_newest - (data[1] - data[0]) * coefficient_oldest
 }
 
 /// Calculates the double derivative based on the data using a backwards finite difference scheme.
@@ -215,6 +219,27 @@ mod tests {
             assert!(
                 (derivative - df(t2)).abs() < tolerance,
                 "step sizes {:?}: {} vs {}", step_sizes, derivative, df(t2)
+            );
+        }
+    }
+
+    #[test]
+    /// Constant data gives exactly zero, also for very different step sizes and in single precision
+    fn non_uniform_is_zero_for_constant_data() {
+        use crate::spatial_vector::SpatialVector;
+
+        let step_sizes = [[0.1, 0.1], [0.013, 0.007], [0.05, 0.001], [(2.0 as Float).powi(-24), 1.0]];
+
+        for step_sizes in step_sizes {
+            for value in [1.0, 10.0, 13.37, 21.3] {
+                assert_eq!(first_derivative_second_order_backward_non_uniform(&[value; 3], step_sizes), 0.0);
+            }
+
+            let velocity = SpatialVector::new(13.37, -21.3, 0.7);
+
+            assert_eq!(
+                first_derivative_second_order_backward_non_uniform(&[velocity; 3], step_sizes),
+                SpatialVector::default()
             );
         }
     }

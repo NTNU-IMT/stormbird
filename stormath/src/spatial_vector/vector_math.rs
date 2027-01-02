@@ -62,21 +62,18 @@ impl SpatialVector {
     }
 
     #[inline(always)]
-    /// Returns the absolute value of the angle between two vectors
+    /// Returns the absolute value of the angle between two vectors, in [0, π]. Zero if one of the
+    /// vectors is zero.
+    ///
+    /// Computed as `atan2(|a × b|, a · b)`, which is accurate for all angles. The arc cosine of
+    /// the normalized dot product loses small angles close to zero and π, where the cosine rounds
+    /// to ±1, e.g., angles below about 1e-4 rad become zero in single precision.
     pub fn absolute_angle_between(self, rhs: Self) -> Float {
-        let self_len_sq = self.length_squared();
-        let rhs_len_sq = rhs.length_squared();
-
-        if self_len_sq == 0.0 || rhs_len_sq == 0.0 {
+        if self.length_squared() == 0.0 || rhs.length_squared() == 0.0 {
             return 0.0;
         }
 
-        let cosine_value = self.dot(rhs) / (self_len_sq * rhs_len_sq).sqrt();
-
-        // Correct for potential floating point errors
-        let clipped_cosine_value = cosine_value.clamp(-1.0, 1.0);
-
-        clipped_cosine_value.acos()
+        self.cross(rhs).length().atan2(self.dot(rhs))
     }
 
     #[inline(always)]
@@ -229,6 +226,44 @@ mod tests {
 
             assert!((result - angle).abs() < tolerance, "angle {}, result {}", angle, result);
         }
+    }
+
+    #[test]
+    /// Small angles close to zero and π are kept, in both precisions, and the absolute and the
+    /// signed angles agree
+    fn small_angles_close_to_zero_and_pi() {
+        let axis = SpatialVector::new(0.0, 0.0, 1.0);
+
+        for angle in [1e-9 as Float, 1e-6, 1e-4, 1e-3, 0.1] {
+            // Close to π, the result can only be as accurate as π itself
+            let near_zero = (angle, 1.0, 10.0 * Float::EPSILON * angle);
+            let near_pi = (PI - angle, -1.0, 10.0 * Float::EPSILON * PI);
+
+            for ((expected, x_sign, tolerance), sign) in [
+                (near_zero, 1.0), (near_pi, 1.0), (near_zero, -1.0), (near_pi, -1.0)
+            ] {
+                let velocity = SpatialVector::new(
+                    x_sign * 20.0 * angle.cos(), sign * 20.0 * angle.sin(), 0.0
+                );
+
+                let absolute = x().absolute_angle_between(velocity);
+                let signed = x().signed_angle_between(velocity, axis);
+
+                assert!((absolute - expected).abs() < tolerance, "{} vs {}", absolute, expected);
+                assert!((signed - sign * expected).abs() < tolerance, "{} vs {}", signed, sign * expected);
+            }
+        }
+    }
+
+    #[test]
+    fn absolute_angle_between_edge_cases() {
+        let zero = SpatialVector::default();
+
+        assert_eq!(x().absolute_angle_between(3.0 * x()), 0.0);
+        assert_eq!(x().absolute_angle_between(-3.0 * x()), PI);
+        assert_eq!(x().absolute_angle_between(zero), 0.0);
+        assert_eq!(zero.absolute_angle_between(x()), 0.0);
+        assert_angle(x().absolute_angle_between(SpatialVector::new(0.0, -2.0, 0.0)), 0.5 * PI);
     }
 
     #[test]

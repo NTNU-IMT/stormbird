@@ -33,6 +33,8 @@ This file contains an overview of the changes made to Stormath, the mathematical
 
 ### Bug fixes
 - `GaussianSmoothing::number_of_end_insertions` uses the smaller of the spacings at the two ends of the data, so that the inserted points cover four smoothing lengths at both ends. Before, the spacing at the start was used for both ends, so data with a smaller spacing at the end got too few inserted points there. The result is unchanged for data with the same spacing at both ends.
+- `SpatialVector::absolute_angle_between`, and therefore `signed_angle_between`, computes the angle as `atan2(|a × b|, a · b)`. Before, it used the arc cosine of the normalized dot product, which loses small angles close to zero and π, where the cosine rounds to ±1: in single precision, angles below about 1e-4 rad were zero, and an angle of 1e-3 rad was about 2 % wrong. In double precision, the error was below about 1e-8 rad.
+- `first_derivative_second_order_backward_non_uniform` computes the derivative from the differences of the data, `c2 (f2 − f1) − c0 (f1 − f0)`, which is the same scheme. Constant data now gives exactly zero; before, the round-off from subtracting the large products gave, e.g., up to about 7e-4 for a constant value of 20 in single precision with unequal step sizes.
 
 ## 0.5.1 - 2026-11-27
 ### Bug fixes

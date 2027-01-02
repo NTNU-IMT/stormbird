@@ -486,7 +486,14 @@ nearest-value endpoint convention when extrapolation is disabled.
 **Check.** Use the unequal straight elements above with a known rotational velocity and compare
 against `ω × x` at the shared point. Include uniform spacing and separate adjacent wings.
 
-### [ ] 14. Clear fixed induction when switching to steady-state strength updating
+### [x] 14. Clear fixed induction when switching to steady-state strength updating
+
+**Decision (2027-01-02): not a bug, closed without changes.** The setting is copied from the
+builder when the wake is built and never changed afterwards: no code, interface (pystormbird,
+cstormbird, FMUs, actuator line) or serialization changes it on a wake in use. Each mode is
+consistent from the start (fixed velocities recomputed in world axes each step, or zero for the
+whole run), so there is no stale or doubly rotated induction. Only direct mutation of the public
+fields of a running simulation could trigger it, which is not a supported use.
 
 **Where:** `wake/frozen_wake.rs:240–260,304–327,338–347,375–382`.
 
@@ -505,7 +512,14 @@ wake for the same geometry and strengths, including a non-identity body orientat
 
 ## Lower priority — numerical robustness and edge cases
 
-### [ ] 15. Preserve small angles near parallel and antiparallel vectors
+### [x] 15. Preserve small angles near parallel and antiparallel vectors
+
+**Decision (2027-01-02): confirmed (single precision) and fixed.** Measured: in f32, angles below
+about 1e-4 rad gave zero and 1e-3 rad was 2.3 % wrong; in f64 the error was below 1e-8 rad.
+`absolute_angle_between` uses `atan2(|a × b|, a · b)`, and `angles_of_attack` uses
+`signed_angle_around_axis` (the same projection, with atan2). Tests in both precisions: small angles
+near 0 and π, signs, parallel, antiparallel and zero vectors, and small angles of attack with a span
+velocity. No reference case changed.
 
 **Where:** `stormath/src/spatial_vector/vector_math.rs:66–95`.
 
@@ -520,7 +534,15 @@ replace the azimuth projection in item 3.
 **Check.** Compare small known angles near zero and π in both precisions. Check signs, exact
 parallel and antiparallel vectors, and zero vectors.
 
-### [ ] 16. Avoid interpreting spanwise projection noise as a flow direction
+### [x] 16. Avoid interpreting spanwise projection noise as a flow direction
+
+**Decision (2027-01-02): not a bug in practice, closed without changes.** Confirmed that flow
+exactly along a tilted span leaves a residual of about 3e-16 (f64) or 1e-7 (f32) of the velocity,
+and an arbitrary angle. But the circulation and forces scale with the in-plane speed, so they are
+effectively zero; zero velocity and flow along an exactly vertical span give an exact zero; and the
+case needs a freestream exactly along a tilted span. The behaviour is documented on
+`signed_angle_around_axis` (item 3). A tolerance would add a threshold policy for a case that does
+not occur.
 
 **Where:** `stormath/src/spatial_vector/vector_math.rs:100–110`, `stormath/src/consts.rs` and
 `stormbird/src/line_force_model/force_calculations.rs:202–223`.
@@ -538,7 +560,14 @@ for angle and wake callers. Avoid a blanket absolute cutoff that suppresses real
 **Check.** Use exactly spanwise flow along tilted spans and then add a small resolvable transverse
 component. Check both the direct angle helper and the full solver path in both precisions.
 
-### [ ] 17. Reduce cancellation in the non-uniform backward derivative
+### [x] 17. Reduce cancellation in the non-uniform backward derivative
+
+**Decision (2027-01-02): confirmed (small) and fixed.** Measured for constant data of 10–21: about
+1e-13 in f64, and 1e-5 to 7e-4 in f32 with ordinary steps (under 0.5 N with the added mass of a large
+wing). The derivative uses the algebraically identical difference form
+`c2 (f2 − f1) − c0 (f1 − f0)`, since `c1 = c2 + c0`. Test: constant scalars and vectors give exactly
+zero for several step sizes, including the extreme ratio; the quadratic, equal-step and order tests
+still pass.
 
 **Where:** `stormath/src/finite_difference.rs:71–77` and `stormbird/src/lifting_line/kinematics.rs:224–259`.
 
@@ -557,7 +586,12 @@ This is an extreme step ratio, not an ordinary fixed-step error.
 **Check.** Identical samples must give zero for finite coefficients. Check a quadratic at unequal
 intervals and the ordinary equal-step case to verify the signs and interval ordering.
 
-### [ ] 18. Normalize large finite rotation axes without overflowing the squared norm
+### [x] 18. Normalize large finite rotation axes without overflowing the squared norm
+
+**Decision (2027-01-02): not a bug in practice; one validation added.** Overflow needs components
+above about 1e154 (f64) or 1.8e19 (f32), far from axes in metres. No robust norm. `WingRotationAxis::check`
+rejects a direction whose computed length is not finite and positive, so a user-given axis cannot
+silently become the identity rotation. Test: added to `invalid_rotation_axis_gives_an_error`.
 
 **Where:** `stormath/src/spatial_vector/vector_math.rs:19–45`, `stormath/src/rotation/quaternion.rs:124–137`
 and `stormbird/src/line_force_model/geometry.rs:243–258`.
