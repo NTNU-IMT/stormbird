@@ -194,7 +194,7 @@ Each line element gets one horseshoe vortex, which consists of five vortex lines
 2) Two short *elbow vortices*, one at each end of the bound vortex, going in the direction of the wake but normal to the bound vortex. Their length is 0.15 times the local chord length.
 3) Two trailing vortices, going from the end of the elbow vortices in the direction of the wake.
 
-The direction of the trailing vortices is the velocity felt by the wing at each end of the line element, i.e., the freestream velocity plus the velocity due to the motion of the wing. The induced velocities are not included, so the wake is straight. The length of the trailing vortices is given by the `wake_length_factor`, as a factor times the average chord length of all line elements. The default value is 100.0, which approximates a wake that extends infinitely far downstream.
+The direction of the trailing vortices is the velocity felt by the wing at each end of the line element, i.e., the freestream velocity plus the velocity due to the motion of the wing. The induced velocities are not included, so the wake is straight. The length of the trailing vortices is given by the `wake_length_factor`, as a factor times the mean chord length of all line elements, i.e., their total area divided by their total length. The default value is 100.0, which approximates a wake that extends infinitely far downstream.
 
 The `symmetry_condition` and `viscous_core_length` are explained [above](#settings-shared-by-both-wake-models).
 
@@ -237,7 +237,7 @@ pub struct DynamicWakeBuilder {
 }
 ```
 
-Several of the lengths are given relative to a *representative chord length*, which is the average chord length of all line elements in the line force model.
+Several of the lengths are given relative to a *representative chord length*, which is the mean chord length of all line elements in the line force model, i.e., their total area divided by their total length.
 
 #### Resolution and geometry
 - `nr_panels_per_line_element`: The number of panels in the streamwise direction behind each line element. Must be at least 2. Together with the time step and the velocity, this determines the length of the wake, as explained above. The computational cost increases with the number of panels.

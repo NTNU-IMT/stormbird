@@ -75,8 +75,7 @@ impl QuasiSteadyWake {
 
         let span_lines = &line_force_model.world_geometry.span_lines;
 
-        let average_chord_length = line_force_model.chord_lengths.iter().sum::<Float>() /
-            (nr_span_lines as Float);
+        let average_chord_length = line_force_model.average_chord_length();
 
         let wake_length = self.settings.wake_length_factor * average_chord_length;
 

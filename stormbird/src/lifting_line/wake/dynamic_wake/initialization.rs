@@ -75,14 +75,23 @@ impl DynamicWake {
     ) {
         let nr_panels_per_line_element = self.indices.nr_panels_per_line_element;
 
-        let chord_vectors = FrameVector::slice_as_raw(&line_force_model.world_geometry.chord_vectors_at_span_points);
+        // The mean chord direction, with the chord vectors of the line elements weighted with
+        // their line lengths, the same as in LineForceModel::average_chord_length
+        let mut chord_vector_sum = SpatialVector::default();
+        let mut total_length = 0.0;
 
-        let average_chord_vector = chord_vectors.iter()
-            .sum::<SpatialVector>() / chord_vectors.len() as Float;
+        for (chord_vector, span_line) in line_force_model.world_geometry.chord_vectors.iter()
+            .zip(&line_force_model.world_geometry.span_lines)
+        {
+            let line_length = span_line.length();
 
-        let average_chord_length = average_chord_vector.length();
+            chord_vector_sum += chord_vector.raw() * line_length;
+            total_length += line_length;
+        }
 
-        let wake_length = relative_length_factor * average_chord_length;
+        let average_chord_vector = chord_vector_sum / total_length;
+
+        let wake_length = relative_length_factor * line_force_model.average_chord_length();
 
         let time_step = 1.0;
         // The wake is built along the chord direction, with one panel length per time step

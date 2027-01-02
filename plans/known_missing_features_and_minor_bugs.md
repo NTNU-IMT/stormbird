@@ -87,6 +87,22 @@ fixed, and mention the fix in the change log.
   separately by the user, with `non_zero_circulation_at_ends` in the wing builder (the complete
   sail model builder in stormbird_setup detects it from the position).
 
+## Line force model
+
+- **The circulation smoothing assumes equal line lengths.** Found when the line force model was
+  checked for equal-length assumptions (0.15.0), and left for later:
+  - `CubicPolynomialSmoothing` fits the polynomials over a window of element indices
+    (Savitzky–Golay type), which assumes equal spacing along the span. With line elements of
+    different lengths, the fit is not a least-squares fit in the spanwise coordinate. Fix idea: a
+    local least-squares fit with the actual spanwise positions of the control points (the same
+    result as today for equal spacing).
+  - `GaussianSmoothing` is a kernel average (Nadaraya–Watson), where each control point has the
+    same weight, so regions with many short line elements count more than regions with few long
+    ones. Fix idea: weight each point with its line length. This also changes the results for equal
+    lengths, as the points inserted at the ends use half the spacing
+    (`delta_x_factor_end_insertions = 0.5`), so the end insertions need a weight too. Needs a
+    decision on whether the change in results for equal lengths is acceptable.
+
 ## Inflow corrections
 
 - **`InflowCorrectionsSingleDirection.from_simulation_result` double counts the translation of a

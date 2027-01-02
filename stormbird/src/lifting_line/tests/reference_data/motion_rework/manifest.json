@@ -104,6 +104,12 @@
       "plan": "astra_bug_search",
       "step": 13,
       "reason": "The values at the span points (here the wake direction of the quasi-steady wake) are interpolated from the control points with the lengths of the line elements, instead of as the average of the two neighbours. The kinked wing has line elements of about 1.67 m and 1.33 m on either side of the kink, where the interpolation changed. The forces changed by about 5e-5 of their scale."
+    },
+    {
+      "file": "qs_raked_and_straight_wings_roll_finite_difference.json",
+      "plan": "astra_bug_search",
+      "step": 13,
+      "reason": "The average chord length, which sets the length of the quasi-steady wake, is the total area of the line elements divided by their total length, instead of the plain average of the chord lengths. The raked wing has longer line elements than the straight wing. The forces changed by about 4e-9 of their scale."
     }
   ]
 }

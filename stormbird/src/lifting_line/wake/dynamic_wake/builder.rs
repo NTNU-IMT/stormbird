@@ -225,8 +225,7 @@ impl DynamicWakeBuilder {
 
         let zero_velocity_at_points = vec![SpatialVector::default(); indices.nr_points()];
 
-        let representative_chord_length = line_force_model.chord_lengths.iter().copied()
-            .sum::<Float>() / line_force_model.chord_lengths.len() as Float;
+        let representative_chord_length = line_force_model.average_chord_length();
 
         let mut wake = DynamicWake {
             indices,

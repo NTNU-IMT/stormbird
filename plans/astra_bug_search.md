@@ -454,16 +454,15 @@ Audit, checked and fine: the spanwise distances of the control points (actual di
 forces, added mass, input power and gyroscopic moment (per-element areas/lengths), the force
 corrections, and `interpolate_values_to_spanwise_location` (actual distances).
 
-Audit, found but not changed (need a decision, or more than a small fix):
+Audit, found later:
 - `LineForceModel::average_chord_length`, the dynamic wake `representative_chord_length` and the
-  quasi-steady wake's average chord are plain means over the elements. The standard mean chord is
-  length-weighted (area / span). Changing it would also change models with wings whose element
-  lengths differ between wings, even if each wing is uniform.
-- The cubic polynomial circulation smoothing is an index-based window (Savitzky–Golay type), which
-  assumes equal spacing. A non-uniform version needs a local least-squares fit.
-- The Gaussian circulation smoothing is a Nadaraya–Watson kernel average, which weights dense
-  regions more. Length weights would change results even for equal lengths, as the end padding
-  uses half the spacing (`delta_x_factor_end_insertions = 0.5`).
+  quasi-steady wake's average chord were plain averages over the elements. Fixed (2027-01-02, user
+  decision): the mean chord is the total area divided by the total length, used by both wakes and
+  the actuator line corrections; the dynamic wake built before the first step weights the chord
+  vectors with the line lengths. Regenerated `qs_raked_and_straight_wings_roll_finite_difference`
+  (about 4e-9 of the forces). Test `average_chord_length_is_the_area_divided_by_the_span`.
+- The cubic polynomial and Gaussian circulation smoothing assume equal spacing. Moved to
+  `known_missing_features_and_minor_bugs.md` (user decision, 2027-01-02).
 
 Tests: `line_force_model/tests/unequal_line_lengths.rs` (Astra's example, extrapolation, separate
 and single-element wings, `ω × x` and a linear chord on a wing with lengths 1, 3, 3, 3, the

@@ -174,3 +174,22 @@ fn prescribed_circulation_keeps_the_span_integral() {
         "span integral {}, expected {}", span_integral(&prescribed), expected
     );
 }
+
+#[test]
+/// The mean chord length is the area divided by the span. The chord length `c(z) = 2 − 0.1 z` on
+/// the wing from z = 0 to z = 10 gives the area 15 and the mean chord 1.5. The plain average of the
+/// chord lengths of the four line elements would be 1.575. The dynamic wake uses the same length
+/// as its representative chord length.
+fn average_chord_length_is_the_area_divided_by_the_span() {
+    let model = wing_with_unequal_line_lengths();
+
+    let tolerance = crate::test_utils::tolerance(1e-12, 1e-6);
+
+    assert!((model.average_chord_length() - 1.5).abs() < tolerance, "{}", model.average_chord_length());
+
+    let wake = crate::lifting_line::wake::dynamic_wake::builder::DynamicWakeBuilder::default()
+        .build(&model)
+        .unwrap();
+
+    assert!((wake.representative_chord_length - 1.5).abs() < tolerance);
+}

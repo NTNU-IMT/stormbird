@@ -270,9 +270,21 @@ impl LineForceModel {
         panic!("Line element index not found. The span point index is not part of any wing")
     }
 
-    /// The average chord length of all line elements in the model
+    /// The mean chord length of all line elements in the model, i.e., the total area of the line
+    /// elements (chord length times line length) divided by their total length. Elements that are
+    /// longer therefore count more.
     pub fn average_chord_length(&self) -> Float {
-        self.chord_lengths.iter().sum::<Float>() / self.chord_lengths.len() as Float
+        let mut total_area = 0.0;
+        let mut total_length = 0.0;
+
+        for (chord_length, span_line) in self.chord_lengths.iter().zip(&self.body_geometry.span_lines) {
+            let line_length = span_line.length();
+
+            total_area += chord_length * line_length;
+            total_length += line_length;
+        }
+
+        total_area / total_length
     }
 
     /// Finds the wing index from the global index of a line element.
