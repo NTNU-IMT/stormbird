@@ -53,6 +53,7 @@ This file contains an overview of the changes made to pystormbird, the Python in
 - The examples use the lifting line simulation class of their mode. The quasi-steady cases in `rotor_sails/deybach_wind_tunnel`, `wing_sails/single_element` and `suction_sails/turbosail` use `SimulationSteady.solve`, and the time-domain examples use `SimulationDynamic`. `wing_sails/interaction`, which has no motion, is also steady, with `set_pose` and the iterative solver set explicitly (the default of the steady mode is the linearized solver); the force coefficients agree with the earlier time steps to about 1e-4.
 - The package has a `py.typed` marker, so type checkers such as mypy use the type stubs in code that imports pystormbird. `__dict__` of the section models is declared as an attribute in the stubs, as a read-only property is rejected by mypy.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
+- Updated the PyO3 dependency to version 0.30 (from 0.28), which among other things fixes a possible memory leak of Python classes defined in Rust, and the pythonize dependency to version 0.30. Building from source now requires maturin 1.17 or newer.
 
 ## 0.14.0 - 2026-12-07
 ### Breaking changes

@@ -22,7 +22,7 @@ use crate::error::to_py_err;
 use crate::line_force_model::LineForceModel;
 use crate::result_structs::AppliedMotion;
 
-#[pyclass(skip_from_py_object)]
+#[pyclass]
 #[derive(Clone)]
 /// Empirical corrections of a velocity field around a set of sails, for the disturbances from a
 /// ship, e.g., from the deck and the superstructure.
