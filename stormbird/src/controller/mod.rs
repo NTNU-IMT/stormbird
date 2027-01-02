@@ -24,7 +24,6 @@ pub mod output;
 pub mod measurements;
 /// Moving average filter for the input to the controller
 pub mod input_filter;
-/// Set points for the controller
 pub mod set_points;
 /// Re-exports of commonly used structures, to simplify imports
 pub mod prelude;

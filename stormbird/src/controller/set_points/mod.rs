@@ -5,17 +5,17 @@
 //! Set points for the controller, for each sail.
 //!
 //! The set points are given with the mode-independent
-//! [`ControllerSetPointsBuilder`](crate::controller::set_points::ControllerSetPointsBuilder), which
+//! [`ControllerSetPointsBuilder`], which
 //! is what is serialized, and built into
 //! [`ControllerSetPoints<M>`](crate::controller::set_points::ControllerSetPoints) in a
 //! [simulation mode](crate::common_utils::simulation_mode). The settings that are only used in a
-//! time-domain simulation, i.e., the [`RateLimits`](crate::controller::set_points::RateLimits),
+//! time-domain simulation, i.e., the [`RateLimits`],
 //! only exist in the dynamic mode.
 //!
 //! The files of the module: the shared structure and methods in this file, the builder in
-//! [`builder`](crate::controller::set_points::builder), the steady methods in
-//! [`steady`](crate::controller::set_points::steady) and the dynamic methods in
-//! [`dynamic`](crate::controller::set_points::dynamic).
+//! [`builder`], the steady methods in
+//! [`steady`] and the dynamic methods in
+//! [`dynamic`].
 //!
 //! The value given by the set points (the *target*) is used in the following order:
 //!
@@ -24,11 +24,11 @@
 //!    [`target_local_wing_angle`](crate::controller::set_points::ControllerSetPoints::target_local_wing_angle) and
 //!    [`target_internal_state`](crate::controller::set_points::ControllerSetPoints::target_internal_state).
 //! 2. Both modes: the optional
-//!    [`DampingFactors`](crate::controller::set_points::DampingFactors) reduce the change from the
+//!    [`DampingFactors`] reduce the change from the
 //!    current value towards the target, `new = current + factor · (target − current)`, which can
 //!    be used to stabilize the controller, e.g., in the controller iterations of a steady
 //!    simulation.
-//! 3. Dynamic mode: the optional [`RateLimits`](crate::controller::set_points::RateLimits) limit
+//! 3. Dynamic mode: the optional [`RateLimits`] limit
 //!    the change over the time since the last update.
 
 /// Builder for the set points

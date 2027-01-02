@@ -23,7 +23,6 @@ pub mod data_update;
 pub mod force_calculations;
 pub mod value_mapping;
 pub mod span_line;
-/// The geometry of the line elements in one frame, and the rotation axis of each wing
 pub mod geometry;
 /// Models for the input power needed to drive a wind propulsion device
 pub mod input_power;

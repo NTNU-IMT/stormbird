@@ -5,7 +5,6 @@
 //! Implementation of the necessary singularity elements for the lifting line method. 
 
 pub mod vortex_line;
-/// Symmetry planes for the induced velocity calculations
 pub mod symmetry_condition;
 pub mod panel;
 /// Horseshoe vortices

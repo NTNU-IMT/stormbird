@@ -110,7 +110,7 @@ macro_rules! write_sail_outputs {
 }
 
 #[macro_export]
-/// Copies an [`FmuOutputs`](crate::outputs::FmuOutputs) into the output fields of an FMU structure,
+/// Copies an [`FmuOutputs`] into the output fields of an FMU structure,
 /// which must have the fields `force_x` ... `moment_z`, `force_sail_1_x` ... `moment_sail_10_z`,
 /// `input_power`, `input_power_sail_1` ... `input_power_sail_10`, and the measurement fields
 /// `angle_of_attack_measurement_N`, `velocity_measurement_N`,

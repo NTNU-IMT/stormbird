@@ -18,7 +18,7 @@
 //! The lift and the drag are then computed from the same blends as in the foil model, with the
 //! curves evaluated at the instantaneous angle of attack, but weighted with s'' rather than s(α).
 //! The model itself does not compute the forces. Instead, it gives the effects that enter the force
-//! coefficients, as a [`DynamicStallInput`](crate::section_models::dynamic_stall::DynamicStallInput),
+//! coefficients, as a [`DynamicStallInput`],
 //! which is combined with the section model by the user of the model.
 //!
 //! In addition, the model includes the extra lift from a leading edge vortex. The vortex is fed by
@@ -40,10 +40,10 @@
 //! the section models, as it has an internal state, i.e., the memory effects for each line segment
 //! on a wing. The model is split in two parts:
 //!
-//! - [`DynamicStallParameters`](crate::section_models::dynamic_stall::DynamicStallParameters): the time constants of the model for a wing, which are part of the
+//! - [`DynamicStallParameters`]: the time constants of the model for a wing, which are part of the
 //!   line force model, and are the same in all
 //!   [simulation modes](crate::common_utils::simulation_mode).
-//! - [`DynamicStallState`](crate::section_models::dynamic_stall::DynamicStallState): the memory effects for each line segment in a line force model, which
+//! - [`DynamicStallState`]: the memory effects for each line segment in a line force model, which
 //!   only exist in time-domain simulations. The state is owned by the structures that step in
 //!   time, i.e., the dynamic lifting line simulation and the actuator line, and is given
 //!   explicitly to the force calculations. Without a state, e.g., in a steady simulation, the
@@ -54,7 +54,6 @@
 //! the last completed time step, and does not change the state. The state is updated explicitly
 //! with [`DynamicStallState::commit`](crate::section_models::dynamic_stall::DynamicStallState::commit) when a time step is completed.
 
-/// Builder for the dynamic stall model
 pub mod builder;
 
 #[cfg(test)]

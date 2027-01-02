@@ -33,7 +33,7 @@ pub(super) struct PointBuffers {
 /// The far-field velocities, multiplied with the strength, from the [`LANES`] panels starting at
 /// the flat index `start`, as one array per component, and whether any of the panels must be
 /// computed as a full panel. See
-/// [`far_field_velocity_or_near`](crate::lifting_line::singularity_elements::panel::far_field_velocity_or_near).
+/// [`far_field_velocity_or_near`].
 ///
 /// The arrays are sliced to the length of the chunk before the loop over the lanes, so that there
 /// are no bounds checks, and no branches, in the loop.
