@@ -1177,6 +1177,7 @@ impl LineForceModel {
             residual: solver_result.residual,
             wing_indices: self.wing_indices.clone(),
             motion: motion.clone(),
+            frame: ResultFrame::Body,
         }
     }
 

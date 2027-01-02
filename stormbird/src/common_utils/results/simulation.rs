@@ -28,9 +28,10 @@ use crate::common_utils::motion::AppliedMotion;
 /// # Frames
 /// The results from the simulations are always in the body frame, with the moments about the body
 /// origin. All vectors and points are then in body axes. A result can be converted to the world
-/// frame with [`to_world`](SimulationResult::to_world), e.g., for output. The result does not store
-/// which frame it is in, so the methods of a result, except `to_world` itself, assume that it is
-/// in the body frame, and a converted result should only be used for output. The
+/// frame with [`to_world`](SimulationResult::to_world), e.g., for output. The
+/// [`frame`](SimulationResult::frame) of the result tells which frame it is in, also when the
+/// result is read from a file. The other methods of a result assume that it is in the body frame,
+/// so a converted result should only be used for output. The
 /// [`motion`](SimulationResult::motion) is the same in both frames.
 pub struct SimulationResult {
     /// The time of the result
@@ -58,6 +59,33 @@ pub struct SimulationResult {
     pub wing_indices: Vec<Range<usize>>,
     /// The motion of the body that was used in the time step
     pub motion: AppliedMotion,
+    /// The frame that the points, vectors and moments of the result are in. Results without this
+    /// field, e.g., written by versions before 0.15.0, are read as body-frame results, also when
+    /// they are in the world frame (as the actuator line results with the old default output).
+    #[serde(default)]
+    pub frame: ResultFrame,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The frame of a [`SimulationResult`]
+pub enum ResultFrame {
+    /// The body frame, with the moments about the body origin. All results from the simulations
+    /// are in this frame.
+    #[default]
+    Body,
+    /// The world frame, with the moments about the world origin, as returned by
+    /// [`SimulationResult::to_world`]
+    World,
+}
+
+impl std::fmt::Display for ResultFrame {
+    /// The name of the frame, the same as in the serialized result
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ResultFrame::Body => write!(f, "Body"),
+            ResultFrame::World => write!(f, "World"),
+        }
+    }
 }
 
 impl SimulationResult {
@@ -185,13 +213,18 @@ impl SimulationResult {
     /// Scalars (circulation, angles of attack, internal states, power) and the motion are not
     /// changed.
     ///
-    /// The result must be in the body frame, as all results from the simulations are. The returned
-    /// result does not store that it is in the world frame, so it must not be converted again, or
-    /// used where a body-frame result is expected (e.g., as controller input).
+    /// The [`frame`](SimulationResult::frame) of the returned result is
+    /// [`World`](ResultFrame::World). A result that is already in the world frame is returned
+    /// unchanged. The returned result must not be used where a body-frame result is expected (e.g.,
+    /// as controller input).
     ///
     /// **Note**: the pose is the position of the body relative to the reference frame, so the
     /// world frame is the reference frame, which may move relative to the ground.
     pub fn to_world(&self) -> SimulationResult {
+        if self.frame == ResultFrame::World {
+            return self.clone();
+        }
+
         let pose = self.motion.pose;
         let rotation = pose.rotation_matrix();
         let translation = pose.translation().raw();
@@ -242,6 +275,8 @@ impl SimulationResult {
                 }
             })
             .collect();
+
+        result.frame = ResultFrame::World;
 
         result
     }

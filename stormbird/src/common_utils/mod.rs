@@ -15,7 +15,7 @@ pub mod simulation_mode;
 pub mod prelude {
     pub use super::frames::{Body, World, Pose};
     pub use super::results::solver::SolverResult;
-    pub use super::results::simulation::SimulationResult;
+    pub use super::results::simulation::{SimulationResult, ResultFrame};
     pub use super::forces_and_moments::*;
     pub use super::motion::{
         AppliedMotion, BodyVelocityInput, MotionConsistencyResidual, MotionInput, PoseInput,

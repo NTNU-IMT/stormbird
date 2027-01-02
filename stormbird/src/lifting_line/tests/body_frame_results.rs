@@ -12,7 +12,7 @@ use stormath::type_aliases::Float;
 
 use crate::common_utils::frames::{Pose, World};
 use crate::common_utils::motion::*;
-use crate::common_utils::results::simulation::SimulationResult;
+use crate::common_utils::results::simulation::{SimulationResult, ResultFrame};
 use crate::lifting_line::simulation_builder::{
     DynamicSettings, QuasiSteadySettings, SimulationBuilder, SimulationSettings,
 };
@@ -291,4 +291,38 @@ fn rotating_the_whole_setup_gives_the_same_body_results() {
             assert_results_close(rotated, reference, &format!("{:?}, step {}", wake_type, i_step));
         }
     }
+}
+
+#[test]
+/// The results from the simulations are in the body frame, and `to_world` marks the result as
+/// being in the world frame. A result in the world frame is not converted again, and the frame is
+/// kept when the result is written to JSON. A result written without the frame, by versions before
+/// 0.15.0, is read as a body-frame result.
+fn the_frame_of_the_result_is_stored() {
+    let results = run(WakeType::QuasiSteady, &RigidTransform::identity());
+    let result = results.last().unwrap();
+
+    assert_eq!(result.frame, ResultFrame::Body);
+
+    let world = result.to_world();
+
+    assert_eq!(world.frame, ResultFrame::World);
+
+    let world_twice = world.to_world();
+
+    assert_eq!(world_twice.frame, ResultFrame::World);
+    assert_eq!(world_twice.ctrl_points, world.ctrl_points);
+    assert_eq!(world_twice.integrated_moments[0].total, world.integrated_moments[0].total);
+
+    let world_json = serde_json::to_string(&world).unwrap();
+    let world_read: SimulationResult = serde_json::from_str(&world_json).unwrap();
+
+    assert_eq!(world_read.frame, ResultFrame::World);
+
+    let mut old_json: serde_json::Value = serde_json::to_value(result).unwrap();
+    old_json.as_object_mut().unwrap().remove("frame").unwrap();
+
+    let old_read: SimulationResult = serde_json::from_value(old_json).unwrap();
+
+    assert_eq!(old_read.frame, ResultFrame::Body);
 }
