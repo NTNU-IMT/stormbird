@@ -98,6 +98,18 @@ fixed, and mention the fix in the change log.
   separately by the user, with `non_zero_circulation_at_ends` in the wing builder (the complete
   sail model builder in stormbird_setup detects it from the position).
 
+- **The frame of a `SimulationResult` is only checked at run time.** The result stores its frame
+  in the `frame` field (`ResultFrame::Body` or `World`), and `to_world` returns a result in the
+  world frame unchanged. The methods that expect a body-frame result
+  (`felt_velocity_minus_rotational_motion`, `felt_input_velocity_minus_rotational_motion`, and the
+  controller input from a result) do not check the field, and give wrong values for a world-frame
+  result. Fix idea: the typestate pattern, as for the simulation modes, with
+  `SimulationResult<F = Body>`, so that the body-frame methods only exist for `Body`, and
+  `to_world` only for `Body` results. The `frame` field is still needed for the JSON files and for
+  Python and C, which read a result without the type, so deserializing must check that the field
+  matches `F`. Python and C would need either one class or handle per frame, or the run-time
+  field as today. A simpler first step is a check of the field in the body-frame methods.
+
 ## Line force model
 
 - **The circulation smoothing assumes equal line lengths.** Found when the line force model was
@@ -136,25 +148,6 @@ fixed, and mention the fix in the change log.
   in OpenFOAM (the `reduce` is already there); if that is too expensive for frequent small
   changes, only recompute when the wing angles have changed by more than a tolerance since the
   last projection, or select the candidate cells once with a margin and only update the weights.
-
-## Inflow corrections
-
-- **`InflowCorrectionsSingleDirection.from_simulation_result` double counts the translation of a
-  world-frame result.** The function in stormbird_setup
-  (`inflow_corrections/inflow_corrections.py`) treats the control points in the result as body
-  coordinates: it adds `motion.pose.translation` to each control point when it samples the
-  undisturbed wind, and takes the height of each correction as `ctrl_point · up_direction`.
-  However, the result files that the actuator line writes (`stormbird_full_results/*.json`, from
-  `ActuatorLine::write_results`) are converted with `SimulationResult::to_world()`, which moves the
-  control points to world coordinates but keeps the `motion` field unchanged. For an actuator line
-  with a non-zero `translation` in the line force model builder, the translation is then added
-  twice for the undisturbed wind, and the heights in the corrections are world heights instead of
-  body heights. Both give wrong corrections; with zero translation, the result is correct. Found
-  when the book was updated for 0.15.0 (not reproduced with a run). Fix ideas: subtract the
-  translation from the control points (and rotate back, if the identity-rotation check is ever
-  relaxed) when the result is in the world frame, which needs a way to tell a body-frame result
-  from a world-frame one, e.g., a field in the written result, or let `write_results` also write
-  the body-frame result. A test with a translated actuator line result would cover it.
 
 ## Controller
 
