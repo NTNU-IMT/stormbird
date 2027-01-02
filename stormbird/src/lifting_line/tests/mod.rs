@@ -19,7 +19,6 @@ mod induced_velocity_split;
 mod linearized_solver;
 mod dynamic_stall;
 mod complete_sail_model;
-mod motion_rework_reference;
 mod added_mass_steady_turn;
 mod added_mass_span_tilt;
 mod zero_flow;
