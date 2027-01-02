@@ -658,6 +658,11 @@ wing alone and between two other wings with distinct values.
    sampled at the old points, previous induction and current body motion. This is intentional in
    [motion_rework.md](motion_rework.md) (step 5). Clarify `book/src/lifting_line/wake.md:249`
    rather than changing the algorithm to use an entirely previous-step velocity.
+   **Decision (2027-01-02): documentation only.** The mix of times is intended. The book
+   (`wake.md`, the `ActualVelocity` option) and the doc comment of
+   `first_free_wake_points_direction_actual_velocity` now describe it: freestream of the new time
+   step sampled at the points before they move, induction from the end of the previous step, and
+   the motion of the new step; the freestream direction in the first three steps.
 2. **[Resolved with item 4] Controller `start_time`.** The held time is not counted in the rate
    limits, so the first change after the hold (or after a calm period in the FMU) is limited to a
    single step. (Original question: the first update is unconditional by design; should the
@@ -667,6 +672,12 @@ wing alone and between two other wings with distinct values.
    freestream path, while the result path sees section-plane speed. For a vertical sail with
    `(10, 0, 5)` and no induction this is `11.18` versus `10 m/s`. Decide which quantity each path
    should measure during the planned controller review. Do not change it accidentally in item 1.
+   **Decision (2027-01-02): fixed now (user decision).** The section models use the speed in the
+   section plane (the solver velocities have no span component), e.g., for the spin ratio of a
+   rotor sail, and so does the result path. The freestream path (`new_from_velocity`) now measures
+   the speed after removing the span velocity, so a spin ratio set point is converted to the
+   intended revolutions per second. Test `measured_speed_is_in_the_section_plane`; regenerated
+   `bug8_optimal_loading_with_rotated_pose` (rotor sails with 5° roll, about 1.6e-5).
 4. **Gyroscopic moment for a tilted local rotation axis.** The body-only precession rate in
    `stormbird/src/line_force_model/force_calculations.rs:942–989` is appropriate for a straight
    rotor turning about its own span. If a local wing rotation can tilt the rotor axis, decide

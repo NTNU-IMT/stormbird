@@ -26,7 +26,9 @@ pub struct ControllerInput {
     pub current_internal_state: Float,
     /// Measured angles of attack according to the measurement settings
     pub angle_of_attack: Float,
-    /// Measured velocity magnitude
+    /// Measured velocity magnitude, in the plane normal to the span lines, i.e., without the
+    /// velocity along the span. This is the speed that the section models use, e.g., for the spin
+    /// ratio of a rotor sail, so that a set point converted with it gives the intended value.
     pub velocity: Float,
     /// Measured apparent wind direction
     pub apparent_wind_direction: Float,
@@ -81,7 +83,8 @@ impl ControllerInput {
     /// freestream velocity from
     /// [`felt_ctrl_points_freestream_velocity`](LineForceModel::felt_ctrl_points_freestream_velocity).
     /// The angles of attack, the velocity magnitude and the apparent wind direction are all
-    /// measured on this velocity.
+    /// measured on this velocity, in the plane normal to the span line of each line element, as
+    /// on the result path, where the velocity from the solver has no component along the span.
     pub fn new_from_velocity(
         loading: Float,
         line_force_model: &LineForceModel,
@@ -91,7 +94,12 @@ impl ControllerInput {
         let nr_wings = line_force_model.nr_wings();
         let wing_indices = line_force_model.wing_indices.clone();
         
-        let velocities_all_sections: Vec<Float> = velocity.iter().map(|v| v.length()).collect();
+        // The speed in the section plane, as used by the section models and measured on the result
+        // path
+        let velocities_all_sections: Vec<Float> = line_force_model.remove_span_velocity(velocity)
+            .iter()
+            .map(|v| v.length())
+            .collect();
 
         let angles_of_attack_all_sections = line_force_model.angles_of_attack(velocity);
         

@@ -450,6 +450,37 @@ fn controller_inputs_from_freestream_and_from_the_result_agree_with_motion() {
 }
 
 #[test]
+/// The measured speed is the speed in the section plane, without the velocity along the span, on
+/// the freestream path as on the result path, as this is the speed that the section models use,
+/// e.g., to convert a spin ratio set point to revolutions per second. A velocity of 10 m/s normal
+/// to the span and 5 m/s along the span gives 10 m/s, not 11.18 m/s.
+fn measured_speed_is_in_the_section_plane() {
+    let model = model::<Dynamic>(Some(controller_builder()));
+
+    let line_force_model = &model.lifting_line_simulation.line_force_model;
+
+    let velocity: Vec<SpatialVector> = (0..line_force_model.nr_span_lines()).map(|i| {
+        let span_direction = line_force_model.body_geometry.span_lines[i].direction().raw();
+        let chord_direction = line_force_model.body_geometry.chord_vectors[i].raw()
+            .project_on_plane(span_direction)
+            .normalize();
+
+        10.0 * chord_direction + 5.0 * span_direction
+    }).collect();
+
+    let inputs = ControllerInput::new_from_velocity(
+        1.0, line_force_model, &velocity, model.spanwise_measurement()
+    );
+
+    assert_eq!(inputs.len(), line_force_model.nr_wings());
+
+    for input in inputs {
+        assert!((input.velocity - 10.0).abs() < tolerance(1e-12, 1e-5), "{}", input.velocity);
+        assert!(input.angle_of_attack.abs() < tolerance(1e-12, 1e-5), "{}", input.angle_of_attack);
+    }
+}
+
+#[test]
 /// Bug 8: the thrust in the loading optimization is the body force along the body thrust
 /// direction, so a ship with a heading, in a wind that is rotated with the same angle, gets the
 /// same optimal result, in the body frame, as the identity pose. Before, the thrust was the world

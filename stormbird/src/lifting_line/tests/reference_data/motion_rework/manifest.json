@@ -110,6 +110,12 @@
       "plan": "astra_bug_search",
       "step": 13,
       "reason": "The average chord length, which sets the length of the quasi-steady wake, is the total area of the line elements divided by their total length, instead of the plain average of the chord lengths. The raked wing has longer line elements than the straight wing. The forces changed by about 4e-9 of their scale."
+    },
+    {
+      "file": "bug8_optimal_loading_with_rotated_pose.json",
+      "plan": "astra_bug_search",
+      "step": 21,
+      "reason": "Design question 3: the controller input from the freestream measures the speed in the section plane, without the velocity along the span, as the section models and the result path do. The rotor sails are rolled 5 degrees, so the wind has a small component along the span, and the revolutions per second from the spin ratio set point changed by about 1.6e-5 of their value, and the forces by about the same fraction."
     }
   ]
 }
