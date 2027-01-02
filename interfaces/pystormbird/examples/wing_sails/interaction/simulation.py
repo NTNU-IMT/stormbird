@@ -104,4 +104,8 @@ class SimulationCase:
         simulation.set_local_wing_angles(wing_angles.tolist())
         simulation.set_pose([0.0, 0.0, 0.0], [0.0, 0.0, -self.wind_angle])
 
-        return simulation.solve(freestream_velocity = freestream_velocity_list)
+        result = simulation.solve(freestream_velocity = freestream_velocity_list)
+
+        # The results are in the body frame, which is rotated with the wind angle. In the world
+        # frame, the x-axis is along the wind, so the forces along x and y are drag and lift.
+        return result.to_world()
