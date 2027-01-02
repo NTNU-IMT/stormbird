@@ -1,5 +1,7 @@
 """Type stubs for pystormbird."""
 
+from typing import Literal
+
 
 class SectionalForcesInput:
     @property
@@ -111,6 +113,14 @@ class SimulationResult:
         """The motion of the body that was used in the time step."""
         ...
     @property
+    def frame(self) -> Literal["Body", "World"]:
+        """The frame of the result.
+
+        The results from the simulations are in the body frame, and `to_world` returns a result in
+        the world frame.
+        """
+        ...
+    @property
     def ctrl_points(self) -> list[list[float]]: ...
     @property
     def force_input(self) -> SectionalForcesInput: ...
@@ -136,8 +146,8 @@ class SimulationResult:
         """The result converted to the world frame, with the pose of the body in the result.
 
         Vectors are rotated, the control points are transformed, and the moments are moved from
-        the body origin to the world origin. The result must be in the body frame, as all results
-        from the simulations are; a converted result must not be converted again.
+        the body origin to the world origin. A result that is already in the world frame is
+        returned unchanged.
         """
         ...
 

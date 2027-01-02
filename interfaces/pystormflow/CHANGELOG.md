@@ -3,6 +3,9 @@
 This file contains an overview of the changes made to pystormflow, the Python interface to the Stormflow CFD solver. See the [Stormflow change log](../../stormflow/CHANGELOG.md) for changes to the solver, and the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the actuator line model.
 
 ## 0.6.0 - unreleased
+### Features
+- New `SimulationResult.frame`, `"Body"` or `"World"`, the frame of the result. The results of the actuator line are in the world frame. See the Stormbird change log.
+
 ### Other changes
 - `Simulation.get_stormbird_simulation_result` gives the result of the actuator line in the world frame, i.e., the frame of the CFD solver, with the moments about the world origin. The values are unchanged, as the output coordinate system of the line force model, which is removed in Stormbird 0.15.0, was `Global` by default. The `coordinate_system` fields are no longer in the result.
 - Depends on Stormflow 0.6.0, Stormbird 0.15.0 and Stormath 0.6.0.

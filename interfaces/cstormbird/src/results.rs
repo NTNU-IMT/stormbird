@@ -5,7 +5,10 @@ use crate::error::{set_last_error, STORMBIRD_ERROR_INVALID_INPUT, STORMBIRD_ERRO
 use crate::ffi_utils::{write_floats, write_vectors};
 
 use stormbird::common_utils::results::simplfied::SingleSailResult as SingleSailResultImpl;
-use stormbird::common_utils::results::simulation::SimulationResult as SimulationResultImpl;
+use stormbird::common_utils::results::simulation::{
+    SimulationResult as SimulationResultImpl,
+    ResultFrame,
+};
 use stormbird::common_utils::forces_and_moments::IntegratedValues as IntegratedValuesImpl;
 use stormbird::common_utils::motion::AppliedMotion;
 
@@ -63,7 +66,8 @@ pub extern "C" fn simulation_result_drop(result: *mut SimulationResult) {
 /// The results from the simulations are always in the body frame, with the moments about the body
 /// origin. The conversion uses the pose of the body in the result: vectors (velocities, forces) are
 /// rotated, the control points are transformed, and the moments are moved to the world origin.
-/// The converted result must not be converted again, and must not be given back to the simulation
+/// A result that is already in the world frame is returned unchanged, see
+/// `simulation_result_frame`. The converted result must not be given back to the simulation
 /// functions (e.g., as controller input), as these expect a result in the body frame.
 ///
 /// Returns a null pointer if the input pointer is null.
@@ -79,6 +83,29 @@ pub extern "C" fn simulation_result_to_world(result: *const SimulationResult) ->
     }
 
     box_simulation_result(unsafe { result_ref(result) }.to_world())
+}
+
+/// Value returned by `simulation_result_frame` for a result in the body frame. All results from
+/// the simulations are in the body frame.
+pub const STORMBIRD_RESULT_FRAME_BODY: i32 = 0;
+/// Value returned by `simulation_result_frame` for a result in the world frame, e.g., from
+/// `simulation_result_to_world`.
+pub const STORMBIRD_RESULT_FRAME_WORLD: i32 = 1;
+
+/// The frame of the result: `STORMBIRD_RESULT_FRAME_BODY` or `STORMBIRD_RESULT_FRAME_WORLD`.
+/// Returns -20 if the pointer is null.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_frame(result: *const SimulationResult) -> i32 {
+    if result.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "simulation_result_frame: the result pointer is null");
+
+        return -STORMBIRD_ERROR_NULL_POINTER;
+    }
+
+    match unsafe { result_ref(result) }.frame {
+        ResultFrame::Body => STORMBIRD_RESULT_FRAME_BODY,
+        ResultFrame::World => STORMBIRD_RESULT_FRAME_WORLD,
+    }
 }
 
 /// The simulation time the result belongs to. Returns NaN if the input pointer is null.

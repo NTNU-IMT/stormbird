@@ -260,6 +260,13 @@ impl SimulationResult {
     }
 
     #[getter]
+    /// The frame of the result, "Body" or "World". The results from the simulations are in the
+    /// body frame, and `to_world` returns a result in the world frame.
+    pub fn frame(&self) -> String {
+        self.data.frame.to_string()
+    }
+
+    #[getter]
     pub fn ctrl_points(&self) -> Vec<[f64; 3]> {
         self.data.ctrl_points.iter().map(|v| v.0).collect()
     }
@@ -330,8 +337,8 @@ impl SimulationResult {
 
     /// The result converted to the world frame, with the pose of the body in the result: vectors
     /// are rotated, the control points are transformed, and the moments are moved from the body
-    /// origin to the world origin. The result must be in the body frame, as all results from the
-    /// simulations are; a converted result must not be converted again.
+    /// origin to the world origin. A result that is already in the world frame is returned
+    /// unchanged.
     pub fn to_world(&self) -> SimulationResult {
         SimulationResult { data: self.data.to_world() }
     }

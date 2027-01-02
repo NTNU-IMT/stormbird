@@ -843,7 +843,8 @@ fn span_varying_internal_states_can_be_set() {
 #[test]
 /// The results are in the body frame, and `simulation_result_to_world` converts them to the world
 /// frame: forces rotated with the pose, and moments moved to the world origin. With a heading of 90
-/// degrees, the body x-axis points along the world y-axis.
+/// degrees, the body x-axis points along the world y-axis. The converted result is marked as being
+/// in the world frame, and is not converted again.
 fn results_are_converted_to_the_world_frame() {
     let simulation = new_simulation(QUASI_STEADY_SETUP);
 
@@ -924,8 +925,20 @@ fn results_are_converted_to_the_world_frame() {
     assert!(body_force[1].abs() > 1.0, "{:?}", body_force);
     assert!(world_force[0].abs() > 1.0, "{:?}", world_force);
 
+    // The frame is stored in the result, and a result in the world frame is not converted again
+    assert_eq!(simulation_result_frame(result), STORMBIRD_RESULT_FRAME_BODY);
+    assert_eq!(simulation_result_frame(world_result), STORMBIRD_RESULT_FRAME_WORLD);
+
+    let world_twice = simulation_result_to_world(world_result);
+
+    assert_eq!(simulation_result_frame(world_twice), STORMBIRD_RESULT_FRAME_WORLD);
+    assert_eq!(read(world_twice), (world_force, world_moment));
+
+    simulation_result_drop(world_twice);
+
     // A null pointer gives a null result
     assert!(simulation_result_to_world(std::ptr::null()).is_null());
+    assert_eq!(simulation_result_frame(std::ptr::null()), -STORMBIRD_ERROR_NULL_POINTER);
 
     simulation_result_drop(world_result);
     simulation_result_drop(result);
