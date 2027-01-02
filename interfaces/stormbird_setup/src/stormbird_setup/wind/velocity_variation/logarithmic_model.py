@@ -74,7 +74,7 @@ class LogarithmicModel(StormbirdSetupBaseModel):
         # Start by calculating the roughness based on the raw data
         exp_factor = velocity * von_karman_constant / friction_velocity
         
-        surface_roughness = reference_height / np.exp(exp_factor)
+        surface_roughness = float(reference_height / np.exp(exp_factor))
 
         # Check that it does noe violate the supplied limits
         if surface_roughness < min_surface_roughness:
