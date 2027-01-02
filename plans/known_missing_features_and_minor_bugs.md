@@ -114,6 +114,29 @@ fixed, and mention the fix in the change log.
     (`delta_x_factor_end_insertions = 0.5`), so the end insertions need a weight too. Needs a
     decision on whether the change in results for equal lengths is acceptable.
 
+## Actuator line
+
+- **The projection is not updated when the controller changes the wing angles.** Both CFD
+  interfaces compute the cells in the projection region, the dominating line element of each
+  cell and the projection weights once, and keep them for the rest of the simulation (OpenFOAM in
+  `set_projection_data`, in `interfaces/cfd_interfaces/openfoam/src/projection.C`, together with the
+  velocity sampling data; Stormflow in `stormflow/src/actuator_line_interface.rs`). The weights
+  depend on the chord vectors, so when the controller of the actuator line changes the local wing
+  angles, the forces are still projected with the chord orientation from the start of the
+  simulation. `ActuatorLine::update_controller` returns whether the settings changed, but the
+  return value is not used: OpenFOAM sets `need_update` to `false` right after the call
+  (`actuator_line.C`, with the comment "TODO: figure out how to use this..."), and Stormflow
+  ignores it (`_need_update` in `stormflow/src/simulation/mod.rs`). Since 0.15.0, the local wing
+  angle rotates the whole wing around its rotation axis, so for wings that are not straight, or
+  that rotate around an axis away from the span, the wing also moves, and the cells in the
+  projection region can be wrong as well. Cases without a controller, or with straight wings that
+  rotate around their own span and a projection that does not depend much on the chord
+  direction, are affected little or not at all. Fix idea: recompute the projection (and the
+  velocity sampling data in OpenFOAM) when `update_controller` returns `true`, on all processors
+  in OpenFOAM (the `reduce` is already there); if that is too expensive for frequent small
+  changes, only recompute when the wing angles have changed by more than a tolerance since the
+  last projection, or select the candidate cells once with a margin and only update the weights.
+
 ## Inflow corrections
 
 - **`InflowCorrectionsSingleDirection.from_simulation_result` double counts the translation of a
