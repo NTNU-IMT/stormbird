@@ -163,6 +163,9 @@ class SimulationCase:
             title = f"Wake: dynamic = {self.dynamic}, dynamic shape = {self.dynamic_shape}"
         ) if self.visualize_wake else None
 
+        # The results are in the body frame, which is rotated with the wind angle. They are
+        # converted to the world frame, where the x-axis is along the wind, so the forces along x
+        # and y are drag and lift.
         result = []
         for i in range(nr_time_steps):
             result.append(
@@ -170,7 +173,7 @@ class SimulationCase:
                     time = i * dt,
                     time_step = dt,
                     freestream_velocity = freestream_velocity_list
-                )
+                ).to_world()
             )
 
             if wake_visualization is not None:
