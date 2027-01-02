@@ -238,10 +238,10 @@ simulation_class!(
         ///
         /// Args:
         ///     freestream_velocity: the air velocity relative to the ground (the true wind), in
-        ///         the global coordinate system, at the points from
+        ///         the world frame, at the points from
         ///         `get_freestream_velocity_points`, i.e., the control points.
         ///     reference_frame_velocity: the velocity of the reference frame, i.e., of the
-        ///         sails, relative to the ground, in the global coordinate system, e.g., the
+        ///         sails, relative to the ground, in the world frame, e.g., the
         ///         velocity of a ship. Default zero.
         #[pyo3(signature=(
             *,
@@ -292,7 +292,7 @@ simulation_class!(
         /// step replaces the earlier values.
         ///
         /// Args:
-        ///     translation: the position of the sails, in the global coordinate system.
+        ///     translation: the position of the sails, in the world frame.
         ///     rotation: the rotation angles of the sails, in radians. The order of the rotations is
         ///         given by the rotation type of the line force model.
         ///     body_velocity: how the velocity of the sails is found: "static" (no velocity relative
@@ -303,9 +303,8 @@ simulation_class!(
         ///     velocity_angular: the angular velocity vector of the sails. Required for "given", and
         ///         not allowed otherwise.
         ///     velocity_in_body_frame: whether the given velocities are in the body fixed coordinate
-        ///         system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the global
-        ///         coordinate system. Body fixed velocities are converted with the rotation of the
-        ///         same call.
+        ///         system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the world
+        ///         frame. Body fixed velocities are converted with the rotation of the same call.
         ///
         /// The velocity of the reference frame is not part of the motion, but given to each
         /// `do_step`.
@@ -370,10 +369,10 @@ simulation_class!(
         ///     time_step: the time since the previous time step, used both for the finite
         ///         differences and to move the wake.
         ///     freestream_velocity: the air velocity relative to the ground (the true wind), in
-        ///         the global coordinate system, at the points from
+        ///         the world frame, at the points from
         ///         `get_freestream_velocity_points`.
         ///     reference_frame_velocity: the velocity of the reference frame relative to the
-        ///         ground in this time step, in the global coordinate system, e.g., the velocity of
+        ///         ground in this time step, in the world frame, e.g., the velocity of
         ///         a ship. Default zero, i.e., a reference frame that is fixed to the ground. It is
         ///         not kept between the time steps, so it must be given in every call.
         #[pyo3(signature=(

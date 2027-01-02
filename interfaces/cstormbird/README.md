@@ -173,7 +173,7 @@ The motion of the sails is set with `lifting_line_simulation_dynamic_set_motion`
 
 - `STORMBIRD_BODY_VELOCITY_STATIC`: no velocity relative to the reference frame.
 - `STORMBIRD_BODY_VELOCITY_FINITE_DIFFERENCE`: the velocity is computed from the change in the pose since the previous time step, over the time step given to `lifting_line_simulation_dynamic_do_step`.
-- `STORMBIRD_BODY_VELOCITY_GIVEN`: the linear and angular velocity are given, either in the body fixed coordinate system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the global coordinate system.
+- `STORMBIRD_BODY_VELOCITY_GIVEN`: the linear and angular velocity are given, either in the body fixed coordinate system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the world frame.
 
 A time step without a call to `lifting_line_simulation_dynamic_set_motion` keeps the previous pose, with no velocity relative to the reference frame.
 

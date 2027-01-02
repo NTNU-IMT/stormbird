@@ -107,7 +107,7 @@ class WindEnvironment(StormbirdSetupBaseModel):
         water plane, measured from the zero direction vector, around the wind rotation axis, i.e.,
         in the plane normal to the axis, so a vertical velocity does not change it.
 
-        **Note**: this is the direction relative to the global axes. The inflow corrections are
+        **Note**: this is the direction relative to the world axes. The inflow corrections are
         looked up with a direction relative to the ship, in body axes, see
         `InflowCorrections.apparent_wind_direction`.
         '''

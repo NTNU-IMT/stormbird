@@ -348,11 +348,11 @@ fn force_with_heading_and_motion_velocity(
 }
 
 #[test]
-/// With a heading of 90 degrees, the x-axis of the body points along the global y-axis, and the
-/// y-axis of the body points along the negative global x-axis. A body fixed velocity must
-/// therefore give the same forces as the corresponding global velocity, and different forces from
-/// the same numbers used as a global velocity.
-fn body_fixed_motion_velocities_are_converted_to_the_global_coordinate_system() {
+/// With a heading of 90 degrees, the x-axis of the body points along the world y-axis, and the
+/// y-axis of the body points along the negative world x-axis. A body fixed velocity must
+/// therefore give the same forces as the corresponding world-frame velocity, and different forces
+/// from the same numbers used as a world-frame velocity.
+fn body_fixed_motion_velocities_are_converted_to_the_world_frame() {
     let difference = |a: [f64; 3], b: [f64; 3]| {
         ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
     };
@@ -362,19 +362,19 @@ fn body_fixed_motion_velocities_are_converted_to_the_global_coordinate_system() 
     // Surge and roll rate in the body fixed coordinate system, e.g., (u, v, w) and (p, q, r)
     let body_fixed = force_with_heading_and_motion_velocity([3.0, 0.0, 0.0], [0.1, 0.0, 0.0], true);
 
-    // The same motion in the global coordinate system
-    let global = force_with_heading_and_motion_velocity([0.0, 3.0, 0.0], [0.0, 0.1, 0.0], false);
+    // The same motion in the world frame
+    let world = force_with_heading_and_motion_velocity([0.0, 3.0, 0.0], [0.0, 0.1, 0.0], false);
 
-    // The same numbers, but interpreted as global velocities
+    // The same numbers, but interpreted as world-frame velocities
     let wrong_frame = force_with_heading_and_motion_velocity([3.0, 0.0, 0.0], [0.1, 0.0, 0.0], false);
 
     assert!(
-        difference(body_fixed, global) < 1e-9 * length(global),
-        "body fixed input {:?} should equal global input {:?}", body_fixed, global
+        difference(body_fixed, world) < 1e-9 * length(world),
+        "body fixed input {:?} should equal world-frame input {:?}", body_fixed, world
     );
 
     assert!(
-        difference(body_fixed, wrong_frame) > 1e-2 * length(global),
+        difference(body_fixed, wrong_frame) > 1e-2 * length(world),
         "the coordinate system of the input should matter: {:?} and {:?}", body_fixed, wrong_frame
     );
 }

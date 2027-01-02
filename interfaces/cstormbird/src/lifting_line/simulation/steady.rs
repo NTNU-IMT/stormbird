@@ -315,7 +315,7 @@ pub extern "C" fn lifting_line_simulation_steady_symmetry_plane(
 /// at the new position.
 ///
 /// Arguments:
-/// - `translation`: the position of the sails, as 3 doubles in the global coordinate system.
+/// - `translation`: the position of the sails, as 3 doubles in the world frame.
 /// - `rotation`: the rotation angles of the sails, in radians, as 3 doubles. The order of the
 ///   rotations is given by the rotation type of the line force model.
 ///
@@ -363,7 +363,7 @@ pub extern "C" fn lifting_line_simulation_steady_set_pose(
 ///   `lifting_line_simulation_steady_get_freestream_velocity_points`. `nr_points` must match that
 ///   number exactly.
 /// - `reference_frame_velocity`: the velocity of the reference frame, i.e., of the sails, relative
-///   to the ground, as 3 doubles in the global coordinate system.
+///   to the ground, as 3 doubles in the world frame.
 ///
 /// Returns NULL on error, in which case `stormbird_last_error_message` describes what went wrong.
 ///

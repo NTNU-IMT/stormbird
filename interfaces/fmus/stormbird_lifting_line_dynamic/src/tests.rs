@@ -525,7 +525,7 @@ fn motion_is_tracked_while_waiting() {
 
 #[test]
 /// With a heading of 90 degrees, the roll motion is around the x-axis of the ship, which points
-/// along the global y-axis. The velocity of the control points from the given angular velocity
+/// along the world y-axis. The velocity of the control points from the given angular velocity
 /// matches the change in their position.
 fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
     let path = write_file("roll_with_heading", &parameters(2).to_string());
@@ -581,7 +581,7 @@ fn roll_with_heading_gives_angular_velocity_around_the_ship_axis() {
 
 #[test]
 /// The angular velocity input is in body axes, so a roll rate with a heading of 90 degrees is
-/// around the global y-axis
+/// around the world y-axis
 fn angular_velocity_input_is_in_body_axes() {
     let path = write_file("body_fixed_angular_velocity", &parameters(2).to_string());
 

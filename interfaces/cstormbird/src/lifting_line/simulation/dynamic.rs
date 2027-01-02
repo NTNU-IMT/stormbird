@@ -343,7 +343,7 @@ pub extern "C" fn lifting_line_simulation_dynamic_has_dynamic_wake(
 /// function more than once before a time step replaces the earlier values.
 ///
 /// Arguments:
-/// - `translation`: the position of the sails, as 3 doubles in the global coordinate system.
+/// - `translation`: the position of the sails, as 3 doubles in the world frame.
 /// - `rotation`: the rotation angles of the sails, in radians, as 3 doubles. The order of the
 ///   rotations is given by the rotation type of the line force model.
 /// - `body_velocity_type`: how the velocity of the sails is found, one of
@@ -354,8 +354,8 @@ pub extern "C" fn lifting_line_simulation_dynamic_has_dynamic_wake(
 ///   `STORMBIRD_BODY_VELOCITY_GIVEN`. The linear velocity is the total velocity of the sails, also
 ///   including the velocity of the reference frame.
 /// - `velocity_in_body_frame`: whether the given velocities are in the body fixed coordinate
-///   system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the global coordinate
-///   system. Body fixed velocities are converted with the rotation given in the same call.
+///   system, e.g., (u, v, w) and (p, q, r) from a ship simulator, or in the world frame. Body
+///   fixed velocities are converted with the rotation given in the same call.
 ///
 /// The velocity of the reference frame is not part of the motion, but given to each
 /// `lifting_line_simulation_dynamic_do_step`.
@@ -440,10 +440,10 @@ pub extern "C" fn lifting_line_simulation_dynamic_restart(
 /// `freestream_velocity` holds 3 doubles per point, for the points returned by
 /// `lifting_line_simulation_dynamic_get_freestream_velocity_points`, and `nr_points` must match
 /// that number exactly. It is the air velocity relative to the ground (the true wind), in the
-/// global coordinate system.
+/// world frame.
 ///
 /// `reference_frame_velocity` is the velocity of the reference frame relative to the ground in
-/// this time step, as 3 doubles in the global coordinate system, e.g., the velocity of a ship.
+/// this time step, as 3 doubles in the world frame, e.g., the velocity of a ship.
 /// Zero gives a reference frame that is fixed to the ground. It is not kept between the time
 /// steps, so it must be given in every call.
 ///

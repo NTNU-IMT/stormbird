@@ -116,7 +116,7 @@ class SimulationDynamic:
         velocity) and `velocity_angular` (the angular velocity vector) are required for "given",
         and not allowed otherwise. They are in the body fixed coordinate system if
         `velocity_in_body_frame` is True, e.g., (u, v, w) and (p, q, r) from a ship simulator, and
-        converted with the rotation of the same call, and in the global coordinate system if it is
+        converted with the rotation of the same call, and in the world frame if it is
         False.
 
         The velocity of the reference frame is not part of the motion, but given to each
@@ -193,7 +193,7 @@ class SimulationDynamic:
         """Steps the simulation forward in time by one time step.
 
         `freestream_velocity` is the air velocity relative to the ground (the true wind), in the
-        global coordinate system, at the points from `get_freestream_velocity_points`.
+        world frame, at the points from `get_freestream_velocity_points`.
         `reference_frame_velocity` is the velocity of the reference frame relative to the ground in
         this time step, e.g., the velocity of a ship (default zero, i.e., a frame fixed to the
         ground). It is not kept between the time steps, so it must be given in every call.
@@ -225,7 +225,7 @@ class CompleteSailModelSteady:
     ) -> list[list[float]]:
         """
         The true wind, i.e., the air velocity relative to the ground, at all the points where the
-        freestream velocity is needed by the simulation, in the global coordinate system, without
+        freestream velocity is needed by the simulation, in the world frame, without
         the inflow corrections. See `freestream_velocity` for the freestream that the simulation
         uses.
         """
@@ -247,7 +247,7 @@ class CompleteSailModelSteady:
     ) -> list[list[float]]:
         """
         The freestream velocity of a steady simulation, at all the points where it is needed by
-        the simulation, in the global coordinate system: the steady part of the true wind (without
+        the simulation, in the world frame: the steady part of the true wind (without
         gusts), with the inflow corrections, if any, applied for the ship at rest relative to the
         reference frame, which moves with the ship velocity. This is the freestream that
         `simulate` uses with the same ship velocity.
@@ -256,7 +256,7 @@ class CompleteSailModelSteady:
 
     def reference_frame_velocity_from_ship_speed(self, ship_velocity: float) -> list[float]:
         """
-        The velocity of the reference frame, in the global coordinate system, for the given ship
+        The velocity of the reference frame, in the world frame, for the given ship
         velocity. The ship moves along the thrust direction in the settings, rotated with the
         current pose and projected onto the horizontal plane.
         """
@@ -343,7 +343,7 @@ class CompleteSailModelSteady:
     ) -> SimulationResult:
         """
         Same as `simulate`, but with the velocity of the reference frame given as a vector in the
-        global coordinate system.
+        world frame.
         """
         ...
 
@@ -356,7 +356,7 @@ class CompleteSailModelSteady:
     ) -> SimulationResult:
         """
         Same as `simulate_optimal`, but with the velocity of the reference frame given as a vector
-        in the global coordinate system. The delivered power is the thrust times the component of
+        in the world frame. The delivered power is the thrust times the component of
         the velocity along the thrust direction.
         """
         ...
@@ -386,7 +386,7 @@ class CompleteSailModelDynamic:
     ) -> list[list[float]]:
         """
         The true wind, i.e., the air velocity relative to the ground, at all the points where the
-        freestream velocity is needed by the simulation, in the global coordinate system, without
+        freestream velocity is needed by the simulation, in the world frame, without
         the inflow corrections. See `freestream_velocity` for the freestream that the simulation
         uses.
         """
@@ -410,7 +410,7 @@ class CompleteSailModelDynamic:
     ) -> list[list[float]]:
         """
         The freestream velocity for the next time step, at all the points where it is needed by
-        the simulation, in the global coordinate system: the true wind at the given time, with the
+        the simulation, in the world frame: the true wind at the given time, with the
         inflow corrections, if any, applied with the motion that the next time step will use (the
         motion from `set_motion`, with the ship velocity, over the time step). This is the
         freestream that `do_step` uses with the same arguments, e.g., for
@@ -421,7 +421,7 @@ class CompleteSailModelDynamic:
 
     def reference_frame_velocity_from_ship_speed(self, ship_velocity: float) -> list[float]:
         """
-        The velocity of the reference frame, in the global coordinate system, for the given ship
+        The velocity of the reference frame, in the world frame, for the given ship
         velocity. The ship moves along the thrust direction in the settings, rotated with the
         current pose and projected onto the horizontal plane.
         """

@@ -181,7 +181,7 @@ impl SixDofMotion {
     }
 }
 
-/// Angular velocity in the global coordinate system, from the angles and the time derivative of
+/// Angular velocity in the world frame, from the angles and the time derivative of
 /// the angles. The rate of each rotation acts around its axis, rotated by the rotations that are
 /// applied *after* it. For instance, ω = φ̇ Rz Ry ex + θ̇ Rz ey + ψ̇ ez for `XYZ`.
 fn analytical_angular_velocity_global(
@@ -254,7 +254,7 @@ fn analytical_angular_velocity_matches_ship_kinematics() {
 
     assert!((body - expected_body).length() < tolerance(1e-12, 1e-6), "body: {:?}, expected {:?}", body, expected_body);
 
-    // The global vector is the body fixed vector rotated by the full rotation
+    // The world-frame vector is the body fixed vector rotated by the full rotation
     let global_from_body = rotate_with_euler_angles_reference(expected_body, angles, RotationType::XYZ);
 
     assert!((global - global_from_body).length() < tolerance(1e-12, 1e-6), "global: {:?}, from body: {:?}", global, global_from_body);
@@ -284,7 +284,7 @@ enum VelocityDefinition {
 /// - the felt velocity and the angular velocity in the sectional force input, in the body frame and
 ///   after the conversion to the world frame
 /// - the felt velocity minus the rotational motion in the simulation result, which should be the
-///   negative of the linear velocity of the body, in the global coordinate system
+///   negative of the linear velocity of the body, in the world frame
 fn rigid_body_motion_in_six_degrees_of_freedom() {
     let motion = SixDofMotion::example();
 

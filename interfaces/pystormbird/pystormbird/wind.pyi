@@ -119,7 +119,7 @@ class WindEnvironment:
         height: float = 10.0
     ) -> float:
         """
-        The apparent wind direction in the global coordinate system, from the steady true wind at
+        The apparent wind direction in the world frame, from the steady true wind at
         the given height above the water plane and the linear velocity, which is *minus* the
         velocity of the ship (see `steady_apparent_wind_velocity_vector_at_location`). Measured from the
         `zero_direction_vector`, around the `wind_rotation_axis`. The inflow corrections are looked

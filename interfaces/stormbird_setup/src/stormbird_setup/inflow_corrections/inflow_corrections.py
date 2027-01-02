@@ -92,7 +92,7 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
 
         The corrections are in the body frame, as in Stormbird. The result must therefore be from a
         simulation where the body is not rotated (the identity rotation), so that the body axes are
-        the same as the global axes. A translation of the body is allowed.
+        the same as the world axes. A translation of the body is allowed.
 
         Only the part of the measured velocity that is normal to the up direction of the corrections
         is used. The magnitude correction is the ratio between the magnitude of this part and the

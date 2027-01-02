@@ -61,7 +61,7 @@ class ForceTuningCase(StormbirdSetupBaseModel):
     """
     The ship velocity in the measurement. The ship sails along the horizontal part of the thrust
     direction in the settings, as in the complete sail model. The ship is not rotated, so the body
-    axes are the same as the global axes.
+    axes are the same as the world axes.
     """
     local_wing_angles: list[float]
     """
