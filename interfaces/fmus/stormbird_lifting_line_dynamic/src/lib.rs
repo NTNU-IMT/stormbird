@@ -379,15 +379,19 @@ impl FmuFunctions for StormbirdLiftingLineDynamic {
 
 impl StormbirdLiftingLineDynamic {
     /// Stores the error code as output, prints the error message, and removes the sail model, as
-    /// its state may be inconsistent after an error. All other outputs are set to zero.
+    /// its state may be inconsistent after an error. All other outputs are set to zero, including
+    /// the index of the active sail model and the motion debug outputs.
     fn set_error(&mut self, error: FmuError) {
         eprintln!("Stormbird lifting line dynamic FMU, {}", error);
 
         self.error_code = error.code;
         self.sail_model = None;
+        self.raw_input_motion_history = None;
+        self.active_sail_model_index = 0;
 
         self.set_zero_force_output();
         self.set_measurement_output(&[]);
+        self.set_motion_debug_output([SpatialVector::default(); 2], [0.0; 2]);
     }
 
     /// Simulates a single time step
@@ -698,7 +702,6 @@ impl StormbirdLiftingLineDynamic {
         time_step: f64
     ) -> Result<FrameVector<World>, FmuError> {
         let motion_is_initialized = self.motion_is_initialized;
-        let angles_in_degrees = self.angles_in_degrees();
 
         let model = self.sail_model_mut()?;
 
@@ -761,18 +764,7 @@ impl StormbirdLiftingLineDynamic {
 
         history.commit_motion(raw_motion, &[]);
 
-        let [calculated_linear, calculated_angular] = calculated_velocity;
-
-        let angular_output = |value: f64| inputs::output_angle(angles_in_degrees, value);
-
-        self.calculated_motion_velocity_linear_x = calculated_linear[0];
-        self.calculated_motion_velocity_linear_y = calculated_linear[1];
-        self.calculated_motion_velocity_linear_z = calculated_linear[2];
-        self.calculated_motion_velocity_angular_x = angular_output(calculated_angular[0]);
-        self.calculated_motion_velocity_angular_y = angular_output(calculated_angular[1]);
-        self.calculated_motion_velocity_angular_z = angular_output(calculated_angular[2]);
-        self.motion_consistency_residual_linear = consistency_residual[0];
-        self.motion_consistency_residual_angular = angular_output(consistency_residual[1]);
+        self.set_motion_debug_output(calculated_velocity, consistency_residual);
 
         self.motion_is_initialized = true;
 
@@ -816,6 +808,25 @@ impl StormbirdLiftingLineDynamic {
     /// Copies the shared output values into the output fields
     fn write_outputs(&mut self) {
         write_fmu_outputs!(self, self.outputs);
+    }
+
+    /// Sets the motion debug outputs: the calculated linear and angular velocities, and the
+    /// magnitudes of the linear and angular consistency residuals, with the angular values in
+    /// radians, converted to the output unit
+    fn set_motion_debug_output(&mut self, calculated_velocity: [SpatialVector; 2], consistency_residual: [f64; 2]) {
+        let angles_in_degrees = self.angles_in_degrees();
+        let angular_output = |value: f64| inputs::output_angle(angles_in_degrees, value);
+
+        let [calculated_linear, calculated_angular] = calculated_velocity;
+
+        self.calculated_motion_velocity_linear_x = calculated_linear[0];
+        self.calculated_motion_velocity_linear_y = calculated_linear[1];
+        self.calculated_motion_velocity_linear_z = calculated_linear[2];
+        self.calculated_motion_velocity_angular_x = angular_output(calculated_angular[0]);
+        self.calculated_motion_velocity_angular_y = angular_output(calculated_angular[1]);
+        self.calculated_motion_velocity_angular_z = angular_output(calculated_angular[2]);
+        self.motion_consistency_residual_linear = consistency_residual[0];
+        self.motion_consistency_residual_angular = angular_output(consistency_residual[1]);
     }
 
     /// Sets the forces, moments and input power to zero

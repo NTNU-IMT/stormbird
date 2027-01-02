@@ -309,6 +309,7 @@ impl StormbirdLiftingLineSteady {
 
         self.error_code = error.code;
         self.sail_model = None;
+        self.active_sail_model_index = 0;
 
         self.set_zero_force_output();
         self.set_measurement_output(&[]);

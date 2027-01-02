@@ -607,7 +607,15 @@ norm such as chained `hypot`. Handle zero and non-finite axes explicitly at inpu
 **Check.** Rotating `+y` by `π/2` around each scaled x-axis must produce `+z`, as for a unit axis.
 Include a very small finite axis and the documented zero-axis behavior.
 
-### [ ] 19. Clear stale FMU motion diagnostics and the active index after errors
+### [x] 19. Clear stale FMU motion diagnostics and the active index after errors
+
+**Decision (2027-01-02): confirmed and fixed in both FMUs.** `set_error` in the dynamic FMU also
+zeroes the eight motion debug outputs (through the new `set_motion_debug_output`, used by the
+normal update too) and clears the raw input motion history; both FMUs set
+`active_sail_model_index = 0`, following the documented rule that all outputs apart from
+`error_code` are zero (user decision: zero rather than keeping the index or −1). Test
+`all_outputs_are_zero_after_an_error` in both FMUs, with the output names read from the embedded
+model description, so that every output is checked; both fail on the old code.
 
 **Where:** `FMU/src/lib.rs:357–384,709–737` and `FMU/README.md:285–295`.
 

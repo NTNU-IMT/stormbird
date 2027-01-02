@@ -1713,3 +1713,74 @@ fn inconsistent_input_gives_a_residual_with_the_filter() {
         }
     }
 }
+
+/// The names and values of all the outputs that are not zero, apart from the error code. The names
+/// are read from the model description embedded in the library, so that every output is checked,
+/// also outputs that are added later, and the values from the debug output of the FMU.
+fn non_zero_outputs(fmu: &StormbirdLiftingLineDynamic) -> Vec<String> {
+    let description = String::from_utf8_lossy(&crate::FMU_FROM_STRUCT_EMBEDDED_MODEL_DESCRIPTION);
+
+    let debug = format!("{:?}", fmu);
+
+    // The fields of the FMU itself come before the FMU information and the private fields
+    let fields = &debug[..debug.find(", fmu_info:").expect("The FMU information is missing")];
+
+    let output_names: Vec<&str> = description.lines()
+        .filter(|line| line.contains("causality=\"output\""))
+        .map(|line| line.split("name=\"").nth(1).unwrap().split('"').next().unwrap())
+        .collect();
+
+    assert!(output_names.len() > 50, "Too few outputs found: {:?}", output_names);
+
+    output_names.into_iter()
+        .filter(|name| *name != "error_code")
+        .filter_map(|name| {
+            let key = format!(" {}: ", name);
+            let start = fields.find(&key).unwrap_or_else(|| panic!("Output {} not found", name)) + key.len();
+            let value = fields[start..].split([',', ' ']).next().unwrap();
+
+            let is_zero = value.parse::<f64>().unwrap_or_else(|_| panic!("{}: {}", name, value)) == 0.0;
+
+            (!is_zero).then(|| format!("{} = {}", name, value))
+        })
+        .collect()
+}
+
+#[test]
+/// After an error, all the outputs apart from the error code are zero, including the index of the
+/// active sail model and the motion debug outputs, also in the following time steps
+fn all_outputs_are_zero_after_an_error() {
+    let parameters = multiple_parameters(vec![sail_model_json(2, false), sail_model_json(2, false)]);
+
+    let path = write_file("outputs_after_error", &parameters.to_string());
+
+    let mut fmu = initialized_fmu_with_index(&path, 1);
+
+    // Inconsistent heave input, so that the consistency residual is not zero
+    fmu.velocity_heave = -1.0;
+
+    for i in 0..3 {
+        let time = i as f64 * TIME_STEP;
+
+        fmu.heave = time;
+        fmu.do_step(time, TIME_STEP);
+    }
+
+    assert_eq!(fmu.error_code, error_codes::OK);
+    assert_eq!(fmu.active_sail_model_index, 1);
+    assert!(fmu.motion_consistency_residual_linear > 0.0);
+    assert!(fmu.calculated_motion_velocity_linear_z != 0.0);
+    assert!(force_magnitude(&fmu) > 0.0);
+
+    fmu.sail_model_index = 5;
+
+    for i in 3..5 {
+        let time = i as f64 * TIME_STEP;
+
+        fmu.heave = time;
+        fmu.do_step(time, TIME_STEP);
+
+        assert_eq!(fmu.error_code, error_codes::INVALID_SAIL_MODEL_INDEX);
+        assert_eq!(non_zero_outputs(&fmu), Vec::<String>::new(), "step {}", i);
+    }
+}
