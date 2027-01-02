@@ -69,7 +69,10 @@ pub enum FirstWakePointsDirection {
     #[default]
     /// The first panels follow the freestream, but without any induced velocities. 
     Freestream,
-    /// The first panels follow the local velocity at each point, including induced velocities
+    /// The first panels follow the local velocity at each point, including induced velocities. The
+    /// induced velocities are always computed at the wings and the first free wake points for this
+    /// direction, independent of the `ratio_of_wake_affected_by_induced_velocities`, but they only
+    /// move the streamed wake points where that ratio says so.
     ActualVelocity
 }
 
@@ -86,29 +89,30 @@ pub struct WakeSettings {
     /// velocity, see [`points_with_induced_velocities`]. Empty if the induced velocities are not
     /// used.
     pub points_with_induced_velocities: Range<usize>,
-    /// The amount of damping in the shape of the wake
+    /// The flat indices of the wake points where the stored induced velocity is used to move the
+    /// points in the next row, see [`points_moved_with_induced_velocities`]. A part of
+    /// `points_with_induced_velocities`.
+    pub points_moved_with_induced_velocities: Range<usize>,
+    /// The damping of the induced velocities that move the wake points, see
+    /// [`DynamicWake::update_induced_velocity_at_points`](super::DynamicWake::update_induced_velocity_at_points)
     pub shape_damping_factor: Float,
     /// Switch to set the strength update to be "steady-state"
     pub steady_state_strength_update: bool,
+    /// Distance from a panel, relative to the size of the panel or the viscous core length,
+    /// whichever is larger, beyond which the far-field model is used for the induced velocity
+    pub far_field_ratio: Float,
 }
-/// The flat indices of the wake points where the induced velocities must be included in the stored
-/// velocity at the points. The induced velocities are only computed where the stored velocity is
-/// used, which is in two places:
-///
-/// - Streaming of the free wake points: the velocity at row `k` moves the points to row `k + 1`.
-///   The last row is set from the length of the last panel, so the velocities at the last two rows
-///   are never used. The `ratio_of_wake_affected_by_induced_velocities` gives the fraction of the
-///   rows `1..=N-2` that are affected, counted from the wing, where `N` is the number of panels per
-///   line element.
-/// - The [`ActualVelocity`](FirstWakePointsDirection::ActualVelocity) direction of the first free
-///   row, which uses the average velocity at row 0 (the wing) and row 1. Both rows are then always
-///   included.
+/// The flat indices of the wake points where the stored induced velocity is used to move the points
+/// in the next row, when the free wake points are streamed: the velocity at row `k` moves the
+/// points to row `k + 1`. The last row is set from the length of the last panel, so the velocities
+/// at the last two rows are never used. The `ratio_of_wake_affected_by_induced_velocities` gives
+/// the fraction of the rows `1..=N-2` that are affected, counted from the wing, where `N` is the
+/// number of panels per line element.
 ///
 /// The rows are stored after each other, so the result is one contiguous range of points.
-pub fn points_with_induced_velocities(
+pub fn points_moved_with_induced_velocities(
     indices: &WakeIndices,
     ratio_of_wake_affected_by_induced_velocities: Float,
-    first_wake_points_direction: FirstWakePointsDirection,
 ) -> Range<usize> {
     let nr_streamed_rows = indices.nr_panels_per_line_element.saturating_sub(2);
 
@@ -116,11 +120,39 @@ pub fn points_with_induced_velocities(
         ratio_of_wake_affected_by_induced_velocities.clamp(0.0, 1.0) * nr_streamed_rows as Float
     ).ceil() as usize;
 
-    let (start_row, end_row) = match first_wake_points_direction {
-        FirstWakePointsDirection::ActualVelocity => (0, (1 + nr_affected_rows).max(2)),
-        _ if nr_affected_rows == 0 => (0, 0),
-        _ => (1, 1 + nr_affected_rows),
-    };
+    if nr_affected_rows == 0 {
+        0..0
+    } else {
+        indices.nr_points_along_span..(1 + nr_affected_rows) * indices.nr_points_along_span
+    }
+}
 
-    start_row * indices.nr_points_along_span..end_row * indices.nr_points_along_span
+/// The flat indices of the wake points where the induced velocities must be included in the stored
+/// velocity at the points. The induced velocities are only computed where the stored velocity is
+/// used, which is in two places:
+///
+/// - Streaming of the free wake points, at the
+///   [`points_moved_with_induced_velocities`].
+/// - The [`ActualVelocity`](FirstWakePointsDirection::ActualVelocity) direction of the first free
+///   row, which uses the average velocity at row 0 (the wing) and row 1. Both rows are then always
+///   included. The induced velocities at these rows are only used for the direction, and do not
+///   move the streamed points, unless the rows are also in the points moved with the induced
+///   velocities.
+///
+/// The rows are stored after each other, so the result is one contiguous range of points.
+pub fn points_with_induced_velocities(
+    indices: &WakeIndices,
+    ratio_of_wake_affected_by_induced_velocities: Float,
+    first_wake_points_direction: FirstWakePointsDirection,
+) -> Range<usize> {
+    let moved = points_moved_with_induced_velocities(
+        indices, ratio_of_wake_affected_by_induced_velocities
+    );
+
+    match first_wake_points_direction {
+        FirstWakePointsDirection::ActualVelocity => {
+            0..moved.end.max(2 * indices.nr_points_along_span)
+        },
+        _ => moved,
+    }
 }

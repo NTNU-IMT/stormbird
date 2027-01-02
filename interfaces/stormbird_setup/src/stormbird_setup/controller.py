@@ -31,6 +31,13 @@ class ControllerSetPoints(StormbirdSetupBaseModel):
     max value and max change rate for the internal state are applied to the wing internal state,
     after any conversion from the set point data.
 
+    The max change rates are only used in the dynamic mode of Stormbird (time-domain simulations).
+    The optional damping factors, larger than zero and at most one, are used in both modes: in each
+    controller update, only this part of the change towards the value given by the set points is
+    used, which can stabilize the controller, e.g., in the controller iterations of a steady
+    simulation (which then needs more iterations to converge). They are off (the full change) by
+    default. Requires Stormbird 0.15.0 or newer.
+
     Note: the controller measures the apparent wind direction for each wing as the angle from the
     chord to the velocity, around the span direction of the wing. This is not the same as in the
     wind environment, which measures it around the wind rotation axis. For sails built from the
@@ -47,6 +54,8 @@ class ControllerSetPoints(StormbirdSetupBaseModel):
     use_effective_angle_of_attack: bool = False
     max_local_wing_angle_change_rate: float | None = None
     wing_internal_state_max_change_rate: float | None = None
+    local_wing_angle_damping_factor: float | None = Field(default=None, gt=0.0, le=1.0)
+    wing_internal_state_damping_factor: float | None = Field(default=None, gt=0.0, le=1.0)
 
 
 class SpanwiseMeasurementBuilder(StormbirdSetupBaseModel):

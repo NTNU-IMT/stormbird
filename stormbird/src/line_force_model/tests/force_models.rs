@@ -10,13 +10,15 @@ use super::*;
 use stormath::type_aliases::Float;
 use stormath::consts::PI;
 
-use crate::common_utils::forces_and_moments::{CoordinateSystem, SectionalForcesInput};
+use crate::common_utils::forces_and_moments::SectionalForcesInput;
 use crate::line_force_model::corrections::force::ForceCorrection;
 use crate::line_force_model::added_mass::AddedMass;
 use crate::line_force_model::gyroscopic_moment::GyroscopicMoment;
 use crate::section_models::rotating_cylinder::RotatingCylinder;
 use crate::section_models::dynamic_stall::DynamicStallModelBuilder;
 use crate::error::Error;
+use crate::line_force_model::geometry::WingRotationAxis;
+use stormath::frame::{FramePoint, FrameVector};
 
 const CHORD_LENGTH: Float = 2.0;
 const DENSITY: Float = 1.2;
@@ -65,9 +67,11 @@ fn force_input(
         angles_of_attack: vec![Float::to_radians(30.0); nr_span_lines],
         section_models_internal_state: vec![0.0; nr_span_lines],
         amount_of_stall: vec![0.0; nr_span_lines],
+        dynamic_stall_states: Vec::new(),
         acceleration: vec![acceleration; nr_span_lines],
+        // The sectional forces are computed in the body frame. The pose is the identity here.
         rotation_velocity,
-        coordinate_system: CoordinateSystem::Global,
+        wing_angle_rates: Vec::new(),
     }
 }
 
@@ -98,7 +102,7 @@ fn lift_induced_drag_correction() {
     let forces_with = with_correction.sectional_forces(&input);
 
     for i in 0..without_correction.nr_span_lines() {
-        let area = without_correction.chord_lengths[i] * without_correction.span_lines_local[i].length();
+        let area = without_correction.chord_lengths[i] * without_correction.reference_span_lines[i].length();
         let force_factor = 0.5 * DENSITY * area * velocity.length_squared();
 
         let lift_force = forces_without.circulatory[i] + forces_without.viscous_lift[i];
@@ -136,7 +140,7 @@ fn added_mass_force() {
         let forces = line_force_model.sectional_forces(&input);
 
         for i in 0..line_force_model.nr_span_lines() {
-            let span_length = line_force_model.span_lines_local[i].length();
+            let span_length = line_force_model.reference_span_lines[i].length();
             let reference_mass = DENSITY * PI * CHORD_LENGTH.powi(2) / 4.0 * span_length;
 
             assert_vectors_equal(forces.added_mass[i], reference_mass * effective_acceleration);
@@ -148,6 +152,46 @@ fn added_mass_force() {
 
     for force in no_added_mass.sectional_forces(&input).added_mass {
         assert_eq!(force, SpatialVector::default());
+    }
+}
+
+#[test]
+/// For a chord that is not orthogonal to the span, the acceleration should be split along the chord
+/// projected into the section plane, and the reference mass should use the full chord length. With
+/// a thin-foil model (C_c = 0), acceleration along the in-plane chord and along the span gives no
+/// force, and acceleration normal to the chord gives the full force. Before 0.15.0, the
+/// acceleration along the in-plane chord gave a force with a spanwise component.
+fn added_mass_force_with_chord_not_orthogonal_to_span() {
+    let chord_vector = SpatialVector::from([CHORD_LENGTH, 0.0, 0.6]);
+    let chord_in_section_plane = SpatialVector::from([CHORD_LENGTH, 0.0, 0.0]);
+    let normal_to_chord = SpatialVector::from([0.0, 1.0, 0.0]);
+    let span = SpatialVector::from([0.0, 0.0, 1.0]);
+
+    let acceleration = 2.0 * chord_in_section_plane.normalize() + 3.0 * normal_to_chord + 5.0 * span;
+
+    let cases = [
+        (AddedMass { normal_coefficient: 1.0, chordwise_coefficient: 0.0 }, 3.0 * normal_to_chord),
+        (AddedMass { normal_coefficient: 0.0, chordwise_coefficient: 1.0 }, 2.0 * chord_in_section_plane.normalize()),
+        (AddedMass { normal_coefficient: 0.5, chordwise_coefficient: 0.1 }, 1.5 * normal_to_chord + 0.2 * chord_in_section_plane.normalize()),
+    ];
+
+    for (added_mass, effective_acceleration) in cases {
+        let line_force_model = build(WingBuilder {
+            added_mass,
+            chord_vectors: vec![chord_vector; 3],
+            ..wing_builder(SectionModel::default())
+        });
+
+        let input = force_input(&line_force_model, SpatialVector::default(), acceleration, SpatialVector::default());
+
+        let forces = line_force_model.sectional_forces(&input);
+
+        for i in 0..line_force_model.nr_span_lines() {
+            let span_length = line_force_model.reference_span_lines[i].length();
+            let reference_mass = DENSITY * PI * chord_vector.length().powi(2) / 4.0 * span_length;
+
+            assert_vectors_equal(forces.added_mass[i], reference_mass * effective_acceleration);
+        }
     }
 }
 
@@ -193,6 +237,69 @@ fn gyroscopic_moment() {
 }
 
 #[test]
+/// The spin axis of the rotor turns with the angular velocity of the body plus the rate of the local
+/// wing angle around the rotation axis. With the default axis along the span, the wing angle rate
+/// only turns the rotor around its own axis, and does not change the moment. With a horizontal
+/// rotation axis, e.g., a rotor that is tilted down, the tilting rate gives a moment L × (rate a).
+fn gyroscopic_moment_with_wing_angle_rate() {
+    let moment_of_inertia = 1500.0;
+    let revolutions_per_second = 2.5;
+    let wing_angle_rate = 0.2;
+
+    let angular_momentum = moment_of_inertia * 2.0 * PI * revolutions_per_second *
+        SpatialVector::from([0.0, 0.0, 1.0]);
+
+    let total_moment = |line_force_model: &LineForceModel, rotation_velocity: SpatialVector| {
+        let mut input = force_input(
+            line_force_model, SpatialVector::default(), SpatialVector::default(), rotation_velocity
+        );
+
+        input.wing_angle_rates = vec![wing_angle_rate];
+
+        line_force_model.sectional_forces(&input).integrate_moments(line_force_model)[0].gyroscopic
+    };
+
+    let rotation_velocity = SpatialVector::from([0.1, -0.05, 0.0]);
+
+    // Default axis, along the span
+    let mut line_force_model = build(WingBuilder {
+        gyroscopic_moment: GyroscopicMoment { moment_of_inertia },
+        ..wing_builder(SectionModel::RotatingCylinder(RotatingCylinder::default()))
+    });
+
+    line_force_model.set_internal_state(&[revolutions_per_second]);
+
+    assert_vectors_equal(
+        total_moment(&line_force_model, rotation_velocity),
+        angular_momentum.cross(rotation_velocity)
+    );
+
+    // Horizontal rotation axis through the bottom of the rotor
+    let axis_direction = SpatialVector::from([1.0, 0.0, 0.0]);
+
+    let mut line_force_model = build(WingBuilder {
+        gyroscopic_moment: GyroscopicMoment { moment_of_inertia },
+        rotation_axis: Some(WingRotationAxis {
+            point: FramePoint::origin(),
+            direction: FrameVector::from_raw(2.0 * axis_direction),
+        }),
+        ..wing_builder(SectionModel::RotatingCylinder(RotatingCylinder::default()))
+    });
+
+    line_force_model.set_internal_state(&[revolutions_per_second]);
+
+    assert_vectors_equal(
+        total_moment(&line_force_model, rotation_velocity),
+        angular_momentum.cross(rotation_velocity + wing_angle_rate * axis_direction)
+    );
+
+    assert_vectors_equal(
+        total_moment(&line_force_model, SpatialVector::default()),
+        angular_momentum.cross(wing_angle_rate * axis_direction)
+    );
+}
+
+#[test]
 fn gyroscopic_moment_requires_rotating_cylinder() {
     assert!(try_build(WingBuilder {
         gyroscopic_moment: GyroscopicMoment { moment_of_inertia: 100.0 },
@@ -211,10 +318,23 @@ fn dynamic_stall_from_json() {
 
     let line_force_model = build(wing_builder);
 
-    let dynamic_stall = line_force_model.dynamic_stall[0].as_ref().unwrap();
+    let parameters = line_force_model.dynamic_stall_parameters[0].as_ref().unwrap();
 
-    assert_eq!(dynamic_stall.separation_time_constant, 4.0);
-    assert_eq!(dynamic_stall.segment_states.len(), line_force_model.nr_span_lines());
+    assert_eq!(parameters.separation_time_constant, 4.0);
+
+    // The state is not part of the line force model, but is created for all its line segments
+    let state = line_force_model.new_dynamic_stall_state().unwrap();
+
+    assert_eq!(state.segment_states.len(), line_force_model.nr_span_lines());
+    assert!(!state.is_initialized);
+}
+
+#[test]
+fn no_dynamic_stall_state_without_dynamic_stall() {
+    let line_force_model = build(wing_builder(SectionModel::SingleElementFoil(Foil::default())));
+
+    assert!(!line_force_model.has_dynamic_stall());
+    assert!(line_force_model.new_dynamic_stall_state().is_none());
 }
 
 #[test]
@@ -227,9 +347,9 @@ fn dynamic_stall_with_internal_state_lag_for_rotating_cylinder() {
         ..wing_builder(SectionModel::RotatingCylinder(RotatingCylinder::default()))
     });
 
-    let dynamic_stall = line_force_model.dynamic_stall[0].as_ref().unwrap();
+    let parameters = line_force_model.dynamic_stall_parameters[0].as_ref().unwrap();
 
-    assert_eq!(dynamic_stall.internal_state_time_constant, 2.0);
+    assert_eq!(parameters.internal_state_time_constant, 2.0);
 }
 
 #[test]
@@ -259,11 +379,11 @@ fn the_span_velocity_does_not_change_the_angle_of_attack() {
         let with_span_component = in_plane + SpatialVector::new(0.0, 0.0, 5.0);
 
         let expected = line_force_model.angles_of_attack(
-            &vec![in_plane; nr_span_lines], CoordinateSystem::Global
+            &vec![in_plane; nr_span_lines]
         );
 
         let calculated = line_force_model.angles_of_attack(
-            &vec![with_span_component; nr_span_lines], CoordinateSystem::Global
+            &vec![with_span_component; nr_span_lines]
         );
 
         for i in 0..nr_span_lines {
@@ -282,10 +402,30 @@ fn the_span_velocity_does_not_change_the_angle_of_attack() {
 
     // A velocity along the span only has no angle of attack
     let along_span = line_force_model.angles_of_attack(
-        &vec![SpatialVector::new(0.0, 0.0, 3.0); nr_span_lines], CoordinateSystem::Global
+        &vec![SpatialVector::new(0.0, 0.0, 3.0); nr_span_lines]
     );
 
     assert!(along_span.iter().all(|angle| *angle == 0.0), "{:?}", along_span);
+}
+
+#[test]
+/// Small angles of attack are kept, in both precisions, also with a span velocity. With the arc
+/// cosine of the normalized dot product, angles below about 1e-4 rad were zero in single precision.
+fn small_angles_of_attack_are_kept() {
+    let line_force_model = build(wing_builder(SectionModel::SingleElementFoil(Foil::default())));
+
+    let nr_span_lines = line_force_model.nr_span_lines();
+
+    for angle in [-1e-3 as Float, -1e-5, 1e-6, 1e-4, 1e-2] {
+        let velocity = SpatialVector::new(20.0 * angle.cos(), 20.0 * angle.sin(), 3.0);
+
+        for calculated in line_force_model.angles_of_attack(&vec![velocity; nr_span_lines]) {
+            assert!(
+                (calculated - angle).abs() < 10.0 * Float::EPSILON * angle.abs(),
+                "angle {}: {}", angle, calculated
+            );
+        }
+    }
 }
 
 #[test]
@@ -313,7 +453,7 @@ fn a_chord_along_the_span_does_not_change_the_angle_of_attack() {
         let velocity = SpatialVector::new(angle_rad.cos(), angle_rad.sin(), 0.0) * 8.0;
 
         let calculated = line_force_model.angles_of_attack(
-            &vec![velocity; nr_span_lines], CoordinateSystem::Global
+            &vec![velocity; nr_span_lines]
         );
 
         // The in-plane angle. The projected chord is along (cos(rake), 0, -sin(rake)), and the

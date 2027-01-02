@@ -5,8 +5,12 @@ use crate::error::{set_last_error, STORMBIRD_ERROR_INVALID_INPUT, STORMBIRD_ERRO
 use crate::ffi_utils::{write_floats, write_vectors};
 
 use stormbird::common_utils::results::simplfied::SingleSailResult as SingleSailResultImpl;
-use stormbird::common_utils::results::simulation::SimulationResult as SimulationResultImpl;
+use stormbird::common_utils::results::simulation::{
+    SimulationResult as SimulationResultImpl,
+    ResultFrame,
+};
 use stormbird::common_utils::forces_and_moments::IntegratedValues as IntegratedValuesImpl;
+use stormbird::common_utils::motion::AppliedMotion;
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
@@ -53,6 +57,54 @@ pub extern "C" fn simulation_result_drop(result: *mut SimulationResult) {
         unsafe {
             let _ = Box::from_raw(result as *mut SimulationResultImpl);
         }
+    }
+}
+
+/// Converts a result to the world frame, and returns the converted result as a new handle, which
+/// must be released with `simulation_result_drop`. The input result is not changed.
+///
+/// The results from the simulations are always in the body frame, with the moments about the body
+/// origin. The conversion uses the pose of the body in the result: vectors (velocities, forces) are
+/// rotated, the control points are transformed, and the moments are moved to the world origin.
+/// A result that is already in the world frame is returned unchanged, see
+/// `simulation_result_frame`. The converted result must not be given back to the simulation
+/// functions (e.g., as controller input), as these expect a result in the body frame.
+///
+/// Returns a null pointer if the input pointer is null.
+///
+/// # Safety
+/// - `result` must be a valid pointer returned by this library.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_to_world(result: *const SimulationResult) -> *mut SimulationResult {
+    if result.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "simulation_result_to_world: the input pointer is null");
+
+        return std::ptr::null_mut();
+    }
+
+    box_simulation_result(unsafe { result_ref(result) }.to_world())
+}
+
+/// Value returned by `simulation_result_frame` for a result in the body frame. All results from
+/// the simulations are in the body frame.
+pub const STORMBIRD_RESULT_FRAME_BODY: i32 = 0;
+/// Value returned by `simulation_result_frame` for a result in the world frame, e.g., from
+/// `simulation_result_to_world`.
+pub const STORMBIRD_RESULT_FRAME_WORLD: i32 = 1;
+
+/// The frame of the result: `STORMBIRD_RESULT_FRAME_BODY` or `STORMBIRD_RESULT_FRAME_WORLD`.
+/// Returns -20 if the pointer is null.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_frame(result: *const SimulationResult) -> i32 {
+    if result.is_null() {
+        set_last_error(STORMBIRD_ERROR_NULL_POINTER, "simulation_result_frame: the result pointer is null");
+
+        return -STORMBIRD_ERROR_NULL_POINTER;
+    }
+
+    match unsafe { result_ref(result) }.frame {
+        ResultFrame::Body => STORMBIRD_RESULT_FRAME_BODY,
+        ResultFrame::World => STORMBIRD_RESULT_FRAME_WORLD,
     }
 }
 
@@ -382,6 +434,9 @@ fn check_output(function_name: &str, result: *const SimulationResult, out_is_nul
 
 /// The control points of the line elements, written as 3 doubles per point to `points_out`.
 ///
+/// The points are in the frame of the result, like the forces: the body frame for the results from
+/// the simulations, and the world frame for a result converted with `simulation_result_to_world`.
+///
 /// Returns the number of points written, or a negative error code: -20 if a pointer is null, -3 if
 /// `nr_points` is zero.
 ///
@@ -697,4 +752,192 @@ pub extern "C" fn simulation_result_force_input_rotation_velocity(
     );
 
     0
+}
+
+/// Writes a fixed-size value of the motion in a result to a caller owned array, and returns 0, or
+/// -20 if a pointer is null.
+fn write_motion_values(
+    function_name: &str,
+    result: *const SimulationResult,
+    values_out: *mut f64,
+    values: impl FnOnce(&AppliedMotion) -> Vec<f64>,
+) -> i32 {
+    if let Some(code) = check_output(function_name, result, values_out.is_null(), 1) {
+        return code;
+    }
+
+    let values = values(&unsafe { result_ref(result) }.motion);
+
+    write_floats(&values, values_out, values.len());
+
+    0
+}
+
+/// The translation of the pose used in the time step, i.e., the position of the body origin
+/// relative to the reference frame, in world axes, written as 3 doubles to `translation_out`.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `translation_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_translation(
+    result: *const SimulationResult,
+    translation_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_translation", result, translation_out,
+        |motion| motion.pose.translation().raw().0.to_vec()
+    )
+}
+
+/// The rotation of the pose used in the time step, as a unit quaternion from body axes to world
+/// axes, written as 4 doubles to `rotation_out` in the order w, x, y, z.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `rotation_out` must point to an array with room for at least 4 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_rotation(
+    result: *const SimulationResult,
+    rotation_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_rotation", result, rotation_out,
+        |motion| motion.pose.rotation().components().to_vec()
+    )
+}
+
+/// The Euler angles of the pose used in the time step, in radians, with the rotation type of the
+/// line force model, written as 3 doubles to `euler_angles_out`. The angles are computed from the
+/// rotation, so angles outside the standard ranges come back in an equivalent form.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `euler_angles_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_euler_angles(
+    result: *const SimulationResult,
+    euler_angles_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_euler_angles", result, euler_angles_out,
+        |motion| motion.euler_angles.0.to_vec()
+    )
+}
+
+/// The total linear velocity of the body origin relative to the ground, in body axes, i.e.,
+/// (u, v, w), written as 3 doubles to `velocity_out`.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `velocity_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_velocity_linear(
+    result: *const SimulationResult,
+    velocity_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_velocity_linear", result, velocity_out,
+        |motion| motion.body_velocity.linear.raw().0.to_vec()
+    )
+}
+
+/// The angular velocity of the body, in body axes, i.e., (p, q, r), written as 3 doubles to
+/// `velocity_out`.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `velocity_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_velocity_angular(
+    result: *const SimulationResult,
+    velocity_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_velocity_angular", result, velocity_out,
+        |motion| motion.body_velocity.angular.raw().0.to_vec()
+    )
+}
+
+/// The velocity of the reference frame relative to the ground, in world axes, written as 3 doubles
+/// to `velocity_out`.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `velocity_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_reference_frame_velocity(
+    result: *const SimulationResult,
+    velocity_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_reference_frame_velocity", result, velocity_out,
+        |motion| motion.reference_frame_velocity.raw().0.to_vec()
+    )
+}
+
+/// The linear part of the motion consistency residual, in body axes (m/s), written as 3 doubles to
+/// `residual_out`. Zero unless the velocities are given directly.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `residual_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_consistency_residual_linear(
+    result: *const SimulationResult,
+    residual_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_consistency_residual_linear", result, residual_out,
+        |motion| motion.consistency_residual.linear.raw().0.to_vec()
+    )
+}
+
+/// The angular part of the motion consistency residual, in body axes (rad/s), written as 3 doubles
+/// to `residual_out`. Zero unless the velocities are given directly.
+///
+/// Returns 0 on success, or -20 if a pointer is null.
+///
+/// # Safety
+/// - `residual_out` must point to an array with room for at least 3 doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_consistency_residual_angular(
+    result: *const SimulationResult,
+    residual_out: *mut f64,
+) -> i32 {
+    write_motion_values(
+        "simulation_result_motion_consistency_residual_angular", result, residual_out,
+        |motion| motion.consistency_residual.angular.raw().0.to_vec()
+    )
+}
+
+/// The rate of change of the local wing angle of each sail (rad/s).
+///
+/// Returns the number of values written, or a negative error code: -20 if a pointer is null, -3 if
+/// `nr_wings` is zero.
+///
+/// # Safety
+/// - `wing_angle_rates_out` must point to an array with room for at least `nr_wings` doubles.
+#[unsafe(no_mangle)]
+pub extern "C" fn simulation_result_motion_wing_angle_rates(
+    result: *const SimulationResult,
+    wing_angle_rates_out: *mut f64,
+    nr_wings: usize,
+) -> i32 {
+    if let Some(code) = check_output(
+        "simulation_result_motion_wing_angle_rates", result, wing_angle_rates_out.is_null(), nr_wings
+    ) {
+        return code;
+    }
+
+    write_floats(
+        &unsafe { result_ref(result) }.motion.wing_angle_rates, wing_angle_rates_out, nr_wings
+    )
 }

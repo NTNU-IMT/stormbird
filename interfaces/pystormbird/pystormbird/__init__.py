@@ -9,9 +9,11 @@ sys.modules['pystormbird._native.section_models'] = _native.section_models
 sys.modules['pystormbird._native.line_force_model'] = _native.line_force_model
 sys.modules['pystormbird._native.wind'] = _native.wind
 sys.modules['pystormbird._native.smoothing'] = _native.smoothing
+sys.modules['pystormbird._native.inflow_corrections'] = _native.inflow_corrections
 
 # Re-export top-level classes
 from pystormbird._native import (
+    AppliedMotion,
     SimulationResult,
     SingleSailResult,
     SectionalForcesInput,
@@ -25,8 +27,10 @@ from pystormbird import section_models
 from pystormbird import line_force_model
 from pystormbird import wind
 from pystormbird import smoothing
+from pystormbird import inflow_corrections
 
 __all__ = [
+    "AppliedMotion",
     "SimulationResult",
     "SingleSailResult",
     "SectionalForcesInput",
@@ -37,4 +41,5 @@ __all__ = [
     "line_force_model",
     "wind",
     "smoothing",
+    "inflow_corrections",
 ]

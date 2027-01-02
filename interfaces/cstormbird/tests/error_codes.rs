@@ -35,7 +35,7 @@ fn the_last_error_code_describes_the_last_failure() {
     // Invalid JSON
     let invalid_json = CString::new("{ not json").unwrap();
 
-    assert!(complete_sail_model_new(invalid_json.as_ptr()).is_null());
+    assert!(complete_sail_model_steady_new(invalid_json.as_ptr()).is_null());
     assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_JSON);
 
     // Valid JSON, but invalid settings, reported by Stormbird
@@ -52,7 +52,7 @@ fn the_last_error_code_describes_the_last_failure() {
         }
     }"#).unwrap();
 
-    assert!(complete_sail_model_new(invalid_settings.as_ptr()).is_null());
+    assert!(complete_sail_model_dynamic_new(invalid_settings.as_ptr()).is_null());
     assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_INVALID_INPUT);
 
     // A file that can not be read
@@ -62,7 +62,7 @@ fn the_last_error_code_describes_the_last_failure() {
     assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_IO);
 
     // A null pointer, where the returned code is the negative of the last error code
-    let status = complete_sail_model_get_number_of_sails(std::ptr::null_mut());
+    let status = complete_sail_model_steady_get_number_of_sails(std::ptr::null_mut());
 
     assert_eq!(status, -STORMBIRD_ERROR_NULL_POINTER);
     assert_eq!(stormbird_last_error_code(), STORMBIRD_ERROR_NULL_POINTER);

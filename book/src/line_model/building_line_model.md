@@ -15,7 +15,6 @@ pub struct LineForceModelBuilder {
     pub density: f64,
     pub circulation_correction: CirculationCorrectionBuilder,
     pub angle_of_attack_correction: AngleOfAttackCorrection,
-    pub output_coordinate_system: CoordinateSystem,
     pub rotation_type: RotationType,
     pub local_wing_angles: Vec<f64>,
     pub internal_states: Vec<f64>,
@@ -31,11 +30,9 @@ The `circulation_correction` is an enum, where the default variant is `None`, an
 
 The `angle_of_attack_correction` is an enum that is reserved for corrections of the angles of attack. At the moment, the only variant is `None`, which is the default, so the field can be left out of the input.
 
-The `output_coordinate_system` is an enum that specifies how the forces and moments from the line force model should be calculated. The default is `Global`, which means all values are in a global coordinate system. That is, the coordinate system for the forces are not moved even if the wings are moved during a simulation. The other option is to set it to `Body`. In this case, the coordinate system of the forces will always follow the wings when they are moved.
+All the geometry in the builder, i.e., the section points, the chord vectors and the rotation axes of the wings, is given in the body frame. The `rotation` and `translation` specify the initial pose of the body, i.e., how the body frame is placed in the world frame, and the `local_wing_angles` specify the initial local wing angles. The `rotation_type` specifies the order of the rotations around the fixed axes, where the default is `XYZ`, i.e., first around x, then y, and then z. The other options are `XZY`, `YXZ`, `YZX`, `ZXY` and `ZYX`. All results are given in the body frame. See the [coordinate systems and motion chapter](../lifting_line/coordinate_systems_and_motion.md) for more on the two frames and the pose.
 
-The `local_wing_angles`, `rotation`, and `translation` specify the initial values for the local rotation of the wing angles as well as the global rotation and translation of the whole line force model. The `rotation_type` specifies the order of the rotations around the fixed axes, where the default is `XYZ`, i.e., first around x, then y, and then z. The other options are `XZY`, `YXZ`, `YZX`, `ZXY` and `ZYX`. See the [move line models chapter](/line_model/move_line_models.md) for more.
-
-The `internal_states` specify the initial internal state of each wing, as a constant value along the span. The meaning of the internal state depends on the section model, e.g., the flap angle for a multi-element foil, the revolutions per second for a rotor sail, or the wing internal state of a foil with active air flow, such as the suction coefficient or the fan power for a suction sail. The field is optional, and all wings start with an internal state of zero if it is left out. If it is given, there must be one value for each wing. The values are kept until they are changed, e.g., by a [controller](/utils/control_system.md).
+The `internal_states` specify the initial internal state of each wing, as a constant value along the span. The meaning of the internal state depends on the section model, e.g., the flap angle for a multi-element foil, the revolutions per second for a rotor sail, or the wing internal state of a foil with active air flow, such as the suction coefficient or the fan power for a suction sail. The field is optional, and all wings start with an internal state of zero if it is left out. If it is given, there must be one value for each wing. The values are kept until they are changed, e.g., by a [controller](../utils/control_system.md). See the [internal states chapter](./internal_states.md) for more.
 
 The `force_calculation_settings` controls details in how the forces on each line element are calculated. See the [force calculations chapter](./force_calculations.md) for more.
 
@@ -58,6 +55,7 @@ pub struct WingBuilder {
     pub added_mass: AddedMass,
     pub gyroscopic_moment: GyroscopicMoment,
     pub dynamic_stall: Option<DynamicStallModelBuilder>,
+    pub rotation_axis: Option<WingRotationAxis>,
 }
 ```
 
@@ -83,7 +81,9 @@ The `force_correction`, `added_mass` and `gyroscopic_moment` are optional models
 - `added_mass`: a strip theory model of the [added mass forces](./force_calculations.md#4---added-mass).
 - `gyroscopic_moment`: a model of the [gyroscopic moment](./force_calculations.md#5---gyroscopic-moment) from a rotor sail. Can only be used together with the rotating cylinder section model.
 
-The `dynamic_stall` is an optional [dynamic stall model](../sectional_models/dynamic_stall.md) for the wing, which adds time lags to the stall in the section model. The parameters for the stall can only be used together with section models that build on the foil model, while the experimental lag on the internal state can be used for all section models. The model is only used in dynamic lifting line simulations, and it is not used by default.
+The `dynamic_stall` is an optional [dynamic stall model](../sectional_models/dynamic_stall.md) for the wing, which adds time lags to the stall in the section model. The parameters for the stall can only be used together with section models that build on the foil model, while the experimental lag on the internal state can be used for all section models. The model is only used in simulations in time, i.e., in the dynamic mode of the lifting line simulation, with both the quasi-steady and the dynamic wake, and in actuator line simulations. It is allowed, but not used, in the steady mode. It is not used by default.
+
+The `rotation_axis` is the optional axis that the wing is rotated around by the local wing angle, given as a point and a direction in the body frame, in the same coordinates as the section points, e.g., `{"point": {"x": 0.5, "y": 0.0, "z": 0.0}, "direction": {"x": 0.0, "y": 0.0, "z": 1.0}}`. The direction does not need to have unit length, but can not be zero. The default is the axis through the first section point, along the direction from the first to the second section point, i.e., the span axis of a straight wing. See the [local wing angles section](./internal_states.md#local-wing-angles) for more.
 
 When building a line force model from a wing builder, the wings are divided into multiple line segments based on the data in the `WingBuilder` structure. Each point in between the specified points are linearly interpolated [^interpolation_note].
 

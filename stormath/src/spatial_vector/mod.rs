@@ -11,7 +11,6 @@
 pub mod operators;
 pub mod serde_implementations;
 pub mod vector_math;
-pub mod transformations;
 pub mod geometry_functions;
 pub mod iterators;
 
@@ -36,6 +35,7 @@ pub struct SpatialVector(pub [Float; DATA_SIZE]);
 
 /// Convert from a 3-element array to a SpatialVector
 impl From<[Float; VECTOR_LENGTH]> for SpatialVector {
+    #[inline]
     fn from(array: [Float; VECTOR_LENGTH]) -> Self {
         let mut data = [0.0; DATA_SIZE];
 
@@ -47,6 +47,7 @@ impl From<[Float; VECTOR_LENGTH]> for SpatialVector {
 
 /// Convert from a SpatialVector to a 3-element array
 impl From<SpatialVector> for [Float; VECTOR_LENGTH] {
+    #[inline]
     fn from(vector: SpatialVector) -> [Float; VECTOR_LENGTH] {
         let mut out = [0.0; VECTOR_LENGTH];
 
@@ -57,6 +58,7 @@ impl From<SpatialVector> for [Float; VECTOR_LENGTH] {
 }
 
 impl SpatialVector {
+    #[inline]
     /// Creates a new vector from its components
     pub fn new(x: Float, y: Float, z: Float) -> Self {
         let mut data = [0.0; DATA_SIZE];
@@ -67,6 +69,7 @@ impl SpatialVector {
         Self(data)
     }
 
+    #[inline]
     /// Returns the unit vector along the x-axis
     pub fn unit_x() -> Self {
         let mut data = [0.0; DATA_SIZE];
@@ -76,6 +79,7 @@ impl SpatialVector {
         Self(data)
     }
 
+    #[inline]
     /// Returns the unit vector along the y-axis
     pub fn unit_y() -> Self {
         let mut data = [0.0; DATA_SIZE];
@@ -85,6 +89,7 @@ impl SpatialVector {
         Self(data)
     }
 
+    #[inline]
     /// Returns the unit vector along the z-axis
     pub fn unit_z() -> Self {
         let mut data = [0.0; DATA_SIZE];
@@ -105,6 +110,7 @@ impl SpatialVector {
 }
 
 impl Default for SpatialVector {
+    #[inline]
     fn default() -> Self {
         Self([0.0; DATA_SIZE])
     }

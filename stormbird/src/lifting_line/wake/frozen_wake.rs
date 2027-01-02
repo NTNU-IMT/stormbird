@@ -6,11 +6,13 @@ use std::ops::Range;
 
 use stormath::spatial_vector::SpatialVector;
 use crate::line_force_model::span_line::SpanLine;
+use crate::common_utils::frames::World;
 use crate::lifting_line::singularity_elements::horseshoe_vortex::HorseshoeVortex;
-use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
+use crate::lifting_line::singularity_elements::symmetry_condition::{SymmetryPlane, WakeSymmetry};
 use crate::lifting_line::wake::quasi_steady_wake::QuasiSteadyWake;
 
 use stormath::matrix::Matrix;
+use stormath::rotation::RotationMatrix;
 use stormath::type_aliases::Float;
 
 use crate::lifting_line::wake::dynamic_wake::DynamicWake;
@@ -145,23 +147,27 @@ impl FrozenWake {
         let nr_span_lines = ctrl_points.len();
 
         for (row_index, &ctrl_point) in ctrl_points.iter().enumerate().take(nr_span_lines) {
+            let ctrl_point_mirrored = wake.symmetry.mirrored_point(ctrl_point);
 
             for col_index in 0..nr_span_lines {
                 self.variable_velocity_factors[[row_index, col_index]] =
-                    wake.unit_strength_induced_velocity(col_index, ctrl_point);
+                    wake.unit_strength_induced_velocity_with_mirrored_point(
+                        col_index, ctrl_point, ctrl_point_mirrored
+                    );
             }
         }
     }
 
     /// Function to create a steady frozen wake from a set of span lines and velocity vectors for
     /// each end points of the span lines. All span lines are assumed to belong to the same wing.
+    /// The symmetry plane, if any, is in the world frame.
     pub fn new_for_single_wing_from_span_lines_and_velocities(
-        span_lines: &[SpanLine],
+        span_lines: &[SpanLine<World>],
         chord_lengths: &[Float],
         velocities: &[SpatialVector],
         wake_length: Float,
         viscous_core_length: Float,
-        symmetry_condition: SymmetryCondition
+        symmetry_plane: Option<&SymmetryPlane>,
     ) -> Self {
         let nr_span_lines = span_lines.len();
 
@@ -170,7 +176,7 @@ impl FrozenWake {
         let mut frozen_wake = Self::initialize(vec![0..nr_span_lines]);
 
         let ctrl_points: Vec<SpatialVector> = span_lines.iter().map(
-            |span_line| span_line.ctrl_point()
+            |span_line| span_line.ctrl_point().raw()
         ).collect();
 
         let wake_vectors: Vec<SpatialVector> = velocities.iter().map(|v| {
@@ -184,23 +190,23 @@ impl FrozenWake {
             viscous_core_length
         );
 
+        // Not a wake with a pose, so the plane is used as a world plane at the identity pose
+        let symmetry = WakeSymmetry::from_world_plane(symmetry_plane.copied());
+
         for (row_index, &ctrl_point) in ctrl_points.iter().enumerate().take(nr_span_lines) {
+            let ctrl_point_mirrored = symmetry.mirrored_point(ctrl_point);
 
-            for col_index in 0..nr_span_lines {
-                let vortex = &horseshoe_vortices[col_index];
-
+            for (col_index, vortex) in horseshoe_vortices.iter().enumerate() {
                 let u_i = vortex.induced_velocity_with_unit_strength(ctrl_point);
 
-                let point_mirrored = symmetry_condition.mirrored_point(ctrl_point);
+                frozen_wake.variable_velocity_factors[[row_index, col_index]] =
+                    if let Some(plane) = symmetry.plane() {
+                        let u_i_m = vortex.induced_velocity_with_unit_strength(ctrl_point_mirrored);
 
-                let u_i_corrected = if let Some(p_m) = point_mirrored {
-                    let u_i_mirrored = vortex.induced_velocity_with_unit_strength(p_m);
-                    symmetry_condition.corrected_velocity(u_i, u_i_mirrored)
-                } else {
-                    u_i
-                };
-
-                frozen_wake.variable_velocity_factors[[row_index, col_index]] = u_i_corrected;
+                        plane.corrected_velocity(u_i, u_i_m)
+                    } else {
+                        u_i
+                    };
             }
         }
 
@@ -208,13 +214,13 @@ impl FrozenWake {
     }
 
     /// Function to create a steady frozen wake from a set of span lines, a wake direction and a
-    /// wake length.
+    /// wake length. The symmetry plane, if any, is in the world frame.
     pub fn new_for_single_wing_from_span_lines_and_direction(
-        span_lines: &[SpanLine],
+        span_lines: &[SpanLine<World>],
         chord_lengths: &[Float],
         wake_vector: SpatialVector,
         viscous_core_length: Float,
-        symmetry_condition: SymmetryCondition
+        symmetry_plane: Option<&SymmetryPlane>,
     ) -> Self {
         let nr_span_lines = span_lines.len();
 
@@ -226,7 +232,7 @@ impl FrozenWake {
             &velocities,
             wake_vector.length(),
             viscous_core_length,
-            symmetry_condition
+            symmetry_plane
         )
     }
 
@@ -272,15 +278,16 @@ impl FrozenWake {
     #[inline(always)]
     fn induced_velocity_stream_strip(
         ctrl_point: SpatialVector,
+        ctrl_point_mirrored: SpatialVector,
         panel_index: usize,
         stream_length: usize,
         wake: &DynamicWake
     ) -> SpatialVector {
         (0..stream_length).map(|stream_index| {
-            wake.unit_strength_induced_velocity_from_panel(
-                stream_index,
-                panel_index,
-                ctrl_point
+            wake.unit_strength_induced_velocity_from_panel_with_mirrored_point(
+                wake.indices.panel_index(stream_index, panel_index),
+                ctrl_point,
+                ctrl_point_mirrored,
             )
         }).sum()
     }
@@ -300,18 +307,43 @@ impl FrozenWake {
             1
         };
 
+        // The mirrored points are made once, and reused for all the panels
+        let mirrored_ctrl_points = wake.symmetry.mirrored_points(ctrl_points);
+
         for panel_index in 0..nr_panels {
-            for (ctrl_point_index, &ctrl_point) in ctrl_points.iter().enumerate().take(nr_ctrl_points) {
-
-                let induced_velocity = Self::induced_velocity_stream_strip(
-                    ctrl_point,
-                    panel_index,
-                    stream_length,
-                    wake
-                );
-
-                self.variable_velocity_factors[[ctrl_point_index, panel_index]] = induced_velocity;
+            for (ctrl_point_index, (&ctrl_point, &ctrl_point_mirrored)) in ctrl_points.iter()
+                .zip(&mirrored_ctrl_points)
+                .enumerate()
+                .take(nr_ctrl_points)
+            {
+                self.variable_velocity_factors[[ctrl_point_index, panel_index]] =
+                    Self::induced_velocity_stream_strip(
+                        ctrl_point,
+                        ctrl_point_mirrored,
+                        panel_index,
+                        stream_length,
+                        wake
+                    );
             }
+        }
+    }
+
+    /// Rotates the fixed velocities and the velocity factors with the given rotation matrix, e.g.,
+    /// from world axes to body axes with the inverse rotation of the pose of the body.
+    ///
+    /// The frozen wake is built from the wake in the world frame, and is then rotated to body axes
+    /// once per time step, so that the solvers only work in the body frame. As the rotation is
+    /// linear, the induced velocities computed from the rotated wake are the rotated induced
+    /// velocities.
+    pub fn rotate_to_body_axes(&mut self, to_body: &RotationMatrix) {
+        for velocity in self.fixed_velocities.self_induced.iter_mut()
+            .chain(self.fixed_velocities.other_induced.iter_mut())
+        {
+            *velocity = to_body.apply(*velocity);
+        }
+
+        for factor in self.variable_velocity_factors.data.iter_mut() {
+            *factor = to_body.apply(*factor);
         }
     }
 

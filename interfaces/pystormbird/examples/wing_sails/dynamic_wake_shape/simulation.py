@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from pystormbird import SimulationResult
-from pystormbird.lifting_line import Simulation
+from pystormbird.lifting_line import SimulationDynamic
 from stormbird_setup import SpatialVector
 from stormbird_setup.line_force_model import LineForceModelBuilder, WingBuilder
 from stormbird_setup.section_models import SectionModel, Foil
@@ -142,7 +142,7 @@ class SimulationCase:
             dt = 1
             nr_time_steps = 1
 
-        simulation = Simulation(setup.to_json_string())
+        simulation = SimulationDynamic(setup.to_json_string())
 
         freestream_velocity_points = simulation.get_freestream_velocity_points()
 
@@ -156,13 +156,16 @@ class SimulationCase:
         wing_angles = np.ones(nr_wings) * self.wing_angle()
 
         simulation.set_local_wing_angles(wing_angles.tolist())
-        simulation.set_rotation_only([0.0, 0.0, -self.wind_angle])
+        simulation.set_motion([0.0, 0.0, 0.0], [0.0, 0.0, -self.wind_angle])
 
         # The wake is shown in a window that is updated after each time step
         wake_visualization = LiveWakeVisualization(
             title = f"Wake: dynamic = {self.dynamic}, dynamic shape = {self.dynamic_shape}"
         ) if self.visualize_wake else None
 
+        # The results are in the body frame, which is rotated with the wind angle. They are
+        # converted to the world frame, where the x-axis is along the wind, so the forces along x
+        # and y are drag and lift.
         result = []
         for i in range(nr_time_steps):
             result.append(
@@ -170,7 +173,7 @@ class SimulationCase:
                     time = i * dt,
                     time_step = dt,
                     freestream_velocity = freestream_velocity_list
-                )
+                ).to_world()
             )
 
             if wake_visualization is not None:

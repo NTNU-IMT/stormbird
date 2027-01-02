@@ -6,11 +6,11 @@
     <Algorithm>fixedStep</Algorithm>
 
     <Simulators>
-        <Simulator name="wing_sails" source="../../stormbird_lifting_line/target/fmu/release/StormbirdLiftingLine.fmu">
+        <Simulator name="wing_sails" source="../../stormbird_lifting_line_dynamic/target/fmu/release/StormbirdLiftingLineDynamic.fmu">
             <InitialValues>
                 <InitialValue variable = "parameters_path"> <String value="stormbird_parameters.json"/> </InitialValue>
 
-                <InitialValue variable = "motion_velocity_linear_x"> <Real value="4.0"/> </InitialValue>
+                <InitialValue variable = "velocity_surge"> <Real value="4.0"/> </InitialValue>
                 <InitialValue variable = "wind_velocity"> <Real value="6.0"/> </InitialValue>
                 <InitialValue variable = "wind_direction_coming_from"> <Real value="90.0"/> </InitialValue>
             </InitialValues>
@@ -26,21 +26,6 @@
 
     <Connections>
         <VariableConnection>
-            <Variable simulator="motion" name="x_position"/>
-            <Variable simulator="wing_sails" name="translation_x"/>
-        </VariableConnection>
-
-        <VariableConnection>
-            <Variable simulator="motion" name="y_position"/>
-            <Variable simulator="wing_sails" name="translation_y"/>
-        </VariableConnection>
-
-        <VariableConnection>
-            <Variable simulator="motion" name="z_position"/>
-            <Variable simulator="wing_sails" name="translation_z"/>
-        </VariableConnection>
-
-        <VariableConnection>
             <Variable simulator="motion" name="x_rotation"/>
             <Variable simulator="wing_sails" name="rotation_x"/>
         </VariableConnection>
@@ -53,6 +38,26 @@
         <VariableConnection>
             <Variable simulator="motion" name="z_rotation"/>
             <Variable simulator="wing_sails" name="rotation_z"/>
+        </VariableConnection>
+
+        <VariableConnection>
+            <Variable simulator="motion" name="z_position"/>
+            <Variable simulator="wing_sails" name="heave"/>
+        </VariableConnection>
+
+        <VariableConnection>
+            <Variable simulator="motion" name="x_angular_velocity"/>
+            <Variable simulator="wing_sails" name="angular_velocity_roll"/>
+        </VariableConnection>
+
+        <VariableConnection>
+            <Variable simulator="motion" name="y_angular_velocity"/>
+            <Variable simulator="wing_sails" name="angular_velocity_pitch"/>
+        </VariableConnection>
+
+        <VariableConnection>
+            <Variable simulator="motion" name="z_angular_velocity"/>
+            <Variable simulator="wing_sails" name="angular_velocity_yaw"/>
         </VariableConnection>
     </Connections>
 

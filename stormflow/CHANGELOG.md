@@ -2,6 +2,23 @@
 
 This file contains an overview of the changes made to Stormflow, the CFD solver specialized for actuator line simulations with Stormbird.
 
+## 0.6.0 - 2027-01-02
+### Breaking changes
+- Stormflow now depends on version 0.15.0 of Stormbird and version 0.6.0 of Stormath. See the [Stormbird change log](../stormbird/CHANGELOG.md) for details. The most important changes for Stormflow setup files are:
+  - `output_coordinate_system` in the line force model, and `inflow_corrections` in the wind environment, give an error (unknown field). The forces that the actuator line projects onto the grid are always in the world frame, as with the old default output.
+  - The `shape_damping_factor` of the `Dynamic` wake in the lifting line correction must be between 0.0 and 1.0, and damps the changes in the induced velocities instead of the positions of the wake points.
+- `GpuContext::read_from_staging_buffer` takes the submission index as an `Option`, following the update of `wgpu`.
+
+### Bug fixes
+- From Stormbird 0.15.0, the results of the actuator line can change:
+  - The angle of attack is computed with `atan2`, which is accurate for small angles in single precision, which Stormflow uses. Before, angles below about 1e-4 rad were zero, and angles around 1e-3 rad had errors of a few percent.
+  - The rate limits of the controller are applied over the time steps since its last output. This changes the results when the time step changes, as it does with a time step from the Courant number.
+  - Wings with line elements of different lengths, and the `Dynamic` wake of the lifting line correction, get a round of fixes, see the Stormbird change log.
+
+### Other changes
+- The rotor sail examples no longer set `output_coordinate_system` in the line force model, which is removed in Stormbird 0.15.0. The results of the actuator line are unchanged, see the Stormbird change log.
+- Updated the `wgpu` dependency to version 31 and the `console` dependency to version 0.16. The other dependencies are updated to their latest patch and minor versions.
+
 ## 0.5.0 - 2026-11-27
 ### Breaking changes
 - Stormflow now depends on version 0.14.0 of Stormbird and version 0.5.1 of Stormath, which change the input to the actuator line model. See the [Stormbird change log](../stormbird/CHANGELOG.md) for details. The most important changes for Stormflow setup files are:

@@ -6,7 +6,7 @@ The wing is a long, rectangular wing with an aspect ratio of 32, which moves har
 
 ## What the example demonstrates
 
-- **How to move a wing in a simulation.** The position of the wing is updated before each time step with `set_translation_with_velocity_using_finite_difference`, which also computes the velocity of the wing. The velocity of the wing is felt as a change in the inflow, which is how the motion affects the lift.
+- **How to move a wing in a simulation.** The position of the wing is set before each time step with `set_motion`, using `body_velocity="finite_difference"`, so that the velocity of the wing is computed from the change in position over the time step. The velocity of the wing is felt as a change in the inflow, which is how the motion affects the lift.
 - **The effect of the dynamic wake.** In a quasi-steady simulation, the lift follows the effective angle of attack instantly. In a dynamic simulation, the vorticity shed into the wake when the circulation changes reduces the amplitude of the lift and delays it relative to the motion. The effect is larger for higher reduced frequencies.
 - **A comparison against theory.** The dynamic simulations are compared against Theodorsen's model for the circulatory lift on a foil in harmonic motion, which includes both the reduction in the lift amplitude and the phase shift.
 

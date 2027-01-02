@@ -5,13 +5,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    wind::environment::WindEnvironment,
     line_force_model::LineForceModel,
     common_utils::results::simulation::SimulationResult,
-    common_utils::forces_and_moments::CoordinateSystem,
 };
 
-use super::measurements::SpanwiseMeasurement;
+use super::measurements::{SpanwiseMeasurement, apparent_wind_directions_around_wing_axes};
 
 use stormath::{spatial_vector::SpatialVector, type_aliases::Float};
 
@@ -28,7 +26,9 @@ pub struct ControllerInput {
     pub current_internal_state: Float,
     /// Measured angles of attack according to the measurement settings
     pub angle_of_attack: Float,
-    /// Measured velocity magnitude
+    /// Measured velocity magnitude, in the plane normal to the span lines, i.e., without the
+    /// velocity along the span. This is the speed that the section models use, e.g., for the spin
+    /// ratio of a rotor sail, so that a set point converted with it gives the intended value.
     pub velocity: Float,
     /// Measured apparent wind direction
     pub apparent_wind_direction: Float,
@@ -43,7 +43,6 @@ impl ControllerInput {
         line_force_model: &LineForceModel,
         simulation_result: &SimulationResult,
         spanwise_measurement: &SpanwiseMeasurement,
-        wind_environment: &WindEnvironment,
         use_input_velocity_for_apparent_wind_direction: bool,
     ) -> Vec<Self> {        
         let nr_wings = line_force_model.nr_wings();
@@ -54,7 +53,6 @@ impl ControllerInput {
         
         let apparent_wind_directions = spanwise_measurement.measure_apparent_wind_direction(
             simulation_result,
-            wind_environment, 
             line_force_model,
             use_input_velocity_for_apparent_wind_direction
         );
@@ -80,20 +78,30 @@ impl ControllerInput {
     /// Method for creating controller input based on a supplied velocity vector. The intended use 
     /// case is mostly to be able to create controller input based only on the freestream conditions,
     /// which then do not include induced velocities.
+    ///
+    /// The velocity is the felt velocity at the control points, in body axes, e.g., the felt
+    /// freestream velocity from
+    /// [`felt_ctrl_points_freestream_velocity`](LineForceModel::felt_ctrl_points_freestream_velocity).
+    /// The angles of attack, the velocity magnitude and the apparent wind direction are all
+    /// measured on this velocity, in the plane normal to the span line of each line element, as
+    /// on the result path, where the velocity from the solver has no component along the span.
     pub fn new_from_velocity(
         loading: Float,
         line_force_model: &LineForceModel,
         velocity: &[SpatialVector],
         spanwise_measurement: &SpanwiseMeasurement,
-        wind_environment: &WindEnvironment,
     ) -> Vec<Self> {
         let nr_wings = line_force_model.nr_wings();
         let wing_indices = line_force_model.wing_indices.clone();
         
-        let velocities_all_sections: Vec<Float> = velocity.iter().map(|v| v.length()).collect();
-        let angles_of_attack_all_sections = line_force_model.angles_of_attack(
-            velocity, CoordinateSystem::Global
-        );
+        // The speed in the section plane, as used by the section models and measured on the result
+        // path
+        let velocities_all_sections: Vec<Float> = line_force_model.remove_span_velocity(velocity)
+            .iter()
+            .map(|v| v.length())
+            .collect();
+
+        let angles_of_attack_all_sections = line_force_model.angles_of_attack(velocity);
         
         let angles_of_attack = spanwise_measurement.measure_float_values(
             &angles_of_attack_all_sections, 
@@ -105,7 +113,7 @@ impl ControllerInput {
             wing_indices.clone(),
         );
         
-        let wind_directions = wind_environment.apparent_wind_direction_from_velocity_and_line_force_model(
+        let wind_directions = apparent_wind_directions_around_wing_axes(
             velocity,
             line_force_model
         );

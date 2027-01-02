@@ -8,6 +8,8 @@ There are a few different ways to project these forces, and the choice of method
 
 For each line segment in the line force model, there are force vectors representing different [force types](../line_model/force_calculations.md). When running an actuator line simulation, it is only the **circulatory force** that is projected by default. The other force types are still modeled, but not projected back to the CFD grid.
 
+The projection is done in the world frame, i.e., the coordinate system of the CFD solver. The wing geometry used in the projection is the geometry at the pose of the line force model, and the forces that are projected are rotated to world axes, so that they can be added directly to the momentum equations of the CFD solver. See [the position of the wings and results](./simulation_overview.md#position-of-the-wings-and-results) for how the frames are used in the actuator line.
+
 The force on each line segment is assumed to act at the control points, or the middle of each line segment. However, it is not possible to simply add a single force vector for each point back to the CFD domain. If, let's say, each force were added to the cell closest to each control point, the resulting force field would be very extreme, and cause instabilities in the flow domain. As such, the force on each line segment needs to be distributed over a volume around each control point.
 
 The goal with the force projection logic, then, is to find a way to distribute the calculated forces on each line segment in a way that is both **smooth** AND that creates a **flow deflection that is as close as possible to the one created by a real wing**.

@@ -26,6 +26,10 @@ class _VelocityCorrectionBase(StormbirdSetupBaseModel):
     without a value are serialized as a string, and variants with a value as a dictionary with the
     variant name as the key.
     '''
+    # Declared with the specific enum of each correction in the subclasses
+    type: Enum
+    value: float | None = None
+
     @model_validator(mode='before')
     @classmethod
     def deserialize_velocity_correction(cls, data: Any) -> Any:

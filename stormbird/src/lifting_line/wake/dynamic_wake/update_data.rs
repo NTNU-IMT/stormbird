@@ -5,7 +5,11 @@
 
 use super::*;
 
-use crate::{common_utils::forces_and_moments::CoordinateSystem, line_force_model::LineForceModel};
+use crate::line_force_model::LineForceModel;
+use crate::common_utils::frames::World;
+use crate::common_utils::motion::AppliedMotion;
+
+use stormath::frame::FrameVector;
 
 /// This code block contains the logic to update the wake structure
 impl DynamicWake {
@@ -19,37 +23,59 @@ impl DynamicWake {
     ///   force model.
     /// - Stream the old wake points downstream.
     /// - Shift the strength of the panels downstream.
+    /// - Move a symmetry plane that follows the body to the pose of the line force model.
     ///
     /// # Arguments
     /// * `time_step` - The current value of the time step
     /// * `line_force_model` - The line force model that the wake is based on
-    /// * `ctrl_points_freestream` - The freestream velocity at the ctrl points at the line force 
-    ///   model current time step
+    /// * `felt_ctrl_points_velocity` - The felt freestream velocity at the ctrl points of the line
+    ///   force model in the current time step, rotated to world axes
+    /// * `motion` - The motion of the body in the current time step
     pub fn update_before_solving(
         &mut self,
         time_step: Float,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
+        felt_ctrl_points_velocity: &[FrameVector<World>],
+        motion: &AppliedMotion,
     ) {
+        self.symmetry.update_pose(&line_force_model.pose);
+
         self.update_wake_points_before_solving(
             time_step,
             line_force_model,
-            ctrl_points_freestream
+            felt_ctrl_points_velocity,
+            motion,
         );
 
         self.update_panel_data();
         self.stream_strength_values_downstream();
     }
 
-    /// Update the wake geometry and strength based on the final solution at a time step.
+    /// Sets the freestream part of the velocity that the wake points are moved with, i.e., the air
+    /// velocity relative to the reference frame at each wake point.
     ///
-    /// This will:
-    /// 1) stream the wake points downstream
-    /// 2) stream the strength downstream
+    /// Must be called *before* the points are moved in
+    /// [`update_before_solving`](DynamicWake::update_before_solving), with the velocity sampled at
+    /// the current positions of the points (as returned by the simulation before the time step),
+    /// so that each velocity moves the point it was sampled at. The induced part, from the end of
+    /// the previous time step, is kept.
+    ///
+    /// # Argument
+    /// * `wake_points_freestream` - the freestream velocity at each wake point
+    pub fn set_freestream_velocity_at_points(&mut self, wake_points_freestream: &[SpatialVector]) {
+        let nr_points = self.points.len();
+
+        self.freestream_velocity_at_points[..nr_points]
+            .copy_from_slice(&wake_points_freestream[..nr_points]);
+    }
+
+    /// Update the strength of the wake based on the final solution at a time step, and compute the
+    /// induced velocities at the wake points, which are used to move the points in the next time
+    /// step, together with the freestream velocity set with
+    /// [`set_freestream_velocity_at_points`](DynamicWake::set_freestream_velocity_at_points).
     pub fn update_after_solving(
         &mut self,
         new_circulation_strength: &[Float],
-        wake_points_freestream: &[SpatialVector],
     ) {
         self.update_wing_strength(new_circulation_strength);
 
@@ -61,7 +87,7 @@ impl DynamicWake {
             self.stream_strength_values_downstream();
         }
 
-        self.update_velocity_at_points(wake_points_freestream);
+        self.update_induced_velocity_at_points();
 
         self.number_of_time_steps_completed += 1;
     }
@@ -70,21 +96,21 @@ impl DynamicWake {
     ///
     /// The first and second "rows" - meaning the wing geometries and the first row of wake points -
     /// are treated as special cases. The rest are moved based on the euler method
+    ///
+    /// The felt velocity at the ctrl points is in world axes. The motion is used to find the felt
+    /// velocity from the stored velocities at the wake points.
     pub fn update_wake_points_before_solving(
         &mut self,
         time_step: Float,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
+        felt_ctrl_points_velocity: &[FrameVector<World>],
+        motion: &AppliedMotion,
     ) {
         self.synchronize_first_points_to_wing_geometry(line_force_model);
 
         self.stream_free_wake_points_based_on_stored_velocity(time_step);
 
-        if self.settings.shape_damping_factor > 0.0 {
-            self.move_first_free_wake_points_with_damping(line_force_model, ctrl_points_freestream);
-        } else {
-            self.move_first_free_wake_points_no_damping(line_force_model, ctrl_points_freestream);
-        }
+        self.move_first_free_wake_points(line_force_model, felt_ctrl_points_velocity, motion);
 
         self.move_last_wake_points();
     }
@@ -99,52 +125,74 @@ impl DynamicWake {
         &mut self,
         line_force_model: &LineForceModel
     ) {
-        let nr_span_points = line_force_model.span_points_global.len();
+        let nr_span_points = line_force_model.world_geometry.span_points.len();
 
         for i in 0..nr_span_points {
-            self.points[i] = line_force_model.span_points_global[i];
+            self.points[i] = line_force_model.world_geometry.span_points[i].raw();
         }
     }
 
     /// Recalculates the panel data based on the current geometry of the wake.
     pub fn update_panel_data(&mut self) {
         for i in 0..self.indices.nr_panels() {
-            let (stream_index, span_index) = self.indices.reverse_panel_index(i);
+            let panel_points = self.panel_points(i);
 
-            let panel_points = self.panel_points(stream_index, span_index);
+            self.panels_as_edges[i] = PanelEdges::new(panel_points);
 
-            self.panels[i] = Panel::new(
+            self.panels_as_point_doublets.set(
+                i,
                 panel_points,
-                self.potential_theory_settings.far_field_ratio,
+                self.settings.far_field_ratio,
                 self.panels_viscous_core_length[i]
             );
-
         }
     }
 
-    /// Computes the velocity at all the wake points.
+    /// Computes the induced part of the velocity at the wake points, at their current positions.
     ///
-    /// The velocity is the freestream velocity, plus the induced velocity at the points in
+    /// The induced velocity is only computed at the points in
     /// [`WakeSettings::points_with_induced_velocities`], which are the points where the induced
-    /// velocity is used. The induced velocities are first included at the end of the fourth time step,
-    /// so that they are used to move the wake points from the fifth time step.
+    /// velocity is used, and is zero at the other points. The induced velocities are first included
+    /// at the end of the fourth time step, so that they are used to move the wake points from the
+    /// fifth time step.
     ///
-    /// # Argument
-    /// * `wake_points_freestream` - A vector containing the freestream velocity at the wake points
-    pub fn update_velocity_at_points(&mut self, wake_points_freestream: &[SpatialVector]) {
-        let nr_points = self.points.len();
-
-        self.velocity_at_points[..nr_points].copy_from_slice(&wake_points_freestream[..nr_points]);
-
+    /// The [`shape_damping_factor`](WakeSettings::shape_damping_factor), \\( d \\), damps the
+    /// changes in the stored induced velocity from one time step to the next:
+    /// \\( \mathbf{u}\_{i} = d \, \mathbf{u}\_{i, old} + (1 - d) \, \mathbf{u}\_{i, new} \\),
+    /// where \\( \mathbf{u}\_{i, old} \\) is the stored value at the same point index, i.e., at the
+    /// same distance behind the wing. Only the movement of the wake from the induced velocities is
+    /// damped; the freestream and the motion of the wing are used directly. The damping does not
+    /// change a converged wake shape.
+    pub fn update_induced_velocity_at_points(&mut self) {
         let range = self.settings.points_with_induced_velocities.clone();
 
-        if !range.is_empty() && self.number_of_time_steps_completed > 2 {
-            let u_i_calc: Vec<SpatialVector> = self.induced_velocities(&self.points[range.clone()]);
-
-            for (velocity, &u_i) in self.velocity_at_points[range].iter_mut().zip(&u_i_calc) {
-                *velocity += u_i;
+        if range.is_empty() || !self.has_completed_initial_time_steps() {
+            for velocity in self.induced_velocity_at_points.iter_mut() {
+                *velocity = SpatialVector::default();
             }
+
+            return;
         }
+
+        let u_i_calc: Vec<SpatialVector> = self.induced_velocities(&self.points[range.clone()]);
+
+        let damping_factor = self.settings.shape_damping_factor;
+
+        for (stored, &new) in self.induced_velocity_at_points[range].iter_mut().zip(u_i_calc.iter()) {
+            *stored = if damping_factor > 0.0 {
+                damping_factor * *stored + (1.0 - damping_factor) * new
+            } else {
+                new
+            };
+        }
+    }
+
+    /// Returns true when the first three time steps are completed. Before that, the wake is still
+    /// short and close to its initial shape, so the induced velocities at the wake points are not
+    /// computed, and the [`ActualVelocity`](FirstWakePointsDirection::ActualVelocity) direction of
+    /// the first free wake points uses the freestream instead of the velocities at the wake points.
+    pub fn has_completed_initial_time_steps(&self) -> bool {
+        self.number_of_time_steps_completed > 2
     }
 
     /// Update the strength of the wake panels closest to the wing geometry.
@@ -158,67 +206,67 @@ impl DynamicWake {
         &self,
         line_force_model: &LineForceModel,
     ) -> Vec<SpatialVector> {
-        line_force_model.chord_vectors_global_at_span_points
+        line_force_model.world_geometry.chord_vectors_at_span_points
             .iter()
-            .map(|v| v.normalize())
+            .map(|v| v.normalize().raw())
             .collect()
     }
 
-    /// Converts velocities at the ctrl points to normalized directions at the span points, after 
-    /// removing the velocity component along the span lines.
+    /// Converts velocities at the ctrl points, in world axes, to normalized directions at the span
+    /// points, after removing the velocity component along the span lines.
     fn span_point_directions_from_ctrl_point_velocities(
         &self,
         line_force_model: &LineForceModel,
-        ctrl_points_velocity: &[SpatialVector]
+        ctrl_points_velocity: &[FrameVector<World>]
     ) -> Vec<SpatialVector> {
-        let ctrl_points_velocity = line_force_model.remove_span_velocity(
-            ctrl_points_velocity, 
-            CoordinateSystem::Global
+        let ctrl_points_velocity = line_force_model.world_geometry.remove_span_velocity(
+            ctrl_points_velocity
         );
     
-        line_force_model.span_point_values_from_ctrl_point_values(&ctrl_points_velocity, false)
+        line_force_model.span_point_values_from_ctrl_point_values(
+            FrameVector::slice_as_raw(&ctrl_points_velocity),
+            false
+        )
             .iter()
             .map(|v| v.normalize())
             .collect()
     }
 
-
-    fn first_free_wake_points_direction_freestream(
-        &self,
-        line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
-    ) -> Vec<SpatialVector> {        
-        let felt_ctrl_points_freestream = line_force_model.felt_ctrl_points_velocity(
-            ctrl_points_freestream
-        );
-
-        self.span_point_directions_from_ctrl_point_velocities(
-            line_force_model, 
-            &felt_ctrl_points_freestream
-        )
-    }
-
     /// Calculates the direction of the first wake points from the average velocity along the first
-    /// wake panels, as stored from the previous time step. The stored velocities are in a
-    /// ground-fixed frame, so the motion velocity of the wing is removed to get the velocity felt
-    /// by the wing.
+    /// wake panels, i.e., the stored velocity at the wings and at the first free wake points. The
+    /// parts come from the same times as when the wake points are moved: the freestream part is
+    /// the input of the current time step, sampled at the points before they are moved, and the
+    /// induced part is from the end of the previous time step. The stored velocities are relative
+    /// to the reference frame, so the reference frame velocity of the current time step is added
+    /// to get the air velocity relative to the ground, and the felt velocity is found from it with
+    /// the motion of the current time step.
     fn first_free_wake_points_direction_actual_velocity(
         &self,
         line_force_model: &LineForceModel,
+        motion: &AppliedMotion,
     ) -> Vec<SpatialVector> {
         let nr_span_points = self.indices.nr_points_along_span;
 
         // Uses the average velocity of the value at the line force model itself, and the next in 
         // the wake. This is thought to be the most representative value
-        let span_points_velocity: Vec<SpatialVector> = (0..nr_span_points).map(|i| {
-            0.5 * (self.velocity_at_points[i] + self.velocity_at_points[nr_span_points + i])
+        let span_points_air_velocity: Vec<FrameVector<World>> = (0..nr_span_points).map(|i| {
+            FrameVector::from_raw(
+                0.5 * (self.velocity_at_point(i) + self.velocity_at_point(nr_span_points + i))
+            ) + motion.reference_frame_velocity
         }).collect();
 
-        let felt_span_points_velocity = line_force_model.felt_span_points_velocity(
-            &span_points_velocity
+        // The felt velocity is computed in the body frame, and rotated to world axes, as the wake
+        // is in the world frame
+        let felt_span_points_velocity = line_force_model.pose.apply_vectors(
+            &line_force_model.felt_span_points_freestream_velocity(
+                &span_points_air_velocity,
+                motion,
+            )
         );
 
-        line_force_model.remove_span_velocity_at_span_points(&felt_span_points_velocity)
+        line_force_model.remove_span_velocity_at_span_points(
+            FrameVector::slice_as_raw(&felt_span_points_velocity)
+        )
             .iter()
             .map(|v| v.normalize())
             .collect()
@@ -229,7 +277,8 @@ impl DynamicWake {
     fn first_free_wake_points_direction(
         &self,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
+        felt_ctrl_points_velocity: &[FrameVector<World>],
+        motion: &AppliedMotion,
     ) -> Vec<SpatialVector> {
         // Calculate the directions depending on what settings is used
         match self.settings.first_wake_points_direction {
@@ -239,19 +288,19 @@ impl DynamicWake {
             },
             // Follow the freestream direction
             FirstWakePointsDirection::Freestream => {
-                self.first_free_wake_points_direction_freestream(
+                self.span_point_directions_from_ctrl_point_velocities(
                     line_force_model,
-                    ctrl_points_freestream
+                    felt_ctrl_points_velocity
                 )
             },
             // Follow the freestream + induced velocity
             FirstWakePointsDirection::ActualVelocity => {
-                if self.number_of_time_steps_completed > 2 {
-                    self.first_free_wake_points_direction_actual_velocity(line_force_model)
+                if self.has_completed_initial_time_steps() {
+                    self.first_free_wake_points_direction_actual_velocity(line_force_model, motion)
                 } else {
-                    self.first_free_wake_points_direction_freestream(
-                        line_force_model, 
-                        ctrl_points_freestream
+                    self.span_point_directions_from_ctrl_point_velocities(
+                        line_force_model,
+                        felt_ctrl_points_velocity
                     )
                 }
             }
@@ -262,14 +311,16 @@ impl DynamicWake {
     ///
     /// In general, the principle is that the first free wake points are moved from the wing
     /// geometry and then *either* in the direction of the chord vector or the velocity vector.
-    fn move_first_free_wake_points_no_damping(
+    fn move_first_free_wake_points(
         &mut self,
         line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
+        felt_ctrl_points_velocity: &[FrameVector<World>],
+        motion: &AppliedMotion,
     ) {
         let direction_vectors = self.first_free_wake_points_direction(
             line_force_model, 
-            ctrl_points_freestream
+            felt_ctrl_points_velocity,
+            motion,
         );
 
         let first_panel_length = self.representative_chord_length * self.settings.first_panel_relative_length;
@@ -277,41 +328,7 @@ impl DynamicWake {
         let nr_points_along_span = self.indices.nr_points_along_span;
 
         for (i, &direction) in direction_vectors.iter().enumerate().take(nr_points_along_span) {
-            let estimated_new_wake_point = self.points[i] + direction * first_panel_length;
-
-            self.points[i + self.indices.nr_points_along_span] = estimated_new_wake_point;
-        }
-    }
-
-    /// Moves the first wake points after the wing geometry itself.
-    ///
-    /// In general, the principle is that the first free wake points are moved from the wing
-    /// geometry and then *either* in the direction of the chord vector or the velocity vector.
-    fn move_first_free_wake_points_with_damping(
-        &mut self,
-        line_force_model: &LineForceModel,
-        ctrl_points_freestream: &[SpatialVector]
-    ) {
-        let old_start_index = self.indices.nr_points_along_span;
-        let old_end_index   = 2 * self.indices.nr_points_along_span;
-
-        let old_wake_points = self.points[old_start_index..old_end_index].to_vec();
-
-        let direction_vectors = self.first_free_wake_points_direction(
-            line_force_model, 
-            ctrl_points_freestream
-        );
-
-        let first_panel_length = self.representative_chord_length * self.settings.first_panel_relative_length;
-
-        let nr_points_along_span = self.indices.nr_points_along_span;
-
-        for (i, &direction) in direction_vectors.iter().enumerate().take(nr_points_along_span) {
-            let estimated_new_wake_point = self.points[i] + direction * first_panel_length;
-
-            self.points[i + self.indices.nr_points_along_span] =
-                old_wake_points[i] * self.settings.shape_damping_factor +
-                estimated_new_wake_point * (1.0 - self.settings.shape_damping_factor);
+            self.points[i + nr_points_along_span] = self.points[i] + direction * first_panel_length;
         }
     }
 
@@ -321,48 +338,47 @@ impl DynamicWake {
     /// parameter in the settings, plus the representative chord length. The direction of the last 
     /// panel is taken to be the same as the direction between the previous two points in the wake.
     pub fn move_last_wake_points(&mut self) {
-        let nr_points = self.points.len();
         let nr_points_along_span = self.indices.nr_points_along_span;
 
-        let start_index_last = nr_points - nr_points_along_span;
+        let start_index_last = self.points.len() - nr_points_along_span;
         let start_index_previous = start_index_last - nr_points_along_span;
+        let start_index_second_previous = start_index_previous - nr_points_along_span;
 
-        let change_directions: Vec<SpatialVector> = (0..self.indices.nr_points_along_span).map(|i| {
-            let previous_point        = self.points[start_index_previous + i];
-            let second_previous_point = self.points[start_index_previous - nr_points_along_span + i];
+        let last_panel_length = self.settings.last_panel_relative_length * self.representative_chord_length;
 
-            (previous_point - second_previous_point).normalize()
-        }).collect();
+        for i in 0..nr_points_along_span {
+            let previous_point = self.points[start_index_previous + i];
+            let second_previous_point = self.points[start_index_second_previous + i];
 
-        let nr_points_along_span = self.indices.nr_points_along_span;
+            let change_direction = (previous_point - second_previous_point).normalize();
 
-        for (i, &change_direction) in change_directions.iter().enumerate().take(nr_points_along_span) {
-            let change_vector = self.settings.last_panel_relative_length * self.representative_chord_length * change_direction;
-
-            self.points[start_index_last + i] = self.points[start_index_previous + i] + change_vector;
+            self.points[start_index_last + i] = previous_point + last_panel_length * change_direction;
         }
     }
 
-    /// Stream all free wake points based on the Euler method.
+    /// Stream all free wake points based on the Euler method, with the stored velocity at the
+    /// points. The stored induced velocity is only included at the
+    /// [`points_moved_with_induced_velocities`](WakeSettings::points_moved_with_induced_velocities),
+    /// so that the induced velocities that are only computed for the
+    /// [`ActualVelocity`](FirstWakePointsDirection::ActualVelocity) direction do not move the
+    /// points. The shape damping is in the stored induced velocity, see
+    /// [`update_induced_velocity_at_points`](DynamicWake::update_induced_velocity_at_points).
     fn stream_free_wake_points_based_on_stored_velocity(&mut self, time_step: Float) {
+        let moved_with_induced_velocities = self.settings.points_moved_with_induced_velocities.clone();
+
         for i_stream in (2..self.indices.nr_points_per_line_element).rev() {
             for i_span in 0..self.indices.nr_points_along_span {
                 let previous_flat_index = self.indices.point_index(i_stream - 1, i_span);
                 let current_flat_index  = self.indices.point_index(i_stream, i_span);
 
-                let previous_wake_point = self.points[previous_flat_index];
-                let previous_velocity = self.velocity_at_points[previous_flat_index];
-
-                let integrated_point = previous_wake_point + time_step * previous_velocity;
-
-                if self.settings.shape_damping_factor > 0.0 {
-                    let current_wake_point = self.points[current_flat_index];
-
-                    self.points[current_flat_index] = current_wake_point * self.settings.shape_damping_factor +
-                        integrated_point * (1.0 - self.settings.shape_damping_factor);
+                let velocity = if moved_with_induced_velocities.contains(&previous_flat_index) {
+                    self.velocity_at_point(previous_flat_index)
                 } else {
-                    self.points[current_flat_index] = integrated_point;
-                }
+                    self.freestream_velocity_at_points[previous_flat_index]
+                };
+
+                self.points[current_flat_index] = self.points[previous_flat_index] +
+                    time_step * velocity;
             }
         }
     }

@@ -11,6 +11,7 @@ use crate::section_models::foil::Foil;
 use crate::test_utils::tolerance;
 
 use super::panel_wake::core_lengths_along_wake;
+use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
 
 const CHORD_LENGTH: Float = 5.0;
 const VISCOUS_CORE_LENGTH_FACTOR: Float = 0.6;
@@ -454,7 +455,7 @@ fn straight_panel_geometry_follows_the_sampled_velocity() {
     let nr_panels = indices.nr_panels_per_line_element;
 
     for i_span in 0..indices.nr_points_along_span {
-        let start = line_force_model.span_points_global[i_span];
+        let start = line_force_model.world_geometry.span_points[i_span].raw();
 
         let first = reference.points[indices.point_index(1, i_span)];
         let last = reference.points[indices.point_index(nr_panels, i_span)];
@@ -836,7 +837,7 @@ fn dynamic_wake_follows_the_sampled_wake_point_velocity() {
     let length_tolerance = tolerance(1e-9, 1e-3);
 
     for i_span in 0..indices.nr_points_along_span {
-        let span_point = line_force_model.span_points_global[i_span];
+        let span_point = line_force_model.world_geometry.span_points[i_span].raw();
         let first_free_point = points[indices.point_index(1, i_span)];
 
         // The first free row follows the control point velocity along the x-axis
@@ -860,7 +861,7 @@ fn dynamic_wake_follows_the_sampled_wake_point_velocity() {
     // The velocity stored in the wakes is the sampled velocity, with no induced velocities from
     // the wakes themselves, also for the first row of points
     for wake in [&wakes.reference, &wakes.viscous] {
-        assert!(wake.velocity_at_points.iter().all(|velocity| *velocity == wake_point_velocity));
+        assert!((0..wake.points.len()).all(|i| wake.velocity_at_point(i) == wake_point_velocity));
     }
 }
 

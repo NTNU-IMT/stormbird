@@ -6,7 +6,7 @@
 pub use super::{
     Controller,
     builder::ControllerBuilder,
-    set_points::ControllerSetPoints,
+    set_points::{ControllerSetPoints, ControllerSetPointsBuilder},
     input::ControllerInput,
     output::ControllerOutput,
     measurements::SpanwiseMeasurement,

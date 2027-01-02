@@ -15,9 +15,41 @@ pub struct SimulationResult {
     pub iterations: usize,
     pub residual: f64,
     pub wing_indices: Vec<Range<usize>>,
-    pub rigid_body_motion: RigidBodyMotion,
+    pub motion: AppliedMotion,
+    pub frame: ResultFrame,
 }
 ```
+
+All the values in the result, i.e., the control points, velocities, forces and moments, are given in the body frame, and the moments are about the origin of the body frame. The `to_world` method gives a copy of the result in the world frame, and the `frame` field, `Body` or `World`, tells which frame a result is in. The `motion` field contains the motion that was used to compute the result. See the [coordinate systems and motion chapter](../lifting_line/coordinate_systems_and_motion.md#results-are-given-in-the-body-frame) for more on both.
+
+## Input to the force calculations
+The values that the forces are computed from are stored in the `force_input` field of the result, as a `SectionalForcesInput`:
+
+```rust,noplayground
+pub struct SectionalForcesInput {
+    pub circulation_strength: Vec<f64>,
+    pub velocity: Vec<SpatialVector>,
+    pub angles_of_attack: Vec<f64>,
+    pub section_models_internal_state: Vec<f64>,
+    pub amount_of_stall: Vec<f64>,
+    pub dynamic_stall_states: Vec<Option<DynamicStallSegmentState>>,
+    pub acceleration: Vec<SpatialVector>,
+    pub rotation_velocity: SpatialVector,
+    pub wing_angle_rates: Vec<f64>,
+}
+```
+
+All the vectors, apart from the `wing_angle_rates`, which has one value for each wing, have one value for each line element, in the body frame:
+
+- `circulation_strength`: the circulation strength from the solver.
+- `velocity`: the total *felt* velocity at each control point, i.e., the velocity of the fluid as seen from the wing, including the motion of the wing and, in a lifting line simulation, the induced velocities. See [the felt velocity](../lifting_line/coordinate_systems_and_motion.md#the-felt-velocity).
+- `angles_of_attack`: the angle of attack at each control point, computed from the felt velocity.
+- `section_models_internal_state`: the internal state of the section model on each line element, i.e., after the conversion from the [internal state of the wing](./internal_states.md). The conversion may depend on the local flow, e.g., when the power used by a suction sail is converted to a suction flow.
+- `amount_of_stall`: the amount of stall used for the lift and drag, between 0 (no stall) and 1 (full stall). This is the dynamic amount of stall for wings with a [dynamic stall model](../sectional_models/dynamic_stall.md), the static value from the foil model otherwise, and zero for section models that are not built on the foil model.
+- `dynamic_stall_states`: the state of the dynamic stall model on each line element in the time step, which is used for the force coefficients, and stored as the new state when the time step is completed. The value is `None` for wings without a dynamic stall model, and the vector is empty when there is no dynamic stall state, e.g., in the steady mode. The field is left out of the JSON output when it is empty.
+- `acceleration`: the felt acceleration of the flow at each control point, see [added mass](#4---added-mass).
+- `rotation_velocity`: the angular velocity of the body, which is used for the [gyroscopic moment](#5---gyroscopic-moment).
+- `wing_angle_rates`: the rate of change of the local wing angle of each wing, also used for the gyroscopic moment. Empty if the forces are computed without a motion, which gives zero rates.
 
 ## Sectional vs integrated
 The forces on a line force model are specified both as *sectional values* and as *integrated values*. As the name suggests, the sectional forces are forces acting on each individual section in the line force model. That is, the force acting on a single line element. The integrated forces and moments are the sum of sectional forces for each wing in the line force model. That is, the length of the integrated forces and moments vectors will be equal to the number of wings. Line elements that are marked as *virtual* in the [wing builder](./building_line_model.md) are not included in the integrated values.
@@ -75,7 +107,9 @@ where \\( \rho \\) is the density, \\( c \\) is the chord length and \\( \Delta 
     \mathbf{F}\_{added \\, mass} = m\_{ref} \left( C\_{n} \mathbf{a}\_n + C\_{c} \mathbf{a}\_c \right)
 \\]
 
-where \\( C\_n \\) is `normal_coefficient` and \\( C\_c \\) is `chordwise_coefficient`. The acceleration is the *felt* acceleration of the flow, meaning that it is opposite to the acceleration of the wing, if the wing is moving in still air.
+where \\( C\_n \\) is `normal_coefficient` and \\( C\_c \\) is `chordwise_coefficient`. The split is made with the chord vector projected into the plane normal to the span line, so that a chord that is not normal to the span line does not bring back a spanwise part. The chord length in the reference mass is the length of the full chord vector.
+
+The acceleration is the *felt* acceleration of the flow, meaning that it is opposite to the acceleration of the wing, if the wing is moving in still air. It is computed from the history of the total felt velocity at each control point, with the velocity along the span line removed, using a second-order backward finite difference that also works for time steps of different lengths. The velocities are rotated to world axes before the difference is taken, and the acceleration is then rotated back to body axes. This way, the acceleration is the rate of change of the felt velocity following each control point, measured in a frame that does not rotate. The acceleration is zero until two previous time steps are available, i.e., in the first two time steps, and after a `restart`. It is always zero in the steady mode, as there is no time history.
 
 Both coefficients are zero by default, which means that the model is not used. Recommended values, based on two-dimensional potential flow theory, are given below:
 
@@ -89,6 +123,12 @@ The values for the thick foil are exact for an elliptical section, and are a goo
 
 The model is a strip theory, where each line element is treated as a two-dimensional section. The real added mass of a wing with a finite span is lower, in particular close to the tips and for wings with a low aspect ratio. This is not corrected for automatically, but can be accounted for by reducing the coefficients.
 
+The model is a simplification in some other ways as well:
+
+- Only the force from the acceleration of the flow is included. Terms that couple the rotation of the section with its velocity, which appear in the full potential flow theory for a foil, are not included.
+- The force from the pressure gradient in an accelerating flow, i.e., the Froude–Krylov force, is not included. It is usually small for sails, as the mass of the displaced air is small.
+- Rotations of the section around other axes than the span line, e.g., a wing rotating around an axis far from the wing, only enter through the acceleration of the flow at the control point.
+
 ### 5 - Gyroscopic moment
 
 The gyroscopic moment is only applicable to rotor sails. It is the moment due to [gyroscopic precession](https://en.wikipedia.org/wiki/Precession), when the spinning rotor is rotated by the motion of the ship, for instance in roll or pitch. It is computed with a model that is set with the `gyroscopic_moment` field in the wing builder:
@@ -101,13 +141,13 @@ pub struct GyroscopicMoment {
 
 The `moment_of_inertia` is the total moment of inertia of the rotor about its axis of rotation, in kg m^2. It is zero by default, which means that the model is not used. The model can only be used together with the [rotating cylinder](../sectional_models/rotating_cylinder.md) section model, as the internal state of the wing is then the revolutions per second of the rotor, \\( n \\). Setting a non-zero moment of inertia for other section models gives an error.
 
-The angular momentum of the rotor is \\( \mathbf{L} = I \\, 2 \pi n \\, \mathbf{e} \\), where \\( I \\) is the moment of inertia and \\( \mathbf{e} \\) is the direction of the span line. The rotational speed of the rotor is assumed to be much larger than the rotational velocity of the line force model, \\( \boldsymbol{\Omega} \\), which gives the moment from the rotor on its supports:
+The angular momentum of the rotor is \\( \mathbf{L} = I \\, 2 \pi n \\, \mathbf{e} \\), where \\( I \\) is the moment of inertia and \\( \mathbf{e} \\) is the direction of the span line. The rotational speed of the rotor is assumed to be much larger than the angular velocity of the ship, \\( \boldsymbol{\Omega} \\), in body axes, which gives the moment from the rotor on its supports:
 
 \\[
     \mathbf{M}\_{gyroscopic} = \mathbf{L} \times \boldsymbol{\Omega}
 \\]
 
-The moment is distributed over the line elements in proportion to their length, so that a span varying internal state is taken into account. Virtual line elements get no moment. The gyroscopic effect is a pure moment, and is therefore not part of the forces. It is instead added directly to the integrated moments, see the [force results structures](#force-results-structures) section below.
+For a rotor sail, the [rotation axis](./building_line_model.md) of the wing is along the span by default, so a change of the local wing angle only turns the rotor around its own axis, which gives no moment, and \\( \boldsymbol{\Omega} \\) is the angular velocity of the ship. In general, \\( \boldsymbol{\Omega} \\) is the angular velocity of the spin axis, i.e., the angular velocity of the body plus the rate of change of the local wing angle around the rotation axis, so the moment is also correct if the rotation axis is set away from the span. The moment is distributed over the line elements in proportion to their length, so that a span varying internal state is taken into account. Virtual line elements get no moment. The gyroscopic effect is a pure moment, and is therefore not part of the forces. It is instead added directly to the integrated moments, see the [force results structures](#force-results-structures) section below.
 
 The moment of inertia should include all the rotating parts, i.e., the cylinder and the end disk. If it is not known from the manufacturer, it can be estimated from the mass and the radius of the parts. A thin-walled cylinder with mass \\( m \\) and radius \\( R \\) has a moment of inertia of \\( m R^2 \\), while a uniform disk has \\( m R^2 / 2 \\).
 
@@ -163,7 +203,6 @@ pub struct SectionalForces {
     pub added_mass: Vec<SpatialVector>,
     pub gyroscopic_moment: Vec<SpatialVector>,
     pub total: Vec<SpatialVector>,
-    pub coordinate_system: CoordinateSystem,
 }
 ```
 
@@ -179,6 +218,6 @@ pub struct IntegratedValues {
 }
 ```
 
-The integrated moments are computed as the sum of the cross product between the control point and the sectional force on each line element, with the gyroscopic moment added directly. The `gyroscopic` field is therefore always zero for the integrated forces.
+The integrated moments are computed as the sum of the cross product between the control point and the sectional force on each line element, with the gyroscopic moment added directly. The `gyroscopic` field is therefore always zero for the integrated forces. As the control points are in the body frame, the moments are about the origin of the body frame.
 
 

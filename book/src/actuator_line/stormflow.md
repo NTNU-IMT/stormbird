@@ -81,7 +81,7 @@ while time < end_time:
     time += time_step
 ```
 
-The result from `get_stormbird_simulation_result` is a `SimulationResult` from the latest time step, with the same content as for a lifting line simulation, such as the sectional forces and the integrated forces and moments on each wing. The flow fields can be exported as a VTK file, or returned as bytes with `fields_as_vtk`, for instance to be read directly with [PyVista](https://pyvista.org/).
+The result from `get_stormbird_simulation_result` is a `SimulationResult` from the latest time step, in the world frame (its `frame` is `"World"`), with the same content as for a lifting line simulation, such as the sectional forces and the integrated forces and moments on each wing. The flow fields can be exported as a VTK file, or returned as bytes with `fields_as_vtk`, for instance to be read directly with [PyVista](https://pyvista.org/).
 
 If the [lifting line correction](corrections.md) uses a wake with panels (`StraightPanels` or `Dynamic`), the wake can be exported in the same way, with `export_correction_wake_as_vtk(file_path, binary)`, or returned as bytes with `correction_wake_as_vtk(binary)`. Nothing is exported automatically, so the methods must be called, e.g., at a regular interval during the simulation, to follow the shape of the wake. The export function returns `False`, without writing a file, if there is no wake to export. See the [dynamic wake section](corrections.md#dynamic-wake) for the content.
 
@@ -120,5 +120,5 @@ stormflow --file-path setup.json --end-time 100.0
 Other options are the Courant number (`-c`), the number of CPU cores (`-n`), the wind direction (`-w`) and the internal state of each wing (`-s`), e.g., the rotational speed of a rotor sail. Run `stormflow --help` for all options.
 
 ## Limitations
-- The cells that the forces are projected to are computed once, from the initial position of the wings. Wings that move during the simulation are therefore not supported yet. Wings that only rotate around their span line are fine, as long as the projection function is symmetric around it (`chord_factor` equal to `thickness_factor`).
+- The cells that the forces are projected to are computed once, from the initial position of the wings. Motion of the wings is not supported in the actuator line in general, as the wings are fixed at the pose from the line force model builder. Wings that only rotate around their span line are fine, as long as the projection function is symmetric around it (`chord_factor` equal to `thickness_factor`).
 - The grid has a uniform resolution, so large domains, or fine resolution close to the geometries, quickly require many cells.

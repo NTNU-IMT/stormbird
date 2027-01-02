@@ -6,9 +6,12 @@
 //! the frozen wake. The split is compared against direct sums over all panels or horseshoe vortices,
 //! where the wing of each panel is found from the line force model.
 
+use stormath::frame::FrameVector;
+use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 
 use crate::lifting_line::simulation::Simulation;
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
@@ -53,7 +56,7 @@ fn line_force_model_builder() -> LineForceModelBuilder {
     line_force_model_builder
 }
 
-fn run_simulation(simulation_settings: SimulationSettings, nr_time_steps: usize) -> Simulation {
+fn run_simulation(simulation_settings: SimulationSettings, nr_time_steps: usize) -> Simulation<Dynamic> {
     let mut sim = SimulationBuilder::new(
         line_force_model_builder(),
         simulation_settings
@@ -68,7 +71,8 @@ fn run_simulation(simulation_settings: SimulationSettings, nr_time_steps: usize)
         sim.do_step(
             i as Float * time_step,
             time_step,
-            &vec![freestream_velocity; nr_points]
+            &vec![freestream_velocity; nr_points],
+            FrameVector::zero()
         );
     }
 
@@ -126,7 +130,7 @@ fn check_dynamic_wake(symmetry_condition: SymmetryCondition, steady_state_streng
     };
 
     let line_force_model = &sim.line_force_model;
-    let ctrl_points = &line_force_model.ctrl_points_global;
+    let ctrl_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.ctrl_points);
     let nr_span_lines = line_force_model.nr_span_lines();
 
     // The strength of the first panels, which is the unknown strength in the frozen wake
@@ -220,10 +224,10 @@ fn check_quasi_steady_wake(symmetry_condition: SymmetryCondition) {
     let mut sim = run_simulation(SimulationSettings::QuasiSteady(settings), 1);
 
     let line_force_model = sim.line_force_model.clone();
-    let ctrl_points = &line_force_model.ctrl_points_global;
+    let ctrl_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.ctrl_points);
     let nr_span_lines = line_force_model.nr_span_lines();
 
-    let strengths = sim.previous_circulation_strength.clone();
+    let strengths = sim.dynamic_state.previous_circulation_strength.clone();
 
     let WakeData::QuasiSteady(wake) = &sim.wake_data else {
         panic!("Expected a quasi-steady wake");
@@ -282,7 +286,7 @@ fn single_wing_has_no_other_induced_velocities() {
     for i in 0..10 {
         let nr_points = sim.get_freestream_velocity_points().len();
 
-        sim.do_step(i as Float * 0.25, 0.25, &vec![freestream_velocity; nr_points]);
+        sim.do_step(i as Float * 0.25, 0.25, &vec![freestream_velocity; nr_points], FrameVector::zero());
     }
 
     let induced_velocities = &sim.frozen_wake.induced_velocities_at_control_points;

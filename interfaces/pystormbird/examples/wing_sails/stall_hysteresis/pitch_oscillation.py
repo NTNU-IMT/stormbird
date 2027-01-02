@@ -20,7 +20,7 @@ from stormbird_setup.lifting_line.velocity_corrections import InducedVelocitySet
 
 from stormbird_setup.circulation_corrections import CirculationCorrectionBuilder
 
-from pystormbird.lifting_line import Simulation
+from pystormbird.lifting_line import SimulationDynamic
 
 chord = 1.0
 span = 8.0
@@ -52,7 +52,7 @@ dynamic_stall = DynamicStallModelBuilder(
 # A vortex time constant of zero turns the leading edge vortex off
 dynamic_stall_without_vortex = dynamic_stall.model_copy(update={"vortex_time_constant": 0.0})
 
-def build_simulation(*, dynamic: bool, dynamic_stall: DynamicStallModelBuilder | None) -> Simulation:
+def build_simulation(*, dynamic: bool, dynamic_stall: DynamicStallModelBuilder | None) -> SimulationDynamic:
     wing_builder = WingBuilder(
         section_points = [
             SpatialVector(z=0.0),
@@ -105,12 +105,12 @@ def build_simulation(*, dynamic: bool, dynamic_stall: DynamicStallModelBuilder |
         simulation_settings = simulation_settings
     )
 
-    return Simulation(simulation_builder.to_json_string())
+    return SimulationDynamic(simulation_builder.to_json_string())
 
-def freestream_velocity(simulation: Simulation) -> list[list[float]]:
+def freestream_velocity(simulation: SimulationDynamic) -> list[list[float]]:
     return [[velocity, 0.0, 0.0] for _ in simulation.get_freestream_velocity_points()]
 
-def lift_coefficient(simulation: Simulation, angle_of_attack: float, time: float, freestream: list[list[float]]) -> float:
+def lift_coefficient(simulation: SimulationDynamic, angle_of_attack: float, time: float, freestream: list[list[float]]) -> float:
     # A positive angle of attack corresponds to a negative local wing angle in this setup
     simulation.set_local_wing_angles([-angle_of_attack])
 

@@ -11,10 +11,10 @@ use std::ops::Range;
 use stormath::{
     type_aliases::Float,
     spatial_vector::SpatialVector,
-    spatial_vector::transformations::RotationType,
+    rotation::RotationType,
     statistics::mean, 
     interpolation::linear_interpolation,
-    rigid_body_motion::RigidBodyMotion
+    frame::{FramePoint, FrameVector},
 };
 
 pub mod builder;
@@ -23,6 +23,7 @@ pub mod data_update;
 pub mod force_calculations;
 pub mod value_mapping;
 pub mod span_line;
+pub mod geometry;
 /// Models for the input power needed to drive a wind propulsion device
 pub mod input_power;
 /// The internal state of a wing, which can be constant or vary along the span
@@ -31,6 +32,8 @@ pub mod wing_internal_state;
 pub mod added_mass;
 /// Model for the gyroscopic moment from a rotor sail
 pub mod gyroscopic_moment;
+/// The spanwise distance of the control points from the center of each wing
+pub mod spanwise_distance;
 
 pub mod corrections;
 /// Re-exports of commonly used structures, to simplify imports
@@ -41,7 +44,7 @@ mod tests;
 
 use crate::common_utils::prelude::*;
 use crate::section_models::SectionModel;
-use crate::section_models::dynamic_stall::DynamicStallModel;
+use crate::section_models::dynamic_stall::{DynamicStallParameters, DynamicStallState};
 use wing_internal_state::{WingInternalState, SpanVariation, InternalCompartments};
 use crate::controller::output::ControllerOutput;
 
@@ -54,6 +57,9 @@ use added_mass::AddedMass;
 use gyroscopic_moment::GyroscopicMoment;
 use builder::single_wing::SingleWing;
 use span_line::*;
+use geometry::{LineGeometry, WingRotationAxis};
+use spanwise_distance::SpanwiseDistances;
+use crate::common_utils::frames::{Body, World, Pose};
 
 use force_calculations::ForceCalculationSettings;
 
@@ -64,11 +70,17 @@ use input_power::InputPowerModel;
 /// that they can be represented as a set of line elements. The intended use is in lifting line and
 /// actuator line simulations.
 pub struct LineForceModel {
-    /// Vector of line segments that defines the span geometry of the wings. Each have its own start
-    /// and end point, to allow for uncoupled analysis
-    pub span_lines_local: Vec<SpanLine>,
-    /// Vectors representing both the chord length and the direction of the chord for each span line
-    pub chord_vectors_local_not_rotated: Vec<SpatialVector>,
+    /// The span lines of all wings as given by the builder, in the body frame, before the local wing
+    /// angles are applied. Each have its own start and end point, to allow for uncoupled analysis.
+    /// Never changed after the model is built.
+    pub reference_span_lines: Vec<SpanLine<Body>>,
+    /// The chord vectors of all line elements as given by the builder, in the body frame, before
+    /// the local wing angles are applied. The vectors represent both the chord length and the
+    /// direction of the chord. Never changed after the model is built.
+    pub reference_chord_vectors: Vec<FrameVector<Body>>,
+    /// The axis that each wing is rotated around by the local wing angle, in the body frame. Set
+    /// by the builder, and never changed after the model is built.
+    pub wing_rotation_axes: Vec<WingRotationAxis>,
     /// The length of the chord vectors, stored as it is needed for several calculations
     pub chord_lengths: Vec<Float>,
     /// A vector with booleans that indicate whether each span line is "virtual" or "real". A virtual 
@@ -94,39 +106,33 @@ pub struct LineForceModel {
     pub circulation_correction: CirculationCorrection,
     /// Optional correction for the angle of attack
     pub angle_of_attack_correction: AngleOfAttackCorrection,
-    /// The coordinate system to generate the output in. Variants consists of Global and Body.
-    pub output_coordinate_system: CoordinateSystem,
-    /// Rigid body motion of the line force model
-    pub rigid_body_motion: RigidBodyMotion,
+    /// The current pose of the body, i.e., the transform from the body frame to the world frame.
+    /// Changed with [`set_pose`](LineForceModel::set_pose), which also updates the world snapshot.
+    pub pose: Pose,
+    /// The order of the rotations for the Euler angles of the pose, in the input and the output
+    pub rotation_type: RotationType,
     /// Vector that stores the internal state of each wing, which can be constant or vary along the
     /// span
     pub internal_state: Vec<WingInternalState>,
     /// The division of the internal volume of each wing into sealed compartments. Only used by
     /// section models with an internal flow model.
     pub internal_compartments: Vec<InternalCompartments>,
-    /// Vector used to store local angles for each wing. This can be used to rotate the wing along
-    /// the span axis during a dynamic simulation. The typical example is changing the angle of
-    /// attack on a wing sail due to changing apparent wind conditions.
+    /// Vector used to store local angles for each wing. The angle rotates the whole wing around its
+    /// [rotation axis](LineForceModel::wing_rotation_axes), by default the span axis. The typical
+    /// example is changing the angle of attack on a wing sail due to changing apparent wind
+    /// conditions.
     pub local_wing_angles: Vec<Float>,
-    /// The local chord vector after applying the local wing angles, but before applying the rigid
-    /// body rotation.
-    pub chord_vectors_local: Vec<SpatialVector>,
-    /// The global chord vectors, i.e., after applying the rigid body rotation and local wing angles
-    pub chord_vectors_global: Vec<SpatialVector>,
-    /// The chord vectors at the span points, interpolated and extrapolated from the global chord vectors
-    pub chord_vectors_global_at_span_points: Vec<SpatialVector>,
-    /// The global span lines, i.e., after applying the rigid body transformations
-    pub span_lines_global: Vec<SpanLine>,
-    /// The global span points, i.e., after applying the rigid body transformations
-    pub span_points_global: Vec<SpatialVector>,
-    /// The global ctrl points, i.e., after applying the rigid body transformations
-    pub ctrl_points_global: Vec<SpatialVector>,
-    /// The spanwise distance from the center of each wing for each control point
-    pub ctrl_point_spanwise_distance: Vec<Float>,
-    /// The non-dimensional spanwise distance from the center of each wing for each control point
-    pub ctrl_point_spanwise_distance_non_dimensional: Vec<Float>,
-    /// Effective values for the ctrl point spanwise distance when applying prescribed circulation
-    pub ctrl_point_spanwise_distance_circulation_model: Vec<Float>,
+    /// The geometry in the body frame, i.e., the reference geometry with each wing rotated by its
+    /// local wing angle around its [rotation axis](LineForceModel::wing_rotation_axes).
+    pub body_geometry: LineGeometry<Body>,
+    /// Snapshot of the geometry in the world frame, i.e., the body geometry transformed with the
+    /// current pose of the body. Built by
+    /// [`update_world_geometry`](LineForceModel::update_world_geometry).
+    pub world_geometry: LineGeometry<World>,
+    /// The spanwise distance from the center of each wing for each control point, in the
+    /// different forms that the calculations use. Computed from the reference geometry when the
+    /// model is built.
+    pub ctrl_point_spanwise_distances: SpanwiseDistances,
     /// Models for estimating the input power for the sails
     pub input_power_models: Vec<InputPowerModel>,
     /// Empirical corrections of the forces on each wing
@@ -135,9 +141,11 @@ pub struct LineForceModel {
     pub added_mass: Vec<AddedMass>,
     /// Models for the gyroscopic moment from each wing. Only used for rotor sails.
     pub gyroscopic_moments: Vec<GyroscopicMoment>,
-    /// Optional dynamic stall models for each wing, including the memory effects for each line
-    /// segment. Only used in dynamic lifting line simulations.
-    pub dynamic_stall: Vec<Option<DynamicStallModel>>,
+    /// Optional parameters of the dynamic stall model for each wing. The memory effects for each
+    /// line segment are not part of the line force model, but a separate [`DynamicStallState`],
+    /// which is owned by the structures that step in time, and given explicitly to the force
+    /// calculations. Only used in time-domain simulations.
+    pub dynamic_stall_parameters: Vec<Option<DynamicStallParameters>>,
     /// Settings for the force calculation
     pub force_calculation_settings: ForceCalculationSettings,
 }
@@ -158,13 +166,15 @@ impl LineForceModel {
     /// [LineForceModel::add_wing] function.
     pub fn new(density: Float) -> LineForceModel {
         Self {
-            span_lines_local: Vec::new(),
-            chord_vectors_local_not_rotated: Vec::new(),
+            reference_span_lines: Vec::new(),
+            reference_chord_vectors: Vec::new(),
+            wing_rotation_axes: Vec::new(),
             chord_lengths: Vec::new(),
             line_segment_is_virtual: Vec::new(),
             section_models: Vec::new(),
             wing_indices: Vec::new(),
-            rigid_body_motion: RigidBodyMotion::default(),
+            pose: Pose::identity(),
+            rotation_type: RotationType::default(),
             internal_state: Vec::new(),
             internal_compartments: Vec::new(),
             local_wing_angles: Vec::new(),
@@ -172,22 +182,15 @@ impl LineForceModel {
             density,
             circulation_correction: Default::default(),
             angle_of_attack_correction: Default::default(),
-            output_coordinate_system: CoordinateSystem::Global,
-            chord_vectors_local: Vec::new(),
-            chord_vectors_global: Vec::new(),
-            chord_vectors_global_at_span_points: Vec::new(),
-            span_lines_global: Vec::new(),
-            span_points_global: Vec::new(),
-            ctrl_points_global: Vec::new(),
-            ctrl_point_spanwise_distance: Vec::new(),
-            ctrl_point_spanwise_distance_non_dimensional: Vec::new(),
-            ctrl_point_spanwise_distance_circulation_model: Vec::new(),
+            body_geometry: LineGeometry::default(),
+            world_geometry: LineGeometry::default(),
+            ctrl_point_spanwise_distances: SpanwiseDistances::default(),
             input_power_models: Vec::new(),
             force_corrections: Vec::new(),
             added_mass: Vec::new(),
             gyroscopic_moments: Vec::new(),
-            dynamic_stall: Vec::new(),
-            force_calculation_settings: ForceCalculationSettings::default()
+            dynamic_stall_parameters: Vec::new(),
+            force_calculation_settings: ForceCalculationSettings::default(),
         }
     }
 
@@ -195,29 +198,22 @@ impl LineForceModel {
     /// and section models to the existing vectors, and adding the indices of the new wing to the
     /// wing indices vector.
     pub fn add_wing(&mut self, wing: &SingleWing) {
-        let start_index = if self.span_lines_local.is_empty() {
+        let start_index = if self.reference_span_lines.is_empty() {
             0
         } else {
             self.wing_indices.last().unwrap().end
         };
 
-        let end_index = start_index + wing.span_lines_local.len();
+        let end_index = start_index + wing.span_lines.len();
 
         self.wing_indices.push(Range {
             start: start_index,
             end: end_index,
         });
 
-        for line in &wing.span_lines_local {
-            self.span_lines_local.push(*line);
-            self.span_lines_global.push(*line);
-        }
-
-        for chord_vector in &wing.chord_vectors_local {
-            self.chord_vectors_local_not_rotated.push(*chord_vector);
-            self.chord_vectors_local.push(*chord_vector);
-            self.chord_vectors_global.push(*chord_vector);
-        }
+        self.reference_span_lines.extend_from_slice(&wing.span_lines);
+        self.reference_chord_vectors.extend_from_slice(&wing.chord_vectors);
+        self.wing_rotation_axes.push(wing.rotation_axis);
 
         for chord_length in &wing.chord_lengths {
             self.chord_lengths.push(*chord_length);
@@ -238,9 +234,9 @@ impl LineForceModel {
         self.force_corrections.push(wing.force_correction.clone());
         self.added_mass.push(wing.added_mass.clone());
         self.gyroscopic_moments.push(wing.gyroscopic_moment.clone());
-        self.dynamic_stall.push(wing.dynamic_stall.clone());
+        self.dynamic_stall_parameters.push(wing.dynamic_stall_parameters.clone());
 
-        self.update_global_data_representations();
+        self.update_body_geometry();
     }
 
     /// Returns the global index of the line element that corresponds to the input span point index. 
@@ -272,9 +268,21 @@ impl LineForceModel {
         panic!("Line element index not found. The span point index is not part of any wing")
     }
 
-    /// The average chord length of all line elements in the model
+    /// The mean chord length of all line elements in the model, i.e., the total area of the line
+    /// elements (chord length times line length) divided by their total length. Elements that are
+    /// longer therefore count more.
     pub fn average_chord_length(&self) -> Float {
-        self.chord_lengths.iter().sum::<Float>() / self.chord_lengths.len() as Float
+        let mut total_area = 0.0;
+        let mut total_length = 0.0;
+
+        for (chord_length, span_line) in self.chord_lengths.iter().zip(&self.body_geometry.span_lines) {
+            let line_length = span_line.length();
+
+            total_area += chord_length * line_length;
+            total_length += line_length;
+        }
+
+        total_area / total_length
     }
 
     /// Finds the wing index from the global index of a line element.
@@ -302,26 +310,15 @@ impl LineForceModel {
         panic!("Local index not found. The global index is not part of any wing")
     }
 
-    /// Removes the velocity in the span direction from the input velocity vector.
-    pub fn remove_span_velocity(
-        &self,
-        velocity: &[SpatialVector],
-        input_coordinate_system: CoordinateSystem,
-    ) -> Vec<SpatialVector> {
-        let span_lines = match input_coordinate_system {
-            CoordinateSystem::Global => &self.span_lines_global,
-            CoordinateSystem::Body => &self.span_lines_local,
-        };
+    /// Removes the velocity in the span direction from the velocity at each control point, in body
+    /// axes. For velocities in world axes, use
+    /// [`LineGeometry::remove_span_velocity`] on the world snapshot.
+    pub fn remove_span_velocity(&self, velocity: &[SpatialVector]) -> Vec<SpatialVector> {
+        let velocity = self.body_geometry.remove_span_velocity(
+            FrameVector::<Body>::slice_from_raw(velocity)
+        );
 
-        velocity
-            .iter()
-            .zip(span_lines.iter())
-            .map(|(vel, line)| {
-                let span_velocity = vel.project(line.relative_vector());
-
-                *vel - span_velocity
-            })
-            .collect()
+        FrameVector::slice_as_raw(&velocity).to_vec()
     }
 
     /// Removes the velocity in the span direction from velocity vectors at the span points. The
@@ -337,7 +334,9 @@ impl LineForceModel {
             .map(|(span_point_index, vel)| {
                 let line_index = self.line_element_index_from_span_point_index(span_point_index);
 
-                let span_velocity = vel.project(self.span_lines_global[line_index].relative_vector());
+                let span_velocity = vel.project(
+                    self.world_geometry.span_lines[line_index].relative_vector().raw()
+                );
 
                 *vel - span_velocity
             })

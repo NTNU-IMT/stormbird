@@ -3,9 +3,10 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 
-//! Models for the wind, including different shapes for the atmospheric boundary layer, gust 
-//! spectrums and empirical correction models to account for disturbances from a ship hull.
+//! Models for the wind, including different shapes for the atmospheric boundary layer, gust
+//! spectrums, and (experimental) the disturbance from the terrain. Empirical corrections for the
+//! disturbances from a ship are in [`inflow_corrections`](crate::inflow_corrections).
 
-pub mod inflow_corrections;
 pub mod environment;
 pub mod wind_condition;
+pub mod terrain;

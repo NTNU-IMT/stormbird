@@ -4,9 +4,11 @@
 
 //! Tests for the dynamic simulation capabilities of the lifting line module
 
+use stormath::frame::FrameVector;
 use crate::test_utils::tolerance;
 use stormath::type_aliases::Float;
 use stormath::consts::TAU;
+use stormath::rotation::RotationType;
 
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation_builder::{ 
@@ -79,23 +81,22 @@ fn right_force_magnitude_with_steady_forward_motion() {
             0.0
         ]);
 
-        sim_translation.
-            line_force_model.set_translation_and_rotation_with_finite_difference_for_the_velocity(
-                time_step, translation, SpatialVector::default()
-            );
-
-        //sim_translation.line_force_model.rigid_body_motion.velocity_linear = -freestream_velocity;
+        sim_translation.set_motion(MotionInput::finite_difference(PoseInput::from_euler_angles(
+            translation, SpatialVector::default(), RotationType::XYZ
+        ))).unwrap();
 
         let result_translation = sim_translation.do_step(
             time, 
             time_step, 
-            &input_freestream_velocity_translation
+            &input_freestream_velocity_translation,
+            FrameVector::zero()
         );
 
         let result_inflow = sim_inflow.do_step(
             time, 
             time_step, 
-            &input_freestream_velocity
+            &input_freestream_velocity,
+            FrameVector::zero()
         );
     
         let cl_translation = result_translation.integrated_forces_sum()[1] / force_factor;
@@ -160,14 +161,14 @@ fn right_sign_of_the_force_when_translating() {
         let translation = SpatialVector::from([0.0, translation_y, 0.0]);
         let rotation = SpatialVector::from([0.0, 0.0, 0.0]);
 
-        sim.line_force_model.set_translation_and_rotation_with_finite_difference_for_the_velocity(
-            time_step, translation, rotation
-        );
+        sim.set_motion(MotionInput::finite_difference(PoseInput::from_euler_angles(
+            translation, rotation, RotationType::XYZ
+        ))).unwrap();
+
+        let result = sim.do_step(time, time_step, &input_freestream_velocity, FrameVector::zero());
 
         // The velocity used in the simulation, from finite differences of the translation
-        let velocity_y = sim.line_force_model.rigid_body_motion.velocity_linear[1];
-
-        let result = sim.do_step(time, time_step, &input_freestream_velocity);
+        let velocity_y = result.motion.linear_velocity_world()[1];
     
         let cl = result.integrated_forces_sum()[1] / force_factor;
     
@@ -228,14 +229,14 @@ fn right_sign_of_the_moment_when_rotating() {
             0.0,
         ]);
 
-        sim.line_force_model.set_translation_and_rotation_with_finite_difference_for_the_velocity(
-            time_step, SpatialVector::default(), rotation
-        );
+        sim.set_motion(MotionInput::finite_difference(PoseInput::from_euler_angles(
+            SpatialVector::default(), rotation, RotationType::XYZ
+        ))).unwrap();
+
+        let result = sim.do_step(time, time_step, &input_freestream_velocity, FrameVector::zero());
 
         // The velocity used in the simulation, from finite differences of the rotation
-        let rotation_vel_x = sim.line_force_model.rigid_body_motion.velocity_angular[0];
-
-        let result = sim.do_step(time, time_step, &input_freestream_velocity);
+        let rotation_vel_x = result.motion.angular_velocity_world()[0];
         
         let moment_in_x = result.integrated_moments_sum()[0];
     

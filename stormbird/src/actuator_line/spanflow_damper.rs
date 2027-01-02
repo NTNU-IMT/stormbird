@@ -1,4 +1,5 @@
 
+use crate::common_utils::frames::World;
 use stormath::type_aliases::Float;
 use stormath::spatial_vector::SpatialVector;
 
@@ -23,13 +24,13 @@ impl SpanflowDamper {
     pub fn get_sectional_force(
         &self, 
         chord_length: Float,
-        span_line: SpanLine,
+        span_line: SpanLine<World>,
         velocity: SpatialVector,
         density: Float
     ) -> SpatialVector {
         let common = 0.5 * chord_length * span_line.length() * density;
 
-        let spanwise_flow = velocity.project(span_line.relative_vector());
+        let spanwise_flow = velocity.project(span_line.relative_vector().raw());
 
         let coefficients = self.linear_coefficient + self.squared_coefficient * spanwise_flow.length();
 

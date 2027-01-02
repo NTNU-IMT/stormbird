@@ -3,6 +3,10 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 //! Arithmetic and indexing operators for spatial vectors.
+//!
+//! The operators are marked with `#[inline]`, so that they can be inlined in other crates also
+//! without link-time optimization. Without it, each operator is a function call, as they are not
+//! generic, and the indexing can panic, which prevents automatic cross-crate inlining.
 
 use std::ops;
 
@@ -11,6 +15,7 @@ use super::*;
 impl ops::Index<usize> for SpatialVector {
     type Output = Float;
 
+    #[inline]
     fn index(&self, index: usize) -> &Self::Output {
         match index {
             0..VECTOR_LENGTH => &self.0[index],
@@ -20,6 +25,7 @@ impl ops::Index<usize> for SpatialVector {
 }
 
 impl ops::IndexMut<usize> for SpatialVector {
+    #[inline]
     fn index_mut(&mut self, index: usize) -> &mut Self::Output {
         match index {
             0..VECTOR_LENGTH => &mut self.0[index], 
@@ -32,6 +38,7 @@ impl ops::IndexMut<usize> for SpatialVector {
 impl ops::Add for SpatialVector {
     type Output = Self;
 
+    #[inline]
     fn add(self, other: Self) -> Self {
         let mut result = [0.0; DATA_SIZE];
 
@@ -44,6 +51,7 @@ impl ops::Add for SpatialVector {
 }
 
 impl ops::AddAssign for SpatialVector {
+    #[inline]
     fn add_assign(&mut self, rhs: Self) {
         for i in 0..VECTOR_LENGTH {
             self.0[i] = self.0[i] + rhs.0[i];
@@ -54,6 +62,7 @@ impl ops::AddAssign for SpatialVector {
 impl ops::Sub for SpatialVector {
     type Output = Self;
 
+    #[inline]
     fn sub(self, other: Self) -> Self {
         let mut result = [0.0; DATA_SIZE];
 
@@ -66,6 +75,7 @@ impl ops::Sub for SpatialVector {
 }
 
 impl ops::SubAssign for SpatialVector {
+    #[inline]
     fn sub_assign(&mut self, rhs: Self) {
         for i in 0..VECTOR_LENGTH {
             self.0[i] = self.0[i] - rhs.0[i];
@@ -76,6 +86,7 @@ impl ops::SubAssign for SpatialVector {
 impl ops::Mul<Float> for SpatialVector {
     type Output = Self;
 
+    #[inline]
     fn mul(self, scalar: Float) -> Self {
         let mut result = [0.0; DATA_SIZE];
 
@@ -91,6 +102,7 @@ impl ops::Mul<Self> for SpatialVector {
     type Output = Self;
 
     /// Element-wise multiplication of two vectors.
+    #[inline]
     fn mul(self, other: Self) -> Self {
         let mut result = [0.0; DATA_SIZE];
 
@@ -103,6 +115,7 @@ impl ops::Mul<Self> for SpatialVector {
 }
 
 impl ops::MulAssign<Float> for SpatialVector {
+    #[inline]
     fn mul_assign(&mut self, rhs: Float) {
         for i in 0..VECTOR_LENGTH {
             self.0[i] = self.0[i] * rhs;
@@ -113,6 +126,7 @@ impl ops::MulAssign<Float> for SpatialVector {
 impl ops::Mul<SpatialVector> for Float {
     type Output = SpatialVector;
 
+    #[inline]
     fn mul(self, rhs: SpatialVector) -> SpatialVector {
         let mut result = [0.0; DATA_SIZE];
 
@@ -127,6 +141,7 @@ impl ops::Mul<SpatialVector> for Float {
 impl ops::Div<Float> for SpatialVector {
     type Output = Self;
 
+    #[inline]
     fn div(self, rhs: Float) -> Self {
         let mut result = [0.0; DATA_SIZE];
 
@@ -139,6 +154,7 @@ impl ops::Div<Float> for SpatialVector {
 }
 
 impl ops::DivAssign<Float> for SpatialVector {
+    #[inline]
     fn div_assign(&mut self, rhs: Float) {
         for i in 0..VECTOR_LENGTH {
             self.0[i] = self.0[i] / rhs;
@@ -149,6 +165,7 @@ impl ops::DivAssign<Float> for SpatialVector {
 impl ops::Neg for SpatialVector {
     type Output = Self;
 
+    #[inline]
     fn neg(self) -> Self {
         let mut result = [0.0; DATA_SIZE];
 

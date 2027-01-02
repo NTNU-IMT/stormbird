@@ -79,6 +79,7 @@ from ...wind import WindCondition, WindEnvironment
 from ...actuator_line import ActuatorLineBuilder
 from ...line_force_model import WingBuilder
 from ...openfoam.results import ActuatorLineResults
+from ...simulation_result import body_ctrl_points, world_ctrl_points
 from ..actuator_line_runs import ACTUATOR_LINE_FORCE_DENSITY
 from ..plot_utils import (
     add_data_toggle, add_dropdown, averaging_start_index, lock_subplot_aspect_ratio, write_html,
@@ -336,10 +337,13 @@ def _real_point_indices(full_result: dict[str, Any], wing_index: int, wing_build
     span = end - start
     span_length_squared = span.length_squared()
 
+    # The section points of the wing builder are in the body frame
+    ctrl_points = body_ctrl_points(full_result)
+
     indices = []
 
     for index in range(wing_range["start"], wing_range["end"]):
-        point = SpatialVector.from_dict(full_result["ctrl_points"][index])
+        point = ctrl_points[index]
 
         fraction = (point - start).dot(span) / span_length_squared
 
@@ -547,15 +551,16 @@ def read_report_case(
 
         distributions = []
 
+        # The height above the ground is measured in the world frame
+        last_ctrl_points = world_ctrl_points(last)
+
         for wing_index, wing in enumerate(wings):
             wing_range = last["wing_indices"][wing_index]
             indices = range(wing_range["start"], wing_range["end"])
 
             distributions.append({
                 "height": np.array([
-                    wind_environment.height_from_location(
-                        SpatialVector.from_dict(last["ctrl_points"][index])
-                    )
+                    wind_environment.height_from_location(last_ctrl_points[index])
                     for index in indices
                 ]),
                 # Positive circulation gives lift along the velocity crossed with the span, which

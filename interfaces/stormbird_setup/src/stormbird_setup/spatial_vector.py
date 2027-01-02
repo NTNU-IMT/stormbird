@@ -111,6 +111,30 @@ class SpatialVector(StormbirdSetupBaseModel):
             return absolute_angle
         else:
             return -absolute_angle
+
+    def signed_angle_around_axis(self, rhs: "SpatialVector", axis: "SpatialVector") -> float:
+        '''
+        The signed angle from this vector to `rhs` around the axis, i.e., the angle between the two
+        vectors after both are projected onto the plane normal to the axis, as
+        `SpatialVector::signed_angle_around_axis` in Stormath. The components along the axis do
+        not affect the result, in contrast to `signed_angle_between`.
+
+        The sign follows the right-hand rule around the axis, and the result is in (-pi, pi]. The
+        axis does not need to be normalized. Zero is returned if the axis or one of the projected
+        vectors is zero.
+        '''
+        if axis.length_squared() == 0.0:
+            return 0.0
+
+        axis = axis.normalize()
+
+        sine_part = axis.dot(self.cross(rhs))
+        cosine_part = self.dot(rhs) - self.dot(axis) * rhs.dot(axis)
+
+        if sine_part == 0.0 and cosine_part == 0.0:
+            return 0.0
+
+        return math.atan2(sine_part, cosine_part)
             
     def rotate_around_axis(self, angle: float, axis: "SpatialVector") -> "SpatialVector":
         axis_normalized = axis.normalize()

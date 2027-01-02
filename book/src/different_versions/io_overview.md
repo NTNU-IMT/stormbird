@@ -18,6 +18,8 @@ pub struct SpatialVector {
 }
 ```
 
+The actual `SpatialVector` in Stormbird stores the three components in an array, but it is written to and read from JSON in the same way as the struct above, i.e., with the fields `x`, `y` and `z`.
+
 Then the corresponding JSON version with the input data
 
 ```json

@@ -36,9 +36,7 @@ impl DynamicWake {
         };
 
         for panel_index in 0..self.strengths.len() {
-            let (stream_index, span_index) = self.indices.reverse_panel_index(panel_index);
-
-            let indices = self.panel_point_indices(stream_index, span_index);
+            let indices = self.panel_point_indices_from_flat_index(panel_index);
 
             writeln!(
                 writer, 
@@ -99,9 +97,7 @@ impl DynamicWake {
         writeln!(writer, "\t\t\t\t<DataArray type=\"Int32\" Name=\"connectivity\" format=\"ascii\">")?;
 
         for panel_index in 0..self.strengths.len() {
-            let (stream_index, span_index) = self.indices.reverse_panel_index(panel_index);
-
-            let indices = self.panel_point_indices(stream_index, span_index);
+            let indices = self.panel_point_indices_from_flat_index(panel_index);
 
             writeln!(
                 writer, 
@@ -157,9 +153,7 @@ impl DynamicWake {
     /// format.
     pub fn wake_as_vtk(&self, binary: bool) -> Vec<u8> {
         let polygons: Vec<Vec<usize>> = (0..self.strengths.len()).map(|panel_index| {
-            let (stream_index, span_index) = self.indices.reverse_panel_index(panel_index);
-
-            self.panel_point_indices(stream_index, span_index).to_vec()
+            self.panel_point_indices_from_flat_index(panel_index).to_vec()
         }).collect();
 
         polygons_as_vtk(
@@ -193,9 +187,7 @@ impl DynamicWake {
         }
 
         for panel_index in 0..self.strengths.len() {
-            let (stream_index, span_index) = self.indices.reverse_panel_index(panel_index);
-
-            let indices = self.panel_point_indices(stream_index, span_index);
+            let indices = self.panel_point_indices_from_flat_index(panel_index);
 
             // Push two triangles for each panel
             i.push(indices[0] as Float);

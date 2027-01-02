@@ -73,8 +73,7 @@
             }
           }
         }
-      },
-      "output_coordinate_system": "Global"
+      }
     },
     "projection_settings": {
       "projection_function": {

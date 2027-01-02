@@ -9,9 +9,11 @@ use stormath::consts::MIN_POSITIVE;
 use crate::lifting_line::prelude::SolverResult;
 use crate::line_force_model::LineForceModel;
 use crate::lifting_line::wake::frozen_wake::FrozenWake;
-use crate::common_utils::forces_and_moments::CoordinateSystem;
+use crate::common_utils::frames::Body;
+use crate::section_models::dynamic_stall::DynamicStallState;
 
 use stormath::spatial_vector::SpatialVector;
+use stormath::frame::FrameVector;
 use stormath::matrix::Matrix;
 
 use super::velocity_corrections::InducedVelocitySettings;
@@ -55,12 +57,21 @@ impl Linearized {
     /// Solves for the circulation strength assuming that there is a linear relationship between the
     /// induced velocity and the circulation strength, as was the case for the original lifting line
     /// theory.
+    ///
+    /// The solver works in the body frame: the felt freestream velocity must be in body axes, and
+    /// the frozen wake must be rotated to body axes, see [`FrozenWake::rotate_to_body_axes`]. The
+    /// velocities in the result are in body axes.
+    ///
+    /// The state of the dynamic stall models, `dynamic_stall`, is used in the force coefficients,
+    /// in time-domain simulations. `None` gives the static values, e.g., in a steady simulation.
     pub fn solve(
         &self,
         line_force_model: &LineForceModel,
-        felt_ctrl_points_freestream: &[SpatialVector],
-        frozen_wake: &mut FrozenWake
+        felt_ctrl_points_freestream: &[FrameVector<Body>],
+        frozen_wake: &mut FrozenWake,
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> SolverResult {
+        let felt_ctrl_points_freestream = FrameVector::slice_as_raw(felt_ctrl_points_freestream);
 
         let nr_unknowns = line_force_model.nr_span_lines();
 
@@ -74,10 +85,7 @@ impl Linearized {
             );
         }
 
-        ctrl_points_velocity = line_force_model.remove_span_velocity(
-            &ctrl_points_velocity,
-            CoordinateSystem::Global
-        );
+        ctrl_points_velocity = line_force_model.remove_span_velocity(&ctrl_points_velocity);
 
         // Compute relevant directions
         let mut velocity_dir = Vec::with_capacity(nr_unknowns);
@@ -86,7 +94,7 @@ impl Linearized {
         for (i, velocity) in ctrl_points_velocity.iter().enumerate().take(nr_unknowns) {
             let u_norm = velocity.normalize();
 
-            let span_dir = line_force_model.span_lines_global[i].relative_vector().normalize();
+            let span_dir = line_force_model.body_geometry.span_lines[i].direction().raw();
 
             velocity_dir.push(u_norm);
             normal_dir.push(
@@ -95,10 +103,7 @@ impl Linearized {
         }
 
         // Compute lift coefficients
-        let angles_of_attack = line_force_model.angles_of_attack(
-            &ctrl_points_velocity,
-            CoordinateSystem::Global
-        );
+        let angles_of_attack = line_force_model.angles_of_attack(&ctrl_points_velocity);
 
         let internal_states = line_force_model.section_models_internal_state(&ctrl_points_velocity);
 
@@ -107,7 +112,8 @@ impl Linearized {
         let dynamic_internal_states = line_force_model.dynamic_internal_states(
             &angles_of_attack,
             &internal_states,
-            &ctrl_points_velocity
+            &ctrl_points_velocity,
+            dynamic_stall,
         );
 
         let cl_linear = line_force_model.lift_coefficients_linear(
@@ -178,17 +184,15 @@ impl Linearized {
 
         // Calculate corrections on the circulation due to viscous effects
         if !self.disable_viscous_corrections {
-            let angles_of_attack = line_force_model.angles_of_attack(
-                &ctrl_points_velocity,
-                CoordinateSystem::Global
-            );
+            let angles_of_attack = line_force_model.angles_of_attack(&ctrl_points_velocity);
 
             let internal_states = line_force_model.section_models_internal_state(&ctrl_points_velocity);
 
             let dynamic_internal_states = line_force_model.dynamic_internal_states(
                 &angles_of_attack,
                 &internal_states,
-                &ctrl_points_velocity
+                &ctrl_points_velocity,
+                dynamic_stall,
             );
 
             let cl_linear = line_force_model.lift_coefficients_linear(
@@ -201,7 +205,8 @@ impl Linearized {
             let cl_full = line_force_model.lift_coefficients_for_circulation(
                 &angles_of_attack,
                 &internal_states,
-                &ctrl_points_velocity
+                &ctrl_points_velocity,
+                dynamic_stall,
             );
 
             for i in 0..circulation_strength.len() {
@@ -224,10 +229,7 @@ impl Linearized {
             );
         }
 
-        let angles_of_attack = line_force_model.angles_of_attack(
-            &ctrl_points_velocity,
-            CoordinateSystem::Global
-        );
+        let angles_of_attack = line_force_model.angles_of_attack(&ctrl_points_velocity);
 
         let internal_states = line_force_model.section_models_internal_state(&ctrl_points_velocity);
 
@@ -235,7 +237,8 @@ impl Linearized {
             &circulation_strength,
             &angles_of_attack,
             &internal_states,
-            &ctrl_points_velocity
+            &ctrl_points_velocity,
+            dynamic_stall,
         );
 
         SolverResult {
@@ -261,6 +264,6 @@ impl Linearized {
             &frozen_wake.induced_velocities_at_control_points
         );
 
-        line_force_model.remove_span_velocity(&ctrl_points_velocity, CoordinateSystem::Global)
+        line_force_model.remove_span_velocity(&ctrl_points_velocity)
     }
 }

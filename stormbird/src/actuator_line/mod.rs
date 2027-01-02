@@ -4,6 +4,8 @@
 
 //! Implementation of actuator line functionality.
 
+use stormath::frame::{FramePoint, FrameVector};
+use crate::common_utils::frames::{Body, World};
 use std::fs;
 use std::path::Path;
 
@@ -28,10 +30,10 @@ use stormath::smoothing::gaussian::gaussian_kernel;
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
 use crate::line_force_model::LineForceModel;
+use crate::section_models::dynamic_stall::DynamicStallState;
 
 use crate::common_utils::prelude::*;
 use crate::controller::prelude::*;
-use crate::wind::environment::WindEnvironment;
 
 use crate::io_utils;
 use crate::error::Error;
@@ -48,8 +50,28 @@ use corrections::{
     tip_loss::{TipLossCorrection, TipLossApplication},
 };
 
+/// The motion of the line force model in an actuator line simulation.
+///
+/// The actuator line has no motion input: the body is at rest at the pose from the builder, which
+/// places the sails in the CFD domain, so the velocity sampled from the CFD solver is the felt
+/// velocity. Motion of the sails is not supported yet.
+pub(crate) fn motion_at_rest(line_force_model: &LineForceModel) -> AppliedMotion {
+    AppliedMotion::at_rest(
+        line_force_model.pose,
+        line_force_model.rotation_type,
+        FrameVector::zero(),
+        line_force_model.nr_wings(),
+    )
+}
+
 #[derive(Debug, Clone)]
 /// Structure for representing an actuator line model.
+///
+/// The sails are fixed at the pose from the builder (no motion). The values that are exchanged
+/// with the CFD solver (sampled velocities, points, and the forces to project) are in the world
+/// frame, i.e., the frame of the CFD solver, while the forces and the circulation are computed in
+/// the body frame of the line force model, and the [`simulation_result`](Self::simulation_result)
+/// is in the body frame.
 pub struct ActuatorLine {
     /// The line force model used to compute forces on each line segment as a function of the local
     /// velocity.
@@ -61,24 +83,30 @@ pub struct ActuatorLine {
     /// Settings for the velocity sampling
     pub sampling_settings: SamplingSettings,
     /// Optional controller that sets the local wing angles and internal states during the simulation
-    pub controller: Option<Controller>,
+    pub controller: Option<Controller<Dynamic>>,
+    /// The state of the dynamic stall models, i.e., the memory effects for each line segment, if
+    /// any of the wings have a dynamic stall model. The parameters of the models are in the line
+    /// force model.
+    pub dynamic_stall: Option<DynamicStallState>,
     /// The time to start solving
     pub start_time: Float,
     /// The current iteration of the simulation
     pub current_iteration: usize,
     /// The number of iterations between each time a full simulation result is written to file
     pub write_iterations_full_result: usize,
-    /// Vector to store interpolated velocity values for each control point
+    /// Vector to store interpolated velocity values for each control point, in the world frame
     pub ctrl_points_velocity: Vec<SpatialVector>,
-    /// Results from the model
+    /// Results from the model, in the body frame of the line force model. See
+    /// [`world_simulation_result`](ActuatorLine::world_simulation_result) for the result in the
+    /// world frame, i.e., the frame of the CFD solver.
     pub simulation_result: Option<SimulationResult>,
     /// The circulation strength that the projected forces are computed from. Equal to the
     /// circulation in the simulation result, unless the tip loss correction is only applied to the
     /// projected forces.
     pub projected_circulation_strength: Vec<Float>,
-    /// Lift forces that are projected back to the CFD domain
+    /// Lift forces that are projected back to the CFD domain, in the world frame
     pub sectional_lift_forces_to_project: Vec<SpatialVector>,
-    /// Drag forces that are projected back to the CFD domain
+    /// Drag forces that are projected back to the CFD domain, in the world frame
     pub sectional_drag_forces_to_project: Vec<SpatialVector>,
     /// Corrections based on the lifting line model
     pub lifting_line_correction: Option<LiftingLineCorrection>,
@@ -114,15 +142,17 @@ impl ActuatorLine {
         cell_center: SpatialVector,
         cell_volume: Float
     ) -> (SpatialVector, Float) {
-        let span_line = self.line_force_model.span_lines_global[line_index];
-        let chord_vector = self.line_force_model.chord_vectors_global[line_index];
+        let span_line = self.line_force_model.world_geometry.span_lines[line_index];
+        let chord_vector = self.line_force_model.world_geometry.chord_vectors[line_index].raw();
 
         let projection_value_org = self.projection_settings.projection_value_at_point(
             cell_center, chord_vector, &span_line, [false, false]
         );
 
         let projection_value = if projection_value_org > 0.0 {
-            let line_coordinates = span_line.line_coordinates(cell_center, chord_vector);
+            let line_coordinates = span_line.line_coordinates(
+                FramePoint::from_raw(cell_center), FrameVector::from_raw(chord_vector)
+            );
 
             let span_projection = if self.sampling_settings.neglect_span_projection {
                 1.0
@@ -165,14 +195,18 @@ impl ActuatorLine {
             let solver_result = self.solve(time, time_step);
 
             let ctrl_point_acceleration = vec![
-                SpatialVector::default();
+                FrameVector::<Body>::zero();
                 self.line_force_model.nr_span_lines()
             ];
+
+            let motion = motion_at_rest(&self.line_force_model);
 
             let simulation_result = self.line_force_model.calculate_simulation_result(
                 &solver_result,
                 &ctrl_point_acceleration,
                 time,
+                &motion,
+                self.dynamic_stall.as_ref(),
             );
             
             //self.line_force_model.update_flow_derivatives(&result);
@@ -189,25 +223,31 @@ impl ActuatorLine {
     /// [`do_step`](ActuatorLine::do_step).
     ///
     /// If the time is larger than the time of the last simulation result, a new time step has
-    /// started, and the state is updated with the force input from the last result. This must be
-    /// done before the time step is changed, so that the state is updated with the time step it was
-    /// computed with. Calls with the same time as the last result, e.g., from outer iterations in
-    /// the CFD solver, are evaluated from the same state.
+    /// started, and the state is updated with the evaluated states in the force input from the
+    /// last result. The time step is then set for the new time step. Calls with the same time as
+    /// the last result, e.g., from outer iterations in the CFD solver, are evaluated from the same
+    /// state.
     fn update_dynamic_stall_state(&mut self, time: Float, time_step: Float) {
-        if !self.line_force_model.has_dynamic_stall() {
+        let Some(dynamic_stall) = &mut self.dynamic_stall else {
             return;
-        }
+        };
 
         if let Some(simulation_result) = &self.simulation_result {
             if time > simulation_result.time {
-                self.line_force_model.update_dynamic_stall_state(&simulation_result.force_input);
+                self.line_force_model.update_dynamic_stall_state(
+                    dynamic_stall,
+                    &simulation_result.force_input
+                );
             }
         }
 
-        self.line_force_model.set_dynamic_stall_time_step(time_step);
+        dynamic_stall.set_time_step(time_step);
     }
 
-    /// Function to update the controller in the model, if the controller is present.
+    /// Function to update the controller in the model, if the controller is present. The input is
+    /// measured on the last simulation result, so the new settings are first used in the next time
+    /// step, and `time_step` should be the length of that step, which the change rates of the
+    /// controller are limited over.
     pub fn update_controller(&mut self, time: Float, time_step: Float) -> bool {
         if time >= self.start_time {
             let controller_output = if let Some(controller) = &mut self.controller {
@@ -215,14 +255,11 @@ impl ActuatorLine {
                     "The controller in the actuator line model can only be updated after the first                     call to do_step, as it depends on the simulation result"
                 );
 
-                let wind_environment = WindEnvironment::default();
-
                 let inputs = ControllerInput::new_from_simulation_result(
                     1.0,
                     &self.line_force_model,
                     simulation_result,
                     &controller.spanwise_measurement,
-                    &wind_environment,
                     false
                 );
 
@@ -379,10 +416,11 @@ impl ActuatorLine {
     /// be updated first, see [`update_lifting_line_correction`](Self::update_lifting_line_correction).
     pub fn corrected_ctrl_points_velocity(&self, time: Float) -> Vec<SpatialVector> {
         let mut corrected_velocity = if self.sampling_settings.remove_span_velocity {
-            self.line_force_model.remove_span_velocity(
-                &self.ctrl_points_velocity,
-                CoordinateSystem::Global
-            )
+            let velocity = self.line_force_model.world_geometry.remove_span_velocity(
+                FrameVector::<World>::slice_from_raw(&self.ctrl_points_velocity)
+            );
+
+            FrameVector::slice_as_raw(&velocity).to_vec()
         } else {
             self.ctrl_points_velocity.clone()
         };
@@ -439,14 +477,19 @@ impl ActuatorLine {
 
     /// Takes the estimated velocity at the control points as input and calculates a simulation
     /// result from the line force model.
+    ///
+    /// The sampled velocities are in the world frame (the frame of the CFD solver), while the
+    /// circulation and the forces are computed in the body frame of the line force model, so the
+    /// velocities are rotated to body axes first. The velocities in the result are in body axes.
     pub fn solve(&mut self, time: Float, time_step: Float) -> SolverResult {
         self.update_lifting_line_correction(time, time_step);
 
-        let corrected_ctrl_points_velocity = self.corrected_ctrl_points_velocity(time);
+        let corrected_ctrl_points_velocity = self.vectors_in_body_axes(
+            &self.corrected_ctrl_points_velocity(time)
+        );
 
         let angles_of_attack = self.line_force_model.angles_of_attack(
-            &corrected_ctrl_points_velocity,
-            CoordinateSystem::Global
+            &corrected_ctrl_points_velocity
         );
 
         let internal_states = self.line_force_model.section_models_internal_state(
@@ -456,7 +499,8 @@ impl ActuatorLine {
         let mut new_estimated_circulation_strength = self.line_force_model.circulation_strength(
             &angles_of_attack,
             &internal_states,
-            &corrected_ctrl_points_velocity
+            &corrected_ctrl_points_velocity,
+            self.dynamic_stall.as_ref(),
         );
 
         if let Some(tip_loss_correction) = &self.tip_loss_correction {
@@ -497,11 +541,12 @@ impl ActuatorLine {
             &circulation_strength,
             &angles_of_attack,
             &internal_states,
-            &corrected_ctrl_points_velocity
+            &corrected_ctrl_points_velocity,
+            self.dynamic_stall.as_ref(),
         );
 
         SolverResult {
-            input_ctrl_points_velocity: self.ctrl_points_velocity.clone(),
+            input_ctrl_points_velocity: self.vectors_in_body_axes(&self.ctrl_points_velocity),
             circulation_strength,
             output_ctrl_points_velocity: corrected_ctrl_points_velocity,
             iterations: 1,
@@ -509,13 +554,29 @@ impl ActuatorLine {
         }
     }
 
-    /// Writes the resulting values from the line force model to a file. Does nothing if there are
-    /// no results yet.
+    /// Rotates vectors from world axes, i.e., the axes of the CFD solver, to the body axes of the
+    /// line force model
+    fn vectors_in_body_axes(&self, vectors: &[SpatialVector]) -> Vec<SpatialVector> {
+        let body_vectors = self.line_force_model.pose.inverse()
+            .apply_vectors(FrameVector::<World>::slice_from_raw(vectors));
+
+        FrameVector::slice_as_raw(&body_vectors).to_vec()
+    }
+
+    /// The last simulation result converted to the world frame, i.e., the frame of the CFD solver,
+    /// with the moments about the world origin. None if there are no results yet.
+    pub fn world_simulation_result(&self) -> Option<SimulationResult> {
+        self.simulation_result.as_ref().map(|result| result.to_world())
+    }
+
+    /// Writes the resulting values from the line force model to a file, in the world frame, see
+    /// [`world_simulation_result`](ActuatorLine::world_simulation_result). Does nothing if there
+    /// are no results yet.
     ///
     /// # Errors
     /// If the folders or files can not be created or written to.
     pub fn write_results(&self, folder_path: &str) -> Result<(), Error> {
-        if let Some(simulation_result) = &self.simulation_result {
+        if let Some(simulation_result) = &self.world_simulation_result() {
             let overall_folder_path = Path::new(folder_path);
 
             io_utils::folder_management::ensure_folder_exists(overall_folder_path)?;
@@ -555,28 +616,43 @@ impl ActuatorLine {
         
         if let Some(simulation_result) = &self.simulation_result {
             // Same as the circulatory forces in the simulation result, but computed from the
-            // projected circulation
-            let circulatory_forces = self.line_force_model.sectional_circulatory_forces(
+            // projected circulation. The forces are computed in the body frame, as the simulation
+            // result, and are rotated to the world frame, i.e., the frame of the CFD solver, before
+            // they are projected.
+            let pose = simulation_result.motion.pose;
+
+            let body_circulatory_forces = self.line_force_model.sectional_circulatory_forces(
                 &self.projected_circulation_strength,
                 &simulation_result.force_input.velocity
             );
+
+            let circulatory_forces = pose.apply_vectors(
+                FrameVector::<Body>::slice_from_raw(&body_circulatory_forces)
+            );
+
+            let sectional_drag_forces = pose.apply_vectors(
+                FrameVector::<Body>::slice_from_raw(&simulation_result.sectional_forces.sectional_drag)
+            );
+
+            let circulatory_forces = FrameVector::slice_as_raw(&circulatory_forces);
 
             for (line_index, &circulatory_force) in circulatory_forces.iter().enumerate().take(nr_span_lines) {
                 let mut lift_force = circulatory_force;
                 let mut drag_force = SpatialVector::default();
                 
                 if self.projection_settings.project_sectional_drag {
-                    drag_force = simulation_result.sectional_forces.sectional_drag[line_index];
+                    drag_force = sectional_drag_forces[line_index].raw();
                 }
                 
                 if self.projection_settings.realign_sectional_forces {
-                    let line = self.line_force_model.span_lines_global[line_index];
+                    let line = self.line_force_model.world_geometry.span_lines[line_index];
                     
                     
                     let velocity = ctrl_points_velocity[line_index];
     
                     let lift_direction = line
                         .relative_vector()
+                        .raw()
                         .cross(velocity)
                         .normalize();
                     
@@ -614,10 +690,11 @@ impl ActuatorLine {
         let drag_force = self.sectional_drag_forces_to_project[line_index];
 
         if self.projection_settings.realign_to_local_velocity_at_each_cell {
-            let line = self.line_force_model.span_lines_global[line_index];
+            let line = self.line_force_model.world_geometry.span_lines[line_index];
 
             let lift_direction = line
                 .relative_vector()
+                .raw()
                 .cross(velocity)
                 .normalize();
 
@@ -639,7 +716,7 @@ impl ActuatorLine {
         if let Some(spanflow_damper) = &self.spanflow_damper {
             spanflow_damper.get_sectional_force(
                 self.line_force_model.chord_lengths[line_index], 
-                self.line_force_model.span_lines_global[line_index], 
+                self.line_force_model.world_geometry.span_lines[line_index], 
                 velocity, 
                 self.line_force_model.density
             )
@@ -650,8 +727,8 @@ impl ActuatorLine {
 
     /// Computes the body force weights for each line element at a given point in space.
     pub fn line_segments_projection_weights_at_point(&self, point: SpatialVector) -> Vec<Float> {
-        let span_lines = &self.line_force_model.span_lines_global;
-        let chord_vectors = &self.line_force_model.chord_vectors_global;
+        let span_lines = &self.line_force_model.world_geometry.span_lines;
+        let chord_vectors = &self.line_force_model.world_geometry.chord_vectors;
 
         let mut projection_values = Vec::with_capacity(self.line_force_model.nr_span_lines());
 
@@ -659,7 +736,7 @@ impl ActuatorLine {
             projection_values.push(
                 self.projection_settings.projection_value_at_point(
                     point,
-                    chord_vectors[i],
+                    chord_vectors[i].raw(),
                     &span_lines[i],
                     self.is_at_wing_ends(i)
                 )
@@ -679,11 +756,11 @@ impl ActuatorLine {
 
     /// The largest value of the projection weight of a line element, which is at its control point
     pub fn peak_projection_weight(&self, line_index: usize) -> Float {
-        let span_line = &self.line_force_model.span_lines_global[line_index];
+        let span_line = &self.line_force_model.world_geometry.span_lines[line_index];
 
         self.projection_settings.projection_value_at_point(
-            span_line.ctrl_point(),
-            self.line_force_model.chord_vectors_global[line_index],
+            span_line.ctrl_point().raw(),
+            self.line_force_model.world_geometry.chord_vectors[line_index].raw(),
             span_line,
             self.is_at_wing_ends(line_index)
         )

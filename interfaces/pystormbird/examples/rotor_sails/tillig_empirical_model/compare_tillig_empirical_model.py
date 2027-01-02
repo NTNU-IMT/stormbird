@@ -26,7 +26,7 @@ from stormbird_setup.lifting_line import CompleteSailModelBuilder, SymmetryCondi
 from stormbird_setup.spatial_vector import SpatialVector
 from stormbird_setup.utils import revolutions_per_second_from_spin_ratio
 
-from pystormbird.lifting_line import CompleteSailModel
+from pystormbird.lifting_line import CompleteSailModelSteady
 from pystormbird.wind import WindCondition
 
 DIAMETER = 5.0
@@ -54,7 +54,11 @@ def simulate_coefficients(default_sail: DefaultSail, spin_ratios: np.ndarray) ->
         symmetry_condition = SymmetryCondition.Z,
     )
 
-    model = CompleteSailModel(model_builder.to_json_string())
+    # The spin ratio is set directly, so the model is used without the controller of the default
+    # sail, which would otherwise override it
+    model = CompleteSailModelSteady(
+        model_builder.model_copy(update = {"controller": None}).to_json_string()
+    )
 
     wind_condition = WindCondition.new_constant(
         direction_coming_from = 0.0,
@@ -78,11 +82,11 @@ def simulate_coefficients(default_sail: DefaultSail, spin_ratios: np.ndarray) ->
             )
         ])
 
-        result = model.do_step(
-            time = 0,
-            time_step = 1,
+        # Without a controller, the loading has no effect
+        result = model.simulate(
             wind_condition = wind_condition,
-            ship_velocity = 0.0
+            ship_velocity = 0.0,
+            controller_loading = 1.0
         )
 
         forces = result.integrated_forces_sum()

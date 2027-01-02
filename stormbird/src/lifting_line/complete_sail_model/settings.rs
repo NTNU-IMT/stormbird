@@ -15,7 +15,8 @@ pub struct CompleteSailModelSettings {
     #[serde(default="CompleteSailModelSettings::default_max_controller_iterations")]
     /// The maximum number of times the sail model will run a simulation when the goal is to adjust 
     /// control settings that depends on the solution. Most important case is to be able to adjust 
-    /// the angle of attack based on lift-induced velocities
+    /// the angle of attack based on lift-induced velocities. A controller with damping factors in
+    /// the set points needs more iterations to converge.
     pub max_controller_iterations: usize,
     #[serde(default="CompleteSailModelSettings::default_allowed_angle_error")]
     /// When searching for an angle of attack, it is typically OK with some error relative to the 

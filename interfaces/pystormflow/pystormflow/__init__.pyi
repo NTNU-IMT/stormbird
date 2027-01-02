@@ -1,5 +1,7 @@
 """Type stubs for pystormflow."""
 
+from typing import Literal
+
 
 class SectionalForcesInput:
     @property
@@ -50,6 +52,13 @@ class SimulationResult:
     @classmethod
     def result_history_from_file(cls, file_path: str) -> list["SimulationResult"]: ...
 
+    @property
+    def frame(self) -> Literal["Body", "World"]:
+        """The frame of the result.
+
+        The results from the actuator line simulations are in the world frame.
+        """
+        ...
     @property
     def ctrl_points(self) -> list[list[float]]: ...
     @property
@@ -105,4 +114,7 @@ class Simulation:
         export_correction_wake_as_vtk, or None if there is nothing to export.
         """
         ...
-    def get_stormbird_simulation_result(self) -> SimulationResult | None: ...
+    def get_stormbird_simulation_result(self) -> SimulationResult | None:
+        """The last result of the actuator line, in the world frame, i.e., the frame of the CFD
+        solver, with the moments about the world origin."""
+        ...

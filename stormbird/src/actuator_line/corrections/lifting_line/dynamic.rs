@@ -7,10 +7,13 @@
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
+use stormath::frame::FrameVector;
 
 use crate::lifting_line::wake::dynamic_wake::builder::DynamicWakeBuilder;
 use crate::lifting_line::wake::dynamic_wake::settings::FirstWakePointsDirection;
 use crate::line_force_model::LineForceModel;
+use crate::actuator_line::motion_at_rest;
+use crate::common_utils::frames::World;
 use crate::error::Error;
 
 use super::CorrectionSettings;
@@ -124,6 +127,10 @@ impl DynamicCorrectionWake {
         time: Float,
         time_step: Float,
     ) {
+        // The actuator line has no motion input, so the velocity at the control points is the
+        // felt velocity
+        let motion = motion_at_rest(line_force_model);
+
         match self.last_update_time {
             None => {
                 let average_velocity = ctrl_points_velocity.iter().copied().sum::<SpatialVector>() /
@@ -133,7 +140,9 @@ impl DynamicCorrectionWake {
                     wake.initialize_with_velocity_and_time_step(
                         line_force_model,
                         average_velocity,
-                        time_step
+                        &vec![FrameVector::<World>::from_raw(average_velocity); ctrl_points_velocity.len()],
+                        time_step,
+                        &motion,
                     );
                 }
 
@@ -146,15 +155,16 @@ impl DynamicCorrectionWake {
                 ];
 
                 for (wake, previous_circulation_strength) in wakes_and_strengths {
-                    wake.update_after_solving(
-                        previous_circulation_strength,
-                        &self.wake_points_velocity
-                    );
+                    // The velocity is sampled at the current wake points, before they are moved
+                    wake.set_freestream_velocity_at_points(&self.wake_points_velocity);
+
+                    wake.update_after_solving(previous_circulation_strength);
 
                     wake.update_wake_points_before_solving(
                         time_step,
                         line_force_model,
-                        ctrl_points_velocity
+                        FrameVector::<World>::slice_from_raw(ctrl_points_velocity),
+                        &motion,
                     );
 
                     wake.stream_strength_values_downstream();

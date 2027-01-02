@@ -1,6 +1,6 @@
 [package]
 name = "stormath"
-version = "0.5.1"
+version = "0.6.0"
 authors = ["Jarle Kramer <jarle.kramer@gmail.com>"]
 description = "A selection of math utility functionality"
 homepage = "https://github.com/NTNU-IMT/stormbird"
@@ -13,12 +13,12 @@ edition = "2021"
 rust-version = "1.85"
 
 [dependencies]
-rand = "0.10.3"
-serde = { version = "1.0.228", features = ["derive"] }
+rand = "0.10.5"
+serde = { version = "1.0.230", features = ["derive"] }
 rayon = { version = "1.12.0"}
 
 [dev-dependencies]
-serde_json = "1.0.150"
+serde_json = "1.0.158"
 
 [features]
 padded_spatial_vectors = []

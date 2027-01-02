@@ -4,16 +4,18 @@
 
 //! Tests for the viscous correction in the linearized solver
 
+use stormath::frame::FrameVector;
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
     QuasiSteadySettings,
 };
-use crate::lifting_line::solvers::QuasiSteadySolverBuilder;
+use crate::lifting_line::solvers::SolverBuilder;
 use crate::lifting_line::solvers::linearized::{Linearized, InducedVelocityCorrectionMethod};
 
 use stormath::type_aliases::Float;
+use stormath::rotation::Quaternion;
 use crate::test_utils::tolerance;
 
 /// Lift coefficients for a rectangular wing with a sharp stall, for the given angles of attack,
@@ -33,9 +35,9 @@ fn lift_coefficients_with_settings(
     let freestream_velocity = SpatialVector::from([1.0, 0.0, 0.0]);
 
     angles_of_attack_deg.iter().map(|&angle_of_attack_deg| {
-        let chord_vector = SpatialVector::from([1.0, 0.0, 0.0]).rotate_around_axis(
-            -angle_of_attack_deg.to_radians(), SpatialVector::unit_z()
-        );
+        let chord_vector = Quaternion::from_axis_angle(
+            SpatialVector::unit_z(), -angle_of_attack_deg.to_radians()
+        ).rotate_vector(SpatialVector::from([1.0, 0.0, 0.0]));
 
         let mut line_force_model = LineForceModelBuilder::new(20);
 
@@ -58,16 +60,16 @@ fn lift_coefficients_with_settings(
             include_viscous_lift_in_the_circulation;
 
         let mut simulation = SimulationBuilder {
-            line_force_model,
+                line_force_model,
             simulation_settings: SimulationSettings::QuasiSteady(QuasiSteadySettings {
-                solver: QuasiSteadySolverBuilder::Linearized(solver.clone()),
+                solver: Some(SolverBuilder::Linearized(solver.clone())),
                 ..Default::default()
             })
         }.build().unwrap();
 
         let nr_points = simulation.get_freestream_velocity_points().len();
 
-        let result = simulation.do_step(0.0, 1.0, &vec![freestream_velocity; nr_points]);
+        let result = simulation.do_step(0.0, 1.0, &vec![freestream_velocity; nr_points], FrameVector::zero());
 
         result.integrated_forces_sum()[1].abs() /
             simulation.line_force_model.total_force_factor(freestream_velocity.length())
@@ -155,7 +157,7 @@ fn viscous_lift_in_the_circulation_keeps_the_post_stall_lift() {
 /// of the linearized solver should not include this component, so that the angles of
 /// attack and the forces are the same as for the iterative solver, which always removes it.
 fn a_pitched_wing_gives_the_same_angles_of_attack_with_both_solvers() {
-    use crate::lifting_line::solvers::iterative::QuasiSteadyIterativeBuilder;
+    use crate::lifting_line::solvers::iterative::IterativeBuilder;
     use super::test_setup::RectangularWing;
 
     let pitch = Float::to_radians(30.0);
@@ -174,9 +176,9 @@ fn a_pitched_wing_gives_the_same_angles_of_attack_with_both_solvers() {
         let mut settings = QuasiSteadySettings::default();
 
         if iterative {
-            settings.solver = QuasiSteadySolverBuilder::Iterative(
-                QuasiSteadyIterativeBuilder::default()
-            );
+            settings.solver = Some(SolverBuilder::Iterative(
+                IterativeBuilder::default()
+            ));
         }
 
         let mut simulation = SimulationBuilder::new(
@@ -189,15 +191,15 @@ fn a_pitched_wing_gives_the_same_angles_of_attack_with_both_solvers() {
             simulation.get_freestream_velocity_points().len()
         ];
 
-        let mut result = simulation.do_step(0.0, 0.1, &freestream);
+        let mut result = simulation.do_step(0.0, 0.1, &freestream, FrameVector::zero());
 
         for _ in 0..10 {
-            result = simulation.do_step(0.0, 0.1, &freestream);
+            result = simulation.do_step(0.0, 0.1, &freestream, FrameVector::zero());
         }
 
-        // The velocity in the result has no component along the span
+        // The velocity in the result, in body axes, has no component along the span
         for (i, velocity) in result.force_input.velocity.iter().enumerate() {
-            let span_direction = simulation.line_force_model.span_lines_global[i].direction();
+            let span_direction = simulation.line_force_model.body_geometry.span_lines[i].direction().raw();
 
             assert!(
                 velocity.dot(span_direction).abs() < tolerance(1e-9, 1e-6) * velocity.length(),
@@ -249,7 +251,7 @@ fn zero_velocity_gives_zero_circulation() {
     let mut sim = simulation();
     let nr_points = sim.get_freestream_velocity_points().len();
 
-    let result = sim.do_step(0.0, 0.1, &vec![SpatialVector::default(); nr_points]);
+    let result = sim.do_step(0.0, 0.1, &vec![SpatialVector::default(); nr_points], FrameVector::zero());
 
     assert!(result.force_input.circulation_strength.iter().all(|gamma| *gamma == 0.0));
     assert!(result.residual.is_finite());
@@ -261,7 +263,7 @@ fn zero_velocity_gives_zero_circulation() {
     let mut freestream = vec![SpatialVector::from([10.0, 0.0, 0.0]); nr_points];
     freestream[0] = SpatialVector::default();
 
-    let result = sim.do_step(0.0, 0.1, &freestream);
+    let result = sim.do_step(0.0, 0.1, &freestream, FrameVector::zero());
 
     let circulation = &result.force_input.circulation_strength;
 

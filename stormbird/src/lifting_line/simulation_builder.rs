@@ -10,21 +10,26 @@ use crate::lifting_line::prelude::*;
 use crate::lifting_line::wake::{
     frozen_wake::FrozenWake,
     dynamic_wake::builder::DynamicWakeBuilder,
+    WakeModel,
 };
 
 use crate::lifting_line::wake::settings::QuasiSteadyWakeSettings;
 
 use super::simulation::Simulation;
 
+use crate::common_utils::simulation_mode::SimulationMode;
+
 use crate::error::Error;
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields)]
-/// Settings for a quasi-steady simulation.
+/// Settings for a simulation with a quasi-steady wake.
 pub struct QuasiSteadySettings {
-    /// Builder for the solver
-    #[serde(default)]
-    pub solver: QuasiSteadySolverBuilder,
+    /// Builder for the solver. Default (`None`): the linearized solver in the steady mode, and the
+    /// iterative solver in the dynamic mode, see
+    /// [`default_solver`](crate::common_utils::simulation_mode::SimulationMode::default_solver).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solver: Option<SolverBuilder>,
     /// Settings for the quasi-steady wake
     #[serde(default)]
     pub wake: QuasiSteadyWakeSettings,
@@ -32,11 +37,12 @@ pub struct QuasiSteadySettings {
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
 #[serde(deny_unknown_fields)]
-/// Settings for a dynamic simulation.
+/// Settings for a simulation with a dynamic wake. Only used in the dynamic simulation mode.
 pub struct DynamicSettings {
-    /// The solver
-    #[serde(default)]
-    pub solver: Solver,
+    /// Builder for the solver. Default (`None`): the iterative solver, with the defaults of the
+    /// dynamic mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solver: Option<SolverBuilder>,
     /// Builder for the dynamic wake
     #[serde(default)]
     pub wake: DynamicWakeBuilder,
@@ -45,17 +51,28 @@ pub struct DynamicSettings {
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
-/// Enum that determines what type of simulation to run. 
-/// 
-/// Both quasi-steady and dynamic simulations are supported. The settings for each simulation type 
-/// is stored as a member variable of each variant.
+/// The wake model of the simulation, together with the settings of the wake and the solver.
+///
+/// The variant chooses the *wake*, not the [simulation mode](crate::common_utils::simulation_mode),
+/// which is chosen when the simulation is built. Both variants can be used in the dynamic mode,
+/// while the steady mode can only use `QuasiSteady`.
 pub enum SimulationSettings {
-    /// Quasi-steady simulation, where the wake is made of horseshoe vortices aligned with the
-    /// freestream in each time step
+    /// Quasi-steady wake, made of horseshoe vortices aligned with the felt freestream in each
+    /// solution
     QuasiSteady(QuasiSteadySettings),
-    /// Dynamic simulation, where the wake is made of vortex panels that are shed from the wings and
-    /// moved with the flow
+    /// Dynamic wake, made of vortex panels that are shed from the wings and moved with the flow in
+    /// each time step. Only in the dynamic mode.
     Dynamic(DynamicSettings),
+}
+
+impl SimulationSettings {
+    /// The builder of the solver, if it is set
+    pub fn solver(&self) -> Option<&SolverBuilder> {
+        match self {
+            Self::QuasiSteady(settings) => settings.solver.as_ref(),
+            Self::Dynamic(settings) => settings.solver.as_ref(),
+        }
+    }
 }
 
 impl Default for SimulationSettings {
@@ -105,21 +122,13 @@ impl SimulationBuilder {
     }
 
     /// Checks that the settings are consistent. At the moment, this checks the settings of the line
-    /// force model, see [`LineForceModelBuilder::check_settings`], that dynamic stall models are
-    /// only used together with a dynamic simulation, and the settings of the dynamic wake, if
-    /// used, see [`DynamicWakeBuilder::settings_is_valid`].
+    /// force model, see [`LineForceModelBuilder::check_settings`], the settings of the dynamic
+    /// wake, if used, see [`DynamicWakeBuilder::settings_is_valid`].
+    ///
+    /// Dynamic stall models can be used with both wake types. They are only used in the dynamic
+    /// mode, and are allowed, but not used, in the steady mode.
     pub fn check_settings(&self) -> Result<(), Error> {
         self.line_force_model.check_settings()?;
-
-        let has_dynamic_stall = self.line_force_model.wing_builders.iter()
-            .any(|wing_builder| wing_builder.dynamic_stall.is_some());
-
-        if has_dynamic_stall && matches!(self.simulation_settings, SimulationSettings::QuasiSteady(_)) {
-            return Err(Error::InvalidInput(
-                "The dynamic stall model can only be used together with dynamic simulation \
-                settings, as it depends on the time history of the flow".to_string()
-            ));
-        }
 
         if let SimulationSettings::Dynamic(settings) = &self.simulation_settings {
             settings.wake.settings_is_valid()?;
@@ -128,57 +137,34 @@ impl SimulationBuilder {
         Ok(())
     }
 
-    /// Builds the [Simulation] struct based on the current state of the builder.
+    /// Builds the [Simulation] struct based on the current state of the builder, in the given
+    /// [simulation mode](crate::common_utils::simulation_mode), e.g., `build::<Steady>()` or
+    /// `build::<Dynamic>()`. The builder itself does not depend on the mode.
     ///
     /// # Errors
-    /// If the settings are not consistent, see [SimulationBuilder::check_settings].
-    pub fn build(&self) -> Result<Simulation, Error> {
+    /// If the settings are not consistent, see [SimulationBuilder::check_settings], or if a
+    /// steady simulation is built with dynamic simulation settings: a steady simulation can only
+    /// use the quasi-steady wake, see
+    /// [`LiftingLineWake`](crate::common_utils::simulation_mode::SimulationMode::LiftingLineWake).
+    pub fn build<M: SimulationMode>(&self) -> Result<Simulation<M>, Error> {
         self.check_settings()?;
 
         let line_force_model = self.line_force_model.build()?;
 
-        let nr_of_lines = line_force_model.nr_span_lines();
-
-        let wake_data = match &self.simulation_settings {
-            SimulationSettings::Dynamic(settings) => {
-                WakeData::Dynamic(
-                    settings.wake.build(
-                        &line_force_model
-                    )?
-                )
-            },
-            SimulationSettings::QuasiSteady(settings) => {
-                WakeData::QuasiSteady(
-                    QuasiSteadyWake::new(settings.wake.clone())
-                )
-            }
-        };
+        let wake_data = M::LiftingLineWake::from_settings(&self.simulation_settings, &line_force_model)?;
 
         let frozen_wake = FrozenWake::initialize(line_force_model.wing_indices.clone());
 
-        let solver = match &self.simulation_settings {
-            SimulationSettings::Dynamic(settings) => {
-                settings.solver.clone()
-            },
-            SimulationSettings::QuasiSteady(settings) => {
-                settings.solver.build()
-            }
-        };
+        let solver = self.simulation_settings.solver()
+            .cloned()
+            .unwrap_or_else(M::default_solver)
+            .build::<M>();
 
-        let previous_circulation_strength = vec![0.0; nr_of_lines];
-
-        let flow_derivatives = FlowDerivatives::new(
-            &vec![SpatialVector::from([0.0, 0.0, 0.0]); nr_of_lines]
-        );
-
-        Ok(Simulation {
+        Ok(Simulation::from_parts(
             line_force_model,
-            flow_derivatives,
             wake_data,
             frozen_wake,
             solver,
-            previous_circulation_strength,
-            first_time_step_completed: false,
-        })
+        ))
     }
 }

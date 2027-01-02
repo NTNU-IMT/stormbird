@@ -3,6 +3,8 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 
+use crate::common_utils::frames::World;
+use stormath::frame::{FramePoint, FrameVector};
 use serde::{Serialize, Deserialize};
 
 use stormath::spatial_vector::SpatialVector;
@@ -52,13 +54,15 @@ impl Gaussian {
         &self,
         point: SpatialVector,
         chord_vector: SpatialVector,
-        span_line: &SpanLine,
+        span_line: &SpanLine<World>,
         extended_span_falloff: [bool; 2],
     ) -> Float {
         let chord_length = chord_vector.length();
         let line_length = span_line.length();
 
-        let point_lc = span_line.line_coordinates(point, chord_vector);
+        let point_lc = span_line.line_coordinates(
+            FramePoint::from_raw(point), FrameVector::from_raw(chord_vector)
+        );
 
         let e_chord     = self.chord_factor * chord_length;
         let e_thickness = self.thickness_factor * chord_length;

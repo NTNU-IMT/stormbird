@@ -48,17 +48,21 @@ impl LineForceModel {
     /// * `velocity` - the velocity vector at each control point
     /// * `circulation_smoothing` - The smoothing settings to be applied to the circulation
     ///   strength.
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
     pub fn circulation_strength_smoothed(
         &self, 
         angles_of_attack: &[Float],
         internal_states: &[Float],
         velocity: &[SpatialVector],
         circulation_smoothing: &CirculationSmoothing,
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
         let raw_strength = self.circulation_strength_raw(
             angles_of_attack,
             internal_states,
-            velocity
+            velocity,
+            dynamic_stall,
         );
 
         let values_to_subtract = if let Some(prescribed_circulation) = &circulation_smoothing.prescribed_to_subtract_before_smoothing {
@@ -66,7 +70,8 @@ impl LineForceModel {
                 angles_of_attack,
                 internal_states,
                 velocity,
-                prescribed_circulation
+                prescribed_circulation,
+                dynamic_stall,
             )
         } else {
             vec![0.0; raw_strength.len()]
@@ -108,8 +113,8 @@ impl LineForceModel {
     ) -> Vec<Float> {        
         let mut smoothed_values: Vec<Float> = Vec::with_capacity(noisy_values.len());
         
-        let span_distance = &self.ctrl_point_spanwise_distance;
-        let span_distance_non_dim = &self.ctrl_point_spanwise_distance_non_dimensional;
+        let span_distance = &self.ctrl_point_spanwise_distances.dimensional;
+        let span_distance_non_dim = &self.ctrl_point_spanwise_distances.non_dimensional;
 
         for (wing_index, wing_indices) in self.wing_indices.iter().enumerate() {
             let settings = &smoothing_settings[wing_index];
@@ -176,12 +181,15 @@ impl LineForceModel {
     /// * `internal_states` - the internal state of the section model at each control point
     /// * `velocity` - The velocity at the control points, used to calculate the circulation
     /// * `prescribed_circulation` - The shape of the circulation distribution to be followed
+    /// * `dynamic_stall` - the state of the dynamic stall models, in time-domain simulations.
+    ///   `None` gives the static values, e.g., in a steady simulation.
     pub fn circulation_strength_prescribed(
         &self, 
         angles_of_attack: &[Float],
         internal_states: &[Float],
         velocity: &[SpatialVector], 
         prescribed_circulation: &PrescribedCirculation, 
+        dynamic_stall: Option<&DynamicStallState>,
     ) -> Vec<Float> {
 
         let nr_wings = self.nr_wings();
@@ -189,7 +197,8 @@ impl LineForceModel {
         let raw_circulation_strength = self.circulation_strength_raw(
             angles_of_attack,
             internal_states,
-            velocity
+            velocity,
+            dynamic_stall,
         );
 
         let velocity_magnitude: Vec<Float> = velocity.iter().map(
@@ -206,11 +215,25 @@ impl LineForceModel {
             }
         }
 
-        let averaged_gamma_divided_by_u = self.wing_averaged_values(
-            &gamma_divided_by_u
-        );
+        // The averages are weighted with the lengths of the line elements, so that the factor below
+        // keeps the span integral of the circulation divided by the velocity, also when the line
+        // elements have different lengths
+        let span_line_lengths: Vec<Float> = self.body_geometry.span_lines.iter()
+            .map(|line| line.length())
+            .collect();
 
-        let effective_relative_span_distance = &self.ctrl_point_spanwise_distance_circulation_model;
+        let length_weighted_mean = |values: &[Float], lengths: &[Float]| -> Float {
+            values.iter().zip(lengths).map(|(value, length)| value * length).sum::<Float>() /
+                lengths.iter().sum::<Float>()
+        };
+
+        let averaged_gamma_divided_by_u: Vec<Float> = self.wing_indices.iter()
+            .map(|indices| length_weighted_mean(
+                &gamma_divided_by_u[indices.clone()], &span_line_lengths[indices.clone()]
+            ))
+            .collect();
+
+        let effective_relative_span_distance = &self.ctrl_point_spanwise_distances.circulation_model;
 
         let prescribed_shape_vector = if prescribed_circulation.curve_fit_shape_parameters {
             let mut local_shape_vector = Vec::with_capacity(nr_wings);
@@ -244,8 +267,9 @@ impl LineForceModel {
                 &local_effective_relative_span_distance
             );
 
-            let averaged_averaged_prescribed_circulation_value: Float = local_prescribed_circulation_shape_values.iter()
-                .sum::<Float>() / (local_prescribed_circulation_shape_values.len() as Float);
+            let averaged_averaged_prescribed_circulation_value = length_weighted_mean(
+                &local_prescribed_circulation_shape_values, &span_line_lengths[wing_indices.clone()]
+            );
 
             for i in 0..local_effective_relative_span_distance.len() {
                 let factor = if averaged_averaged_prescribed_circulation_value == 0.0 {

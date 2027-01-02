@@ -89,7 +89,7 @@ pub struct DynamicCorrectionWakeBuilder {
 In JSON, the wake is given with the name of the variant, for instance `"wake": {"StraightPanels": {"reference_core_evolution_length_factor": 2.0}}`.
 
 #### Settings common to all wake models
-The `symmetry_condition` is set to `NoSymmetry` by default. The symmetry condition should generally reflect the same symmetry condition as used in the CFD simulation. For instance, if the bottom of the domain is at the lowest z-coordinate, the symmetry condition should be set to `Z`.
+The `symmetry_condition` is set to `NoSymmetry` by default. The symmetry condition should generally reflect the same symmetry condition as used in the CFD simulation. For instance, if the bottom of the domain is at z = 0, the symmetry condition should be set to `Z`. A general plane can also be given with the `Plane` variant, as explained in the [wake chapter](../lifting_line/wake.md#symmetry-condition). As the actuator line does not move, a plane in the body frame is just a plane at the pose of the line force model when the model is built.
 
 The viscous core length used to represent the actuator line is calculated from the force projection settings, as the average of the `chord_factor` and `thickness_factor` in the [Gaussian projection kernel](force_projection.md) multiplied with the average chord length. The *very small* core length used in the second wake model is then calculated by dividing this value by the `reference_core_length_factor`, which is set to 100.0 by default.
 
@@ -118,7 +118,7 @@ With a constant core length, the straight panel wake and the straight wake give 
 
 The dynamic wake is a free wake, built in the same way as the [dynamic wake](../lifting_line/wake.md) in the lifting line simulations, but where the shape is set by the CFD flow field:
 
-- The first free row of points follows the direction of the sampled velocity at the control points, with the spanwise component and the motion of the wing removed, and with the length given by `first_panel_relative_length`.
+- The first free row of points follows the direction of the sampled velocity at the control points, with the spanwise component removed, and with the length given by `first_panel_relative_length`.
 - The other points move with the velocity sampled from the CFD flow field at the points of the wake. The sampled velocity already contains the velocities induced by the actuator line, so no induced velocities are computed from the wakes themselves.
 - A new row of panels is shed in each time step, and the strength of each row is the circulation from earlier time steps. The first row has the current circulation.
 - The wake is updated once per time step, in the first call with a new time. Outer iterations in the CFD solver therefore do not move the wake.

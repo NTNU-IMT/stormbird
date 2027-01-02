@@ -41,7 +41,6 @@
       "nr_sections": 32,
       "density": 1.0,
       "local_wing_angles": [0.0],
-      "output_coordinate_system": "Global",
       "circulation_correction": {
         "Smoothing": {
           "smoothing_type": {

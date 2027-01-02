@@ -155,14 +155,14 @@ impl GpuContext {
     pub fn read_from_staging_buffer(
         &self, 
         staging_buffer: &wgpu::Buffer, 
-        index: wgpu::SubmissionIndex
+        index: Option<wgpu::SubmissionIndex>
     ) -> Vec<Float> {
         let slice = staging_buffer.slice(..);
 
         slice.map_async(wgpu::MapMode::Read, |_| {});
         let _res = self.device.poll(
             wgpu::PollType::Wait {
-                submission_index: Some(index),
+                submission_index: index,
                 timeout: Some(std::time::Duration::from_secs(60)),
             }
         );

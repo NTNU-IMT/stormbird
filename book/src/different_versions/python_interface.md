@@ -13,6 +13,21 @@ For instance, you can navigate to the `pystormbird` folder in a terminal and exe
 pip install .
 ```
 
+## Modules and classes
+The package is split into modules that follow the modules in the Rust library:
+
+| Module | Main classes |
+|---|---|
+| `pystormbird` | The results: `SimulationResult`, `AppliedMotion`, `SectionalForces`, `SectionalForcesInput`, `IntegratedValues`, `SingleSailResult` |
+| `pystormbird.lifting_line` | `SimulationSteady`, `SimulationDynamic`, `CompleteSailModelSteady`, `CompleteSailModelDynamic` |
+| `pystormbird.line_force_model` | `LineForceModel` |
+| `pystormbird.section_models` | `Foil`, `VaryingFoil`, `ActiveAirFlowFoil`, `RotatingCylinder`, `SectionModel` |
+| `pystormbird.wind` | `WindCondition`, `WindEnvironment` |
+| `pystormbird.inflow_corrections` | `InflowCorrections` |
+| `pystormbird.smoothing` | `GaussianSmoothing` |
+
+The simulations come in different classes for steady and dynamic simulations. The methods of each class are the same as in Rust, as listed in the [simulation overview](../lifting_line/simulation_overview.md) and the [complete sail model](../lifting_line/complete_sail_model.md) chapters.
+
 ## Still a lot of JSON input and output
 Only a limited set of the Rust library has a direct Python interface. For instance, data structures that primarily contain input, and which are therefore not needed directly in a high-level interface (such as `builder` structures) do not have a direct implementation in `pystormbird`. It is generally seen as unnecessary as the same settings can be passed as JSON strings, which are then deserialized into the right structures on the Rust side. Avoiding a direct Python implementation drastically reduces the development overhead when, for instance, something changes in the core library.
 
@@ -25,7 +40,8 @@ import numpy as np
 import json
 from pystormbird.section_models import VaryingFoil
 
-# Parameters for the model, representing the foil forces at different flap angles
+# Parameters for the model, representing the foil forces at different flap
+# angles
 flap_angles = np.radians([0, 5, 10, 15])
 
 cl_zero_angle = np.array([0.0, 0.3454, 0.7450, 1.0352])
@@ -59,7 +75,7 @@ input_str = json.dumps(foil_dict)
 # Pass it to the Stormbird library
 foil_model = VaryingFoil(input_str)
 ```
-The same example with the `stormbird_setup` library would look like this:
+The same example with the `stormbird_setup` library would look like this, here shown together with the equivalent Rust code, where the data structures are used directly:
 
 ```python
 import numpy as np
@@ -68,11 +84,13 @@ from pystormbird.section_models import VaryingFoil
 # General structures for storing the right variables in a class
 from stormbird_setup.section_models import Foil
 
-# Change the name of the VaryingFoil class from stormbird_setup to avoid name clash
+# Change the name of the VaryingFoil class from stormbird_setup to avoid a
+# name clash
 from stormbird_setup.section_models import VaryingFoil as VaryingFoilSetup
 
 
-# Parameters for the model, representing the foil forces at different flap angles
+# Parameters for the model, representing the foil forces at different flap
+# angles
 flap_angles = np.radians([0, 5, 10, 15])
 
 cl_zero_angle = np.array([0.0, 0.3454, 0.7450, 1.0352])

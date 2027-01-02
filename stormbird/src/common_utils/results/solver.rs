@@ -8,7 +8,9 @@ use stormath::{
 };
 
 #[derive(Debug, Clone)]
-/// Results from a lifting line solver, which will be further used to generate SimulationResults
+/// Results from a lifting line solver, which will be further used to generate SimulationResults.
+///
+/// The velocities are in body axes, as the solvers work in the body frame.
 pub struct SolverResult {
     /// The velocity at the control points used as input to the solver
     pub input_ctrl_points_velocity: Vec<SpatialVector>,

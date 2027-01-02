@@ -4,6 +4,8 @@ The job of the lifting line solver is to find the right circulation strength on 
 
 Two solvers currently exist: a linearized solver with viscous corrections and a full non-linear solver based on dampened iterations.
 
+The solvers work in the [body frame](./coordinate_systems_and_motion.md#the-two-coordinate-systems). The geometry of the wings, the felt velocity at the control points, and the wake points are all given in body axes when the solver is called, so the solution does not depend on how the body is placed or rotated in the world frame. The motion of the body only enters through the felt velocity.
+
 ## Linearized solver with a simple viscous correction
 
 The linearized solver creates an equation system like the original lifting line method. The lift-induced velocities are assumed to only affect the angle of attack and the lift as a function of angle of attack is assumed to be linear. More in depth explanations may be found in text books like Anderson (2005).
@@ -20,7 +22,7 @@ The forces are then calculated with the corrected circulation strength and the e
 
 An optional fourth step, controlled by the `induced_velocity_correction_method` setting below, recalculates the lift-induced velocities and effective angles of attack from the corrected circulation strength before the forces are calculated. This was the default in earlier versions of Stormbird. However, the circulation is then corrected with different angles of attack than the forces are calculated with. Right before stall, a reduced circulation gives lower lift-induced velocities and therefore a larger angle of attack in the force calculations, so that sections can get both an almost unstalled circulation and post-stall lift. This shows up as a jump in the lift right before stall, and the step is therefore not used by default.
 
-This solver is found to work fine for **quasi-steady** cases, but does also tend to predict **stall at a larger angle of attack** than the full non-linear solver below. However, the stall-issue can be handled by tuning the stall behavior of the sectional model to 3D data of a single sail. For quasi-steady cases it will be significantly faster than running the full non-linear solver described in the next section, and is therefore set to the default solver for such cases.
+This solver is found to work fine for **quasi-steady** cases, but does also tend to predict **stall at a larger angle of attack** than the full non-linear solver below. However, the stall-issue can be handled by tuning the stall behavior of the sectional model to 3D data of a single sail. For quasi-steady cases it will be significantly faster than running the full non-linear solver described in the next section, and is therefore the default solver in the [steady mode](./simulation_overview.md#the-steady-mode). In the dynamic mode, the default is the non-linear solver below, also with a quasi-steady wake.
 
 ## Non-linear solver using damped iterations
 
@@ -52,7 +54,7 @@ The value of this residual *should* go towards zero with successive iterations. 
 
 
 ## Solver settings
-The source code below shows the available fields for the lifting line solver settings. For quasi-steady cases, a **builder** is used to set the right settings for this application area
+The solver is set with a `SolverBuilder` in the [simulation settings](./simulation_overview.md#simulation-settings). The solver is optional, and if it is not given, the default solver of the [simulation mode](./simulation_overview.md#the-two-simulation-modes) is used: the linearized solver in the steady mode, and the iterative solver in the dynamic mode. The builder is turned into a `Solver` when the simulation is built:
 
 ```rust
 pub enum Solver {
@@ -60,8 +62,8 @@ pub enum Solver {
     Linearized(Linearized)
 }
 
-pub enum QuasiSteadySolverBuilder {
-    Iterative(QuasiSteadyIterativeBuilder),
+pub enum SolverBuilder {
+    Iterative(IterativeBuilder),
     Linearized(Linearized)
 }
 ```
@@ -108,18 +110,18 @@ pub enum VariableToUpdate {
 }
 ```
 
-The `QuasiSteadyIterativeBuilder` used when building a solver for quasi-steady cases is in general a structure with the same fields, except for the `use_raw_circulation_during_iterations` field, but with different default settings that are more suitable for steady cases.
+The `IterativeBuilder` that is used in the settings has the same fields, but `max_iterations_per_time_step`, `damping_factor` and `start_with_linearized_solution` are optional. The fields that are not set get the defaults of the simulation mode when the simulation is built, as given below. A value that is set is used in both modes. This way, the same setup can be used in both modes, with defaults that suit each of them.
 
 An explanation of each field is given below:
 
-- `max_iterations_per_time_step`: This parameter controls how many iterations that will be performed **per time step**. That is, if a steady simulation is executed, which generally only runs one time step, it is also the max total number of iterations. The solver might stop before the max number of iterations is reached, if the convergence test based on the `residual_tolerance_absolute` or the `strength_difference_tolerance` gives a positive test on a converged solution. The default values for this parameter depend on the simulation mode. In a dynamic case, it is 40 (*which might be excessive... should be tested more*). In a quasi-steady case it is 1000 (*definitely excessive most of the time, but the convergence test will generally make the solver stop long before this*)
-- `damping_factor`: Determines how fast the circulation distribution should be updated as explained in the *iterative damped iterations* section above. It is set to 0.04 as default when using a quasi-steady wake, and 0.05 when using a dynamic wake.
+- `max_iterations_per_time_step`: This parameter controls how many iterations that will be performed **per time step**. That is, if a steady simulation is executed, which generally only runs one time step, it is also the max total number of iterations. The solver might stop before the max number of iterations is reached, if the convergence test based on the `residual_tolerance_absolute` or the `strength_difference_tolerance` gives a positive test on a converged solution. The default value depends on the simulation mode. In the dynamic mode, it is 20, as the solution continues from the previous time step. In the steady mode, it is 1000, as a steady solution must be found in a single call (*this is excessive most of the time, but the convergence test will generally make the solver stop long before this*).
+- `damping_factor`: Determines how fast the circulation distribution should be updated as explained in the *iterative damped iterations* section above. The default is 0.04 in the steady mode and 0.05 in the dynamic mode. The iterations only converge for a damping factor below a limit that decreases with the width of the line elements relative to the chord, i.e., with more line elements on a wing. For instance, a damping factor of 0.25 diverges already with about 16 line elements on a wing with an aspect ratio of 2. A lower damping factor should therefore be tried first if the solver does not converge.
 - `residual_tolerance_absolute`: A value used to determine when the solution is converged based on the residual. The default value is 1e-4.
 - `strength_difference_tolerance`: A value used to determine when the solution is converged based on the maximum difference between the previous and next estimated circulation strength. The default value is 1e-6.
 - `induced_velocities`: Settings for how the lift-induced velocities are used, including options to neglect the self-induced velocities and to add corrections to handle singularities and difficult cases. See the [section below](#induced-velocities-and-velocity-corrections).
-- `use_raw_circulation_during_iterations`: A boolean that can be set to true if the [circulation corrections](../line_model/circulation_strength.md) in the line force model should be skipped when estimating the circulation strength during the iterations. The default is false. This option is only available for dynamic simulations.
-- `start_with_linearized_solution`: A boolean that can be set to true if you want the first iteration to estimate the circulation distribution using a linear solver. The rest of the iterations will then use the normal non-linear iterations to update from the linearized solver.
-- `correction_factor_initial_solution`: A factor that the initial circulation distribution, i.e., the solution from the previous time step, is multiplied with before the first iteration. The default value is 1.0, which means no correction.
+- `use_raw_circulation_during_iterations`: A boolean that can be set to true if the [circulation corrections](../line_model/circulation_strength.md) in the line force model should be skipped when estimating the circulation strength during the iterations. The default is false.
+- `start_with_linearized_solution`: A boolean that can be set to true if you want the first iteration to estimate the circulation distribution using a linear solver. The rest of the iterations will then use the normal non-linear iterations to update from the linearized solver. The default is true in the steady mode, and false in the dynamic mode, where the solution from the previous time step is used instead.
+- `correction_factor_initial_solution`: A factor that the initial circulation distribution, i.e., the solution from the previous time step in the dynamic mode, is multiplied with before the first iteration. In the steady mode, the initial solution is zero, so the factor has no effect. It is not applied to the linearized solution, if `start_with_linearized_solution` is used. The default value is 1.0, which means no correction.
 - `variable_to_update`: Determines which variable the damping factor is applied to in each iteration. The default is `CirculationStrength`, which corresponds to the equation above. If set to `AngleOfAttack`, the damping is instead applied to the update of the angle of attack on each line element, and the circulation strength is then calculated directly from the damped angles of attack. Note that the convergence test does not work with this option at the moment, so the solver always runs `max_iterations_per_time_step` iterations.
 
 ## Induced velocities and velocity corrections

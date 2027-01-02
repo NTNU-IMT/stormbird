@@ -8,11 +8,15 @@ use serde::{Serialize, Deserialize};
 use stormath::{
     spatial_vector::SpatialVector,
     interpolation::linear_interpolation,
+    frame::{FramePoint, FrameVector},
     type_aliases::Float
 };
 
+use crate::common_utils::frames::Body;
+use crate::line_force_model::geometry::WingRotationAxis;
+
 use crate::section_models::SectionModel;
-use crate::section_models::dynamic_stall::{DynamicStallModel, DynamicStallModelBuilder};
+use crate::section_models::dynamic_stall::{DynamicStallParameters, DynamicStallModelBuilder};
 use crate::error::Error;
 use crate::line_force_model::span_line::SpanLine;
 use crate::line_force_model::input_power::InputPowerModel;
@@ -24,10 +28,13 @@ use crate::line_force_model::gyroscopic_moment::GyroscopicMoment;
 #[derive(Debug, Clone)]
 /// Input struct to add a single wing to a line force model
 pub struct SingleWing {
-    /// The span lines of the wing, in the local coordinate system
-    pub span_lines_local: Vec<SpanLine>,
-    /// The chord vectors at the control point of each span line, in the local coordinate system
-    pub chord_vectors_local: Vec<SpatialVector>,
+    /// The span lines of the wing, in the body frame
+    pub span_lines: Vec<SpanLine<Body>>,
+    /// The chord vectors at the control point of each span line, in the body frame
+    pub chord_vectors: Vec<FrameVector<Body>>,
+    /// The axis that the wing is rotated around by the local wing angle, with a direction of unit
+    /// length
+    pub rotation_axis: WingRotationAxis,
     /// The chord length at the control point of each span line
     pub chord_lengths: Vec<Float>,
     /// Whether each span line is virtual, i.e., only part of the simulation and not of the wing
@@ -46,8 +53,8 @@ pub struct SingleWing {
     pub added_mass: AddedMass,
     /// Model for the gyroscopic moment from the wing
     pub gyroscopic_moment: GyroscopicMoment,
-    /// Optional dynamic stall model for the wing
-    pub dynamic_stall: Option<DynamicStallModel>,
+    /// Optional parameters of the dynamic stall model for the wing
+    pub dynamic_stall_parameters: Option<DynamicStallParameters>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -94,10 +101,21 @@ pub struct WingBuilder {
     /// rotating cylinder section model. Not used by default.
     pub gyroscopic_moment: GyroscopicMoment,
     #[serde(default)]
-    /// Optional dynamic stall model for the wing. Only used in dynamic lifting line simulations.
-    /// The parameters for the stall are only allowed together with section models that build on
-    /// the foil model. Not used by default.
+    /// Optional dynamic stall model for the wing. Only used in time-domain simulations, i.e., in
+    /// dynamic lifting line simulations and in actuator line simulations; allowed, but not used, in
+    /// steady lifting line simulations. The parameters for the stall are only allowed together with
+    /// section models that build on the foil model. Not used by default.
     pub dynamic_stall: Option<DynamicStallModelBuilder>,
+    #[serde(default)]
+    /// Optional axis that the wing is rotated around by the local wing angle, given in the same
+    /// coordinates as the section points, i.e., before any wing angle or motion is applied. The
+    /// direction does not need to have unit length, but can not be zero. The positive direction of
+    /// the wing angle follows the right-hand rule around the direction.
+    ///
+    /// The default is the axis through the first section point, along the direction from the
+    /// first to the second section point, i.e., the span axis of a straight wing. An axis that is
+    /// far from the wing is allowed, but means that the wing is moved by the wing angle.
+    pub rotation_axis: Option<WingRotationAxis>,
 }
 
 impl WingBuilder {
@@ -127,7 +145,8 @@ impl WingBuilder {
     /// Checks that the geometry of the wing is valid, i.e., that there are at least two section
     /// points, that there is one chord vector for each section point, that the virtual line
     /// segments, if given, have one value for each segment between the section points, that the
-    /// number of sections is not zero, and that the wing has a non-zero span.
+    /// number of sections is not zero, that the wing has a non-zero span, and that the rotation
+    /// axis, if given, is valid, see [`WingRotationAxis::check`].
     ///
     /// # Arguments
     /// * `default_nr_sections` - The number of sections to use if the wing does not specify its
@@ -173,6 +192,10 @@ impl WingBuilder {
                 "The span of a wing must be larger than zero, but is {}",
                 total_span_distance
             )));
+        }
+
+        if let Some(rotation_axis) = &self.rotation_axis {
+            rotation_axis.check()?;
         }
 
         Ok(())
@@ -295,8 +318,8 @@ impl WingBuilder {
 
         let nr_sections_total = nr_sections_locally.iter().sum();
 
-        let mut span_lines_local: Vec<SpanLine> = Vec::with_capacity(nr_sections_total);
-        let mut chord_vectors_local: Vec<SpatialVector> = Vec::with_capacity(nr_sections_total);
+        let mut span_lines: Vec<SpanLine<Body>> = Vec::with_capacity(nr_sections_total);
+        let mut chord_vectors: Vec<FrameVector<Body>> = Vec::with_capacity(nr_sections_total);
         let mut chord_lengths: Vec<Float> = Vec::with_capacity(nr_sections_total);
         let mut line_segment_is_virtual: Vec<bool> = Vec::with_capacity(nr_sections_total);
 
@@ -319,13 +342,16 @@ impl WingBuilder {
                 let start_point = linear_interpolation(start_distance, &specified_sections_span_distance, &self.section_points);
                 let end_point   = linear_interpolation(end_distance,   &specified_sections_span_distance, &self.section_points);
     
-                span_lines_local.push(SpanLine{start_point, end_point});
+                span_lines.push(SpanLine{
+                    start_point: FramePoint::from_raw(start_point),
+                    end_point: FramePoint::from_raw(end_point),
+                });
     
-                chord_vectors_local.push(
+                chord_vectors.push(FrameVector::from_raw(
                     linear_interpolation(ctrl_point_distance, &specified_sections_span_distance, &self.chord_vectors)
-                );
+                ));
     
-                chord_lengths.push(chord_vectors_local.last().unwrap().length());
+                chord_lengths.push(chord_vectors.last().unwrap().length());
     
                 line_segment_is_virtual.push(segment_is_virtual);
             }
@@ -333,14 +359,20 @@ impl WingBuilder {
 
         let section_model = self.section_model.clone();
 
-        let dynamic_stall = match self.dynamic_stall()? {
-            Some(builder) => Some(builder.build(span_lines_local.len())?),
+        let dynamic_stall_parameters = match self.dynamic_stall()? {
+            Some(builder) => Some(builder.build()?),
             None => None,
         };
 
+        let rotation_axis = match &self.rotation_axis {
+            Some(rotation_axis) => rotation_axis.normalized(),
+            None => WingRotationAxis::default_for_span_lines(&span_lines),
+        };
+
         Ok(SingleWing {
-            span_lines_local,
-            chord_vectors_local,
+            span_lines,
+            chord_vectors,
+            rotation_axis,
             chord_lengths,
             line_segment_is_virtual,
             section_model,
@@ -350,7 +382,7 @@ impl WingBuilder {
             force_correction: self.force_correction.clone(),
             added_mass: self.added_mass.clone(),
             gyroscopic_moment: self.gyroscopic_moment()?,
-            dynamic_stall,
+            dynamic_stall_parameters,
         })
     }
 }
@@ -441,7 +473,7 @@ mod tests {
                 let single_wing = wing_builder.build(nr_sections).unwrap();
 
                 assert_eq!(
-                    single_wing.span_lines_local.len(), nr_sections,
+                    single_wing.span_lines.len(), nr_sections,
                     "Wrong number of sections for span {} and {} sections", span, nr_sections
                 );
             }

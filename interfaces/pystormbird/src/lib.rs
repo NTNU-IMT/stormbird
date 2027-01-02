@@ -15,12 +15,14 @@ mod line_force_model;
 mod lifting_line;
 mod smoothing;
 mod wind;
+mod inflow_corrections;
 
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<result_structs::SectionalForcesInput>()?;
     m.add_class::<result_structs::SectionalForces>()?;
     m.add_class::<result_structs::IntegratedValues>()?;
+    m.add_class::<result_structs::AppliedMotion>()?;
     m.add_class::<result_structs::SimulationResult>()?;
     m.add_class::<result_structs::SingleSailResult>()?;
     
@@ -29,6 +31,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_wrapped(wrap_pymodule!(lifting_line::lifting_line))?;
     m.add_wrapped(wrap_pymodule!(smoothing::smoothing))?;
     m.add_wrapped(wrap_pymodule!(wind::wind))?;
+    m.add_wrapped(wrap_pymodule!(inflow_corrections::inflow_corrections))?;
     
     Ok(())
 }

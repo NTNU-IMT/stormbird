@@ -2,6 +2,7 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
+use crate::common_utils::frames::World;
 use serde::{Serialize, Deserialize};
 
 use stormath::spatial_vector::SpatialVector;
@@ -61,7 +62,7 @@ impl ProjectionSettings {
         &self,
         point: SpatialVector,
         chord_vector: SpatialVector,
-        span_line: &SpanLine,
+        span_line: &SpanLine<World>,
         extended_span_falloff: [bool; 2],
     ) -> Float {
         self.projection_function.projection_value_at_point(

@@ -33,9 +33,15 @@ fn default_delta_x_factor_end_insertions() -> Float {1.0}
 
 impl<T: SmoothingOps> GaussianSmoothing<T> {
     /// Returns the number of end-insertions, which is either the user specified value, if present,
-    /// or a default calculation based on the smoothing length
+    /// or a default calculation based on the smoothing length. The inserted points at each end
+    /// have the spacing of the two points at that end, so the smaller of the two spacings is used,
+    /// so that the inserted points cover four smoothing lengths at both ends.
     pub fn number_of_end_insertions(&self, x: &[Float]) -> usize {
-        let dx = (x[1] - x[0]) * self.delta_x_factor_end_insertions;
+        let nr_points = x.len();
+
+        let end_spacing = (x[1] - x[0]).abs().min((x[nr_points - 1] - x[nr_points - 2]).abs());
+
+        let dx = end_spacing * self.delta_x_factor_end_insertions;
 
         match self.number_of_end_insertions {
             Option::Some(value) => value,
@@ -140,3 +146,34 @@ impl<T: SmoothingOps> GaussianSmoothing<T> {
 
 
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    /// The inserted points cover four smoothing lengths at both ends, also when the spacing of the
+    /// data is smaller at one end than at the other
+    fn end_insertions_cover_both_ends() {
+        // Spacing 1.0 at the start, and 0.25 at the end
+        let mut x: Vec<Float> = (0..=10).map(|i| i as Float).collect();
+        x.extend((1..=8).map(|i| 10.0 + 0.25 * i as Float));
+
+        let smoothing = GaussianSmoothing::<Float> {
+            smoothing_length: 0.5,
+            end_conditions: [EndCondition::Zero, EndCondition::Zero],
+            number_of_end_insertions: None,
+            delta_x_factor_end_insertions: 1.0,
+        };
+
+        let number_of_end_insertions = smoothing.number_of_end_insertions(&x);
+
+        let x_modified = EndCondition::<Float>::add_end_values_to_x_data(&x, number_of_end_insertions, 1.0);
+
+        let coverage_start = x[0] - x_modified[0];
+        let coverage_end = x_modified[x_modified.len() - 1] - x[x.len() - 1];
+
+        assert!(coverage_start >= 4.0 * smoothing.smoothing_length - 1e-12, "start: {coverage_start}");
+        assert!(coverage_end >= 4.0 * smoothing.smoothing_length - 1e-12, "end: {coverage_end}");
+    }
+}

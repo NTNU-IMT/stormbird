@@ -158,6 +158,13 @@ impl SimulationResult {
     }
 
     #[getter]
+    /// The frame of the result, "Body" or "World". The results from the actuator line simulations
+    /// are in the world frame.
+    pub fn frame(&self) -> String {
+        self.data.frame.to_string()
+    }
+
+    #[getter]
     pub fn ctrl_points(&self) -> Vec<[Float; 3]> {
         self.data.ctrl_points.iter().map(|v| v.0).collect()
     }

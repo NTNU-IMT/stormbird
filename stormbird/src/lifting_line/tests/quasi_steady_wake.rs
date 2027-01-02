@@ -4,8 +4,11 @@
 
 //! Tests for the induced velocities and export of the quasi-steady wake
 
+use stormath::frame::FrameVector;
+use stormath::frame::FramePoint;
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation::Simulation;
+use crate::common_utils::simulation_mode::Dynamic;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
     SimulationSettings,
@@ -17,7 +20,7 @@ use stormath::type_aliases::Float;
 
 use super::test_setup::RectangularWing;
 
-fn quasi_steady_simulation(symmetry_condition: SymmetryCondition) -> Simulation {
+fn quasi_steady_simulation(symmetry_condition: SymmetryCondition) -> Simulation<Dynamic> {
     let line_force_model_builder = RectangularWing {
         angle_of_attack: Float::to_radians(5.0),
         nr_strips: 8,
@@ -36,12 +39,12 @@ fn quasi_steady_simulation(symmetry_condition: SymmetryCondition) -> Simulation 
     }.build().unwrap()
 }
 
-fn do_step(sim: &mut Simulation) {
+fn do_step(sim: &mut Simulation<Dynamic>) {
     let freestream_velocity = SpatialVector::from([1.2, 0.0, 0.0]);
 
     let nr_points = sim.get_freestream_velocity_points().len();
 
-    sim.do_step(0.0, 1.0, &vec![freestream_velocity; nr_points]);
+    sim.do_step(0.0, 1.0, &vec![freestream_velocity; nr_points], FrameVector::zero());
 }
 
 #[test]
@@ -53,7 +56,7 @@ fn quasi_steady_induced_velocities_match_the_solver() {
         let mut sim = quasi_steady_simulation(symmetry_condition);
 
         // No induced velocities before the first time step
-        let ctrl_points = sim.line_force_model.ctrl_points_global.clone();
+        let ctrl_points = FramePoint::slice_as_raw(&sim.line_force_model.world_geometry.ctrl_points).to_vec();
 
         for velocity in sim.induced_velocities(&ctrl_points) {
             assert_eq!(velocity.length(), 0.0);
@@ -61,7 +64,7 @@ fn quasi_steady_induced_velocities_match_the_solver() {
 
         do_step(&mut sim);
 
-        let circulation_strength = sim.previous_circulation_strength.clone();
+        let circulation_strength = sim.dynamic_state.previous_circulation_strength.clone();
 
         let induced_velocities = sim.induced_velocities(&ctrl_points);
 
@@ -113,7 +116,7 @@ fn quasi_steady_wake_can_be_exported_as_vtk() {
         .map(|line| line.parse().unwrap())
         .collect();
 
-    for (exported, strength) in strength_values.iter().zip(&sim.previous_circulation_strength) {
+    for (exported, strength) in strength_values.iter().zip(&sim.dynamic_state.previous_circulation_strength) {
         assert!((exported - strength).abs() < 1e-6 * strength.abs().max(1.0));
     }
 

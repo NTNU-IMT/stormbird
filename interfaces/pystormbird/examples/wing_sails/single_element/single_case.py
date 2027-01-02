@@ -8,7 +8,7 @@ from typing import Any
 from single_wing_simulation import SingleWingSimulation, SolverType
 from stormbird_setup.section_models import SectionModel, Foil
 
-from pystormbird.lifting_line import Simulation
+from pystormbird.lifting_line import SimulationSteady, SimulationDynamic
 
 def get_section_model(solver: SolverType):
     '''
@@ -82,7 +82,8 @@ def simulate_single_case(
         smoothing_length=smoothing_length,
     )
 
-    simulation = Simulation(
+    # A dynamic wake needs time steps, while the quasi-steady case is a steady solution
+    simulation = (SimulationDynamic if dynamic else SimulationSteady)(
         sim_settings.get_simulation_builder().to_json_string()
     )
 
@@ -100,6 +101,8 @@ def simulate_single_case(
 
     result_history = []
     if dynamic:
+        assert isinstance(simulation, SimulationDynamic)
+
         while current_time < dynamic_end_time:
             result = simulation.do_step(
                 time = current_time, 
@@ -111,11 +114,9 @@ def simulate_single_case(
 
             result_history.append(result)
     else:
-        result = simulation.do_step(
-            time = 0.0, 
-            time_step = 1.0, 
-            freestream_velocity = freestream_velocity_list
-        )
+        assert isinstance(simulation, SimulationSteady)
+
+        result = simulation.solve(freestream_velocity = freestream_velocity_list)
 
         result_history.append(result)
 

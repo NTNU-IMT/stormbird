@@ -10,17 +10,21 @@ pub struct WindEnvironment {
     pub wind_rotation_axis: SpatialVector,
     pub zero_direction_vector: SpatialVector,
     pub water_plane_height: f64,
-    pub inflow_corrections: Option<InflowCorrections>,
 }
 ```
 
-The fields in the structure are described below:
+All the vectors are given in the [world frame](../lifting_line/coordinate_systems_and_motion.md#the-two-coordinate-systems), as the wind is defined relative to the ground and not relative to a body that moves. The fields in the structure are described below:
 
 - `up_direction`: A vector defining the "up" direction in the simulation. This is used to determine the height above the water surface.
 - `wind_rotation_axis`: A vector defining the axis where the wind direction is rotated around when changing wind direction. The default is the negative z-axis, i.e., opposite of the default up direction, so that the wind direction is measured clockwise seen from above.
 - `zero_direction_vector`: A vector defining the reference direction for the wind. The wind will point along this vector when the wind direction angle is zero.
-- `water_plane_height`: A scalar defining the height of the water plane in the simulation.
-- `inflow_corrections`: An optional structure containing corrections to be applied to the inflow velocity, which is primarily intended for modeling disturbances due to the rest of the ship. See more about this correction model below.
+- `water_plane_height`: A scalar defining the height of the water plane in the simulation, along the `up_direction`. The height of a point above the water plane is the position of the point along the `up_direction`, minus the `water_plane_height`, and points below the water plane get a height of zero. This height is used both for the variation of the wind speed with height, and for the reference height of the apparent wind direction.
+
+The default values are `(0, 0, 1)` for the `up_direction`, `(0, 0, -1)` for the `wind_rotation_axis`, `(1, 0, 0)` for the `zero_direction_vector`, and zero for the `water_plane_height`. That is, a wind direction of zero is a wind that comes from the negative x-direction, i.e., a head wind for a ship that sails in the negative x-direction.
+
+As the wind environment is in the world frame, the heights are measured in world axes. For a body that heaves, rolls or pitches, the height of each point is therefore its actual height above the water plane, at the current pose. The apparent wind direction computed by the wind environment, with `apparent_wind_direction_from_condition_and_linear_velocity`, is also relative to the world axes, using the steady true wind at a given height above the water plane, 10 m by default. In this function, and in the functions for the apparent wind vector, the apparent wind is the true wind *plus* the `linear_velocity`. The `linear_velocity` is therefore *minus* the velocity of the ship, e.g., `(5, 0, 0)` for a ship with the velocity `(-5, 0, 0)`, which is the opposite of the linear velocity of the body in the [motion](../lifting_line/coordinate_systems_and_motion.md) of a simulation. The `linear_velocity_from_ship_velocity` function in the `stormbird_setup` Python package gives the value for a ship velocity.
+
+In versions before 0.15.0, the wind environment also contained the inflow corrections. These are now a separate structure, explained in the [inflow corrections](./inflow_corrections.md) chapter.
 
 ## Height variation models
 The wind environment only contains the settings that are assumed to be constant for a given model. The variables that describe the true wind at a given instance, including how the wind speed varies with height above the water surface, are instead given as input through a separate `WindCondition` structure:
@@ -66,114 +70,71 @@ pub struct LogarithmicModel {
 
 For the power model, the `reference_height` is set to 10 m by default and the `power_factor` to 1/9. For the logarithmic model, the `friction_velocity` and `surface_roughness` must be specified. The `obukhov_length` is optional, and can be used to correct the profile for non-neutral (stable or unstable) atmospheric conditions. It can not be zero; leave it out for a neutral atmosphere. Below the surface roughness height, where the logarithmic profile is negative, the velocity is set to zero. The remaining fields have default values that should be useful in most cases.
 
-## Inflow corrections
-The `inflow_corrections` variable is a data structure used to store corrections to the freestream velocity due to anything that might disturb the inflow. That is, it is primarily intended to model the wind disturbances caused by the ship itself. The data structure is set up such that the correction can depend on both the spanwise position along each sail and the apparent wind direction.
+## Gusts
+The height variation models give the steady part of the wind. The three optional gust fields in the `WindCondition` add an unsteady part, which varies in time:
 
-The correction factors themselves consist of two parts: A magnitude factor that scales the local inflow velocity, and an angle correction, in radians, that rotates the local inflow velocity around the `up_direction`.
+- `parallel_gust`: a velocity component parallel to the steady true wind, which is added to the steady wind speed.
+- `perpendicular_gust`: a velocity component perpendicular to the true wind, in the horizontal plane, i.e., along the cross product of the `up_direction` and the direction of the true wind.
+- `vertical_gust`: a velocity component along the `up_direction`.
 
-The data structures to set this up are shown below. In practice, these structures are just used to do linear interpolation on the correction factors as needed during the simulation:
+Each gust is given as a `DiscretizedSpectrum`, i.e., a sum of harmonic signals:
 
 ```rust
-pub struct InflowCorrectionsSingleDirection {
-    pub height_values: Vec<Float>,
-    pub magnitude_corrections: Vec<Float>,
-    pub angle_corrections: Vec<Float>, 
-    pub wing_indices: Vec<Range<usize>>,
-}
-
-pub struct InflowCorrections {
-    pub apparent_wind_directions: Vec<Float>,
-    pub corrections: Vec<InflowCorrectionsSingleDirection>,
+pub struct DiscretizedSpectrum {
+    pub frequencies: Vec<f64>,
+    pub amplitudes: Vec<f64>,
+    pub phases: Vec<f64>,
 }
 ```
 
-The corrections are applied as follows:
+The gust velocity at the time \\( t \\) is:
 
-- **Each sail has its own corrections.** The `wing_indices` give the range of values in the vectors that belong to each sail. The corrections for a sail are interpolated linearly between the `height_values`, where the height of a control point is its position along the `up_direction`. A single value for a sail gives a correction that is constant along the span.
-- **The corrections are interpolated between apparent wind directions.** The corrected velocity is computed with the corrections for each of the `apparent_wind_directions`, and then interpolated linearly at the current apparent wind direction. The apparent wind direction is measured from the `zero_direction_vector`, around the `wind_rotation_axis`. In the complete sail model, it is computed at a reference height of 10 m.
-- **The directions must be sorted.** The `apparent_wind_directions` must be in increasing order. Outside the range of the given directions, the closest corrections are used. There is no wrap-around at ±180 degrees, so the corrections must cover the full range of directions that are relevant.
+\\[
+    u\_{gust}(t) = \sum\_i A\_i \sin(2 \pi f\_i t + \phi\_i)
+\\]
 
-### Tuning the inflow corrections
-The correction factors must come from an external source, typically CFD simulations of the ship. There are two general approaches to find them.
+where the frequencies, \\( f\_i \\), are in Hz, the amplitudes, \\( A\_i \\), are in m/s, and the phases, \\( \phi\_i \\), are in radians. The gust is the same at all points, i.e., it only varies in time, and not in space. The gusts are only used where the unsteady wind is computed, e.g., in the [dynamic complete sail model](../lifting_line/complete_sail_model.md#time-domain-simulations), where the true wind is computed at the time of each time step with `unsteady_true_wind_velocity_vector_at_location`. In the steady mode, only the steady wind is used.
 
-#### Approach 1: velocity measurements without sails
-The first approach is to simulate the ship without any sails, and to measure the velocity at the positions where the sails will be placed. The magnitude correction is then the ratio between the measured velocity and the undisturbed apparent wind at the same location, and the angle correction is the angle between the two. This gives corrections that vary along the span, which is the main advantage of the approach. However, it does not capture any interaction between the sails and the flow around the ship, and the corrections are only as good as the assumption that the velocity without sails is the relevant inflow to the sails.
+The discrete values must be set from the outside. The Python setup library has classes for some common gust spectra in `stormbird_setup.wind.gust_spectrums`: `Kaimal`, `Davenport`, `Froya` and `OchiShin`. They can be turned into a `DiscretizedSpectrum` with the `discretize` method, which gives amplitudes from the spectrum, at evenly spaced frequencies, with random phases:
 
-One way to do the measurements is to use an actuator line model in the CFD simulation, where the sails use the `EffectiveWindSensor` section model. The sails then give no forces, but the velocity is still sampled at the control points. The `InflowCorrectionsSingleDirection.from_simulation_result` function in `stormbird_setup` computes the corrections from the result of such a simulation:
+<div class="code-tabs">
 
 ```python
-import json
+import numpy as np
 
-from stormbird_setup.wind import (
-    WindEnvironment, WindCondition, PowerModel, InflowCorrectionsSingleDirection
-)
+from stormbird_setup.wind import WindCondition, PowerModel
+from stormbird_setup.wind.gust_spectrums import Froya
 
-wind_environment = WindEnvironment()
+gust_spectrum = Froya(height = 10.0, reference_velocity = 10.0)
 
-# Must match the inflow conditions in the CFD simulation, including any variation with height
 wind_condition = WindCondition(
-    direction_coming_from = direction,
-    velocity_variation = PowerModel(reference_velocity = 10.0)
-)
-
-with open("postProcessing/stormbird_full_results/full_results_1000.json") as file:
-    stormbird_result = json.load(file)
-
-corrections = InflowCorrectionsSingleDirection.from_simulation_result(
-    stormbird_result,
-    wind_environment,
-    wind_condition,
-    ship_velocity = 5.0
-)
-
-apparent_wind_direction = wind_environment.apparent_wind_direction_from_condition_and_linear_velocity(
-    wind_condition,
-    wind_environment.linear_velocity_from_ship_velocity(5.0)
-)
-```
-
-The undisturbed apparent wind is computed from the wind environment, the wind condition, and the ship velocity, which is along the `zero_direction_vector`, as in the complete sail model. Only the part of the measured velocity that is normal to the `up_direction` is used. The sails do not need to be aligned with the flow.
-
-#### Approach 2: force tuning
-The second, and generally more accurate, approach is to tune the corrections so that the forces from a lifting line simulation match force measurements, for instance from CFD simulations with the sails present. The measurements can either come from simulations with the full geometry of the sails, or from simulations with actuator lines. This includes the interaction between the sails and the flow around the ship, but gives only one magnitude correction and one angle correction for each sail and condition, which are constant along the span.
-
-The choice of measurement affects what the corrections represent:
-
-- **Actuator line simulations** use the same section models as the lifting line simulation. Any difference in the forces can then be attributed to the inflow, so the corrections isolate the effect of the ship.
-- **Simulations with the full geometry** also include any errors in the section models, which the corrections will then compensate for as well. That can be useful, but means that the corrections are tied to the section models used in the tuning.
-
-In both cases, the measured forces must be the total force on each sail, in the same coordinate system as the lifting line simulation, and the sails must have the same settings as in the measurements, e.g., the same local wing angles and internal states.
-
-The tuning based on forces can be done with the `InflowCorrectionsForceTuner` class in `stormbird_setup`. It runs lifting line simulations, and therefore requires pystormbird, which is an optional dependency that can be installed with `pip install stormbird_setup[force-tuning]`. The tuner takes a builder for a quasi-steady lifting line simulation and a wind environment. Each measurement is given as a `ForceTuningCase`:
-
-```python
-from stormbird_setup.wind import (
-    WindEnvironment, WindCondition, PowerModel, InflowCorrectionsForceTuner, ForceTuningCase
-)
-
-tuner = InflowCorrectionsForceTuner(
-    simulation_builder = simulation_builder, # Must use quasi-steady settings
-    wind_environment = WindEnvironment()
-)
-
-cases = [
-    ForceTuningCase(
-        wind_condition = WindCondition(
-            direction_coming_from = direction,
-            velocity_variation = PowerModel(reference_velocity = 10.0)
-        ),
-        ship_velocity = 5.0,
-        local_wing_angles = local_wing_angles,      # One value for each sail
-        target_forces = measured_forces,            # One SpatialVector for each sail
+    direction_coming_from = np.radians(45.0),
+    velocity_variation = PowerModel(reference_velocity = 10.0),
+    parallel_gust = gust_spectrum.discretize(
+        min_freq = 0.01,
+        max_freq = 0.5,
+        nr_freqs = 100
     )
-    for direction, local_wing_angles, measured_forces in measurements
-]
-
-result = tuner.tune(cases)
-
-wind_environment = WindEnvironment(inflow_corrections = result.inflow_corrections)
+)
 ```
 
-For each case, the magnitude and angle corrections for all sails are found together, as the sails affect each other through the induced velocities. This is done with a least squares optimization of the difference between the simulated and the measured forces, relative to the mean magnitude of the measured forces in the case. The corrections are combined into inflow corrections that are sorted by the apparent wind direction, which is computed at the `reference_height` in the settings, 10 m by default, as in the complete sail model. The cases must therefore have different apparent wind directions. To tune corrections for different ship velocities, tune the cases for each velocity separately.
+```rust,noplayground
+use stormbird::wind::wind_condition::WindCondition;
+use stormbird::wind::wind_condition::discretized_spectrum::DiscretizedSpectrum;
 
-The `ForceTuningSettings` control the bounds of the corrections, optional weights for the error in each force component, the reference height, and the step for the finite difference approximation in the optimization. The result for each case contains the tuned corrections, the simulated forces, the remaining error, and whether the optimization converged. This should be checked, as corrections that end at the bounds indicate that the forces can not be matched with a reasonable correction of the inflow alone.
+let mut wind_condition = WindCondition::new_constant(
+    45.0_f64.to_radians(),
+    10.0
+);
+
+// The discrete values, e.g., computed from a gust spectrum elsewhere
+wind_condition.parallel_gust = Some(DiscretizedSpectrum {
+    frequencies: vec![0.05, 0.1, 0.2],
+    amplitudes: vec![0.8, 0.5, 0.2],
+    phases: vec![0.0, 1.3, 2.1],
+});
+```
+
+</div>
+
+In pystormbird, a gust can also be added to an existing wind condition with the `set_parallel_gust_from_json_string`, `set_perpendicular_gust_from_json_string` and `set_vertical_gust_from_json_string` methods, which take the JSON representation of a `DiscretizedSpectrum`. In the [C interface](../different_versions/c_interface.md), the `wind_condition_set_*_gust` functions take the frequencies, amplitudes and phases as arrays.

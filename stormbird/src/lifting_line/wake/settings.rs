@@ -36,7 +36,8 @@ pub struct QuasiSteadyWakeSettings {
     /// The length of the wake, relative to the average chord length
     #[serde(default="QuasiSteadyWakeSettings::default_wake_length_factor")]
     pub wake_length_factor: Float,
-    /// Optional symmetry condition
+    /// Optional symmetry condition. The condition when the wake is built; it can be changed later
+    /// in the wake, see [`QuasiSteadyWake::symmetry`](super::quasi_steady_wake::QuasiSteadyWake::symmetry).
     #[serde(default)]
     pub symmetry_condition: SymmetryCondition,
     /// The viscous core length of the vortex lines

@@ -8,7 +8,7 @@ use serde::{Serialize, Deserialize};
 
 use stormath::type_aliases::Float;
 
-use crate::lifting_line::singularity_elements::symmetry_condition::SymmetryCondition;
+use crate::lifting_line::singularity_elements::symmetry_condition::{SymmetryCondition, WakeSymmetry};
 use crate::line_force_model::LineForceModel;
 use crate::error::Error;
 
@@ -175,7 +175,8 @@ pub struct DynamicCorrectionWakeBuilder {
     /// Length of the last panel, relative to the average chord length
     #[serde(default="DynamicCorrectionWakeBuilder::default_last_panel_relative_length")]
     pub last_panel_relative_length: Float,
-    /// Damping of the changes in the shape of the wake, between 0 (no damping) and 1
+    /// Damping of the movement of the wake points from the induced velocities, between 0 (no
+    /// damping) and 1, the same as for the dynamic wake of the lifting line
     #[serde(default)]
     pub shape_damping_factor: Float,
     /// Optional distance along the wake, relative to the average chord length, over which the
@@ -394,7 +395,8 @@ impl LiftingLineCorrectionBuilder {
     /// chord length
     ///
     /// # Errors
-    /// If the settings are not valid, see [`check_settings`](Self::check_settings).
+    /// If the settings are not valid, see [`check_settings`](Self::check_settings), or the
+    /// symmetry condition is not valid.
     pub fn build(
         &self,
         viscous_core_length_factor: Float,
@@ -407,7 +409,7 @@ impl LiftingLineCorrectionBuilder {
         let settings = CorrectionSettings {
             viscous_core_length,
             reference_core_length: viscous_core_length / self.reference_core_length_factor,
-            symmetry_condition: self.symmetry_condition,
+            symmetry: WakeSymmetry::new(self.symmetry_condition, &line_force_model.pose)?,
             include_wing_interactions: self.include_wing_interactions,
         };
 

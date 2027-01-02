@@ -10,8 +10,8 @@ use super::*;
 fn test_line_element_index_from_span_point_index() {
     let line_force_model = get_example_model();
 
-    let span_points = &line_force_model.span_points_global;
-    let span_lines = &line_force_model.span_lines_global;
+    let span_points = &line_force_model.world_geometry.span_points;
+    let span_lines = &line_force_model.world_geometry.span_lines;
 
     let nr_wings = line_force_model.wing_indices.len();
 
@@ -52,7 +52,7 @@ fn test_line_element_index_from_span_point_index() {
 fn test_line_element_index_from_span_point_index_out_of_range() {
     let line_force_model = get_example_model();
 
-    let nr_span_points = line_force_model.span_points_global.len();
+    let nr_span_points = line_force_model.world_geometry.span_points.len();
 
     line_force_model.line_element_index_from_span_point_index(nr_span_points);
 }

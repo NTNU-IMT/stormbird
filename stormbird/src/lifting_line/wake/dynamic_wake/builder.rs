@@ -4,6 +4,7 @@
 
 //! Builder for the dynamic wake.
 
+use stormath::frame::FramePoint;
 use serde::{Deserialize, Serialize};
 
 use stormath::{
@@ -25,6 +26,7 @@ use super::{
         FirstWakePointsDirection,
         WakeIndices,
         points_with_induced_velocities,
+        points_moved_with_induced_velocities,
     },
 };
 
@@ -92,21 +94,28 @@ pub struct DynamicWakeBuilder {
     /// Determines which direction to use for the first wake panels, right behind the wings
     pub first_wake_points_direction: FirstWakePointsDirection,
     #[serde(default)]
-    /// Symmetry condition
+    /// Symmetry condition. The condition when the wake is built; it can be changed later in the
+    /// wake, see [`DynamicWake::symmetry`].
     pub symmetry_condition: SymmetryCondition,
     #[serde(default)]
     /// Ratio that determines how much of the wake points that are affected by the induced
     /// velocities. The default is zero, which means no wake points are affected by the induced
     /// velocities. A value of 1.0 means that all wake points are affected by the induced
-    /// velocities.
+    /// velocities. With the [`ActualVelocity`](FirstWakePointsDirection::ActualVelocity) direction
+    /// of the first wake points, the induced velocities are also computed at the wings and the
+    /// first free wake points, but only used for the direction of the first panels.
     pub ratio_of_wake_affected_by_induced_velocities: Float,
-    #[serde(default="PotentialTheorySettings::default_far_field_ratio")]
+    #[serde(default="DynamicWakeBuilder::default_far_field_ratio")]
     /// Determines how far away from a panel it is necessary to be before the far field method is
     /// used to calculate the induced velocity, rather than the full method.
     pub far_field_ratio: Float,
     #[serde(default)]
-    /// Damping factor for the shape of the wake. A value of 0.0 means no damping (the wake moves
-    /// freely), while a value of 1.0 means that the wake points are fixed in space.
+    /// Damping of the movement of the wake points from the induced velocities, between 0.0 and
+    /// 1.0. The changes in the stored induced velocity at the wake points are damped from one time
+    /// step to the next, while the freestream and the motion of the wing are used directly. A
+    /// value of 0.0 means no damping, while a value of 1.0 means that the induced velocities never
+    /// move the wake points. The damping does not change a converged wake shape. See
+    /// [`DynamicWake::update_induced_velocity_at_points`].
     pub shape_damping_factor: Float,
     #[serde(default)]
     /// Switch to set the strength update to be "steady-state"
@@ -121,6 +130,7 @@ impl DynamicWakeBuilder {
     fn default_initial_relative_wake_length() -> Float {50.0}
     fn default_first_panel_relative_length() -> Float {0.75}
     fn default_last_panel_relative_length() -> Float {1.0}
+    fn default_far_field_ratio() -> Float {5.0}
 
     /// Checks that the settings are valid for building a dynamic wake. All checks are executed, so
     /// that the returned error lists every problem with the settings, not just the first.
@@ -132,6 +142,13 @@ impl DynamicWakeBuilder {
                 "nr_panels_per_line_element must be at least 2 for a dynamic wake, but is {}. Use \
                 a quasi-steady wake for single-panel wakes.",
                 self.nr_panels_per_line_element
+            ));
+        }
+
+        if !(0.0..=1.0).contains(&self.shape_damping_factor) {
+            error_messages.push(format!(
+                "shape_damping_factor must be between 0.0 and 1.0, but is {}.",
+                self.shape_damping_factor
             ));
         }
 
@@ -148,14 +165,15 @@ impl DynamicWakeBuilder {
     /// Builds the dynamic wake for the given line force model.
     ///
     /// # Errors
-    /// If the settings are not valid, see [`settings_is_valid`](Self::settings_is_valid).
+    /// If the settings are not valid, see [`settings_is_valid`](Self::settings_is_valid), or the
+    /// symmetry condition is not valid.
     pub fn build(
         &self,
         line_force_model: &LineForceModel,
     ) -> Result<DynamicWake, Error> {
         self.settings_is_valid()?;
 
-        let span_points = &line_force_model.span_points_global;
+        let span_points = FramePoint::slice_as_raw(&line_force_model.world_geometry.span_points);
 
         let indices = self.get_wake_indices(line_force_model);
 
@@ -175,19 +193,23 @@ impl DynamicWakeBuilder {
             self.first_wake_points_direction
         );
 
+        let points_moved_with_induced_velocities = points_moved_with_induced_velocities(
+            &indices,
+            self.ratio_of_wake_affected_by_induced_velocities,
+        );
+
         let settings = WakeSettings {
             first_panel_relative_length: self.first_panel_relative_length,
             last_panel_relative_length: self.last_panel_relative_length,
             first_wake_points_direction: self.first_wake_points_direction,
             points_with_induced_velocities,
+            points_moved_with_induced_velocities,
             shape_damping_factor: self.shape_damping_factor,
             steady_state_strength_update: self.steady_state_strength_update,
-        };
-
-        let potential_theory_settings = PotentialTheorySettings {
-            symmetry_condition: self.symmetry_condition,
             far_field_ratio: self.far_field_ratio,
         };
+
+        let symmetry = WakeSymmetry::new(self.symmetry_condition, &line_force_model.pose)?;
 
         let nr_panels = indices.nr_panels();
 
@@ -198,24 +220,26 @@ impl DynamicWakeBuilder {
             &indices
         );
 
-        let panels = vec![Panel::default(); nr_panels];
+        let panels_as_edges = vec![PanelEdges::default(); nr_panels];
+        let panels_as_point_doublets = PointDoubletArrays::new(nr_panels);
 
-        let velocity_at_points = vec![SpatialVector::default(); indices.nr_points()];
+        let zero_velocity_at_points = vec![SpatialVector::default(); indices.nr_points()];
 
-        let representative_chord_length = line_force_model.chord_lengths.iter().copied()
-            .sum::<Float>() / line_force_model.chord_lengths.len() as Float;
+        let representative_chord_length = line_force_model.average_chord_length();
 
         let mut wake = DynamicWake {
             indices,
             points,
-            velocity_at_points,
+            freestream_velocity_at_points: zero_velocity_at_points.clone(),
+            induced_velocity_at_points: zero_velocity_at_points,
             strengths,
             panels_viscous_core_length,
             settings,
-            potential_theory_settings,
+            symmetry,
             wing_indices: line_force_model.wing_indices.clone(),
             number_of_time_steps_completed: 0,
-            panels,
+            panels_as_edges,
+            panels_as_point_doublets,
             representative_chord_length,
         };
 
@@ -235,7 +259,7 @@ impl DynamicWakeBuilder {
     ) -> Vec<Float> {
         let mut out = vec![0.0; wake_indices.nr_panels()];
 
-        let span_lines = &line_force_model.span_lines_global;
+        let span_lines = &line_force_model.world_geometry.span_lines;
 
         let span_line_lengths: Vec<Float> = span_lines.iter()
             .map(|line| line.length())
@@ -294,7 +318,7 @@ impl DynamicWakeBuilder {
         &self,
         line_force_model: &LineForceModel,
     ) -> WakeIndices {
-        let span_points = &line_force_model.span_points_global;
+        let span_points = &line_force_model.world_geometry.span_points;
 
         let nr_panels_along_span = line_force_model.nr_span_lines();
         let nr_points_along_span = span_points.len();
@@ -323,7 +347,7 @@ impl Default for DynamicWakeBuilder {
             first_wake_points_direction: FirstWakePointsDirection::default(),
             symmetry_condition: Default::default(),
             ratio_of_wake_affected_by_induced_velocities: Default::default(),
-            far_field_ratio: PotentialTheorySettings::default_far_field_ratio(),
+            far_field_ratio: Self::default_far_field_ratio(),
             shape_damping_factor: 0.0,
             steady_state_strength_update: false,
             initial_relative_wake_length: Self::default_initial_relative_wake_length(),

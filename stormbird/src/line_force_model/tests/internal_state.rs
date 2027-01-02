@@ -94,7 +94,7 @@ fn span_varying_internal_state() {
         let expected = if model.wing_index_from_global(index) == 0 {
             0.3
         } else {
-            span_variation.value_at(model.ctrl_point_spanwise_distance_non_dimensional[index])
+            span_variation.value_at(model.ctrl_point_spanwise_distances.non_dimensional[index])
         };
 
         assert!((section_state - expected).abs() < 1e-12);

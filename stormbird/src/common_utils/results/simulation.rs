@@ -8,29 +8,38 @@ use std::ops::Range;
 use stormath::{
     type_aliases::Float,
     spatial_vector::SpatialVector,
-    rigid_body_motion::RigidBodyMotion,
 };
 use serde::{Serialize, Deserialize};
 
 use crate::error::Error;
 
 use crate::common_utils::forces_and_moments::{
-    CoordinateSystem,
     IntegratedValues,
     SectionalForces,
     SectionalForcesInput
 };
 
 use crate::common_utils::results::simplfied::SingleSailResult;
+use crate::common_utils::motion::AppliedMotion;
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 /// Structures used to return results from simulations. 
+///
+/// # Frames
+/// The results from the simulations are always in the body frame, with the moments about the body
+/// origin. All vectors and points are then in body axes. A result can be converted to the world
+/// frame with [`to_world`](SimulationResult::to_world), e.g., for output. The
+/// [`frame`](SimulationResult::frame) of the result tells which frame it is in, also when the
+/// result is read from a file. The other methods of a result assume that it is in the body frame,
+/// so a converted result should only be used for output. The
+/// [`motion`](SimulationResult::motion) is the same in both frames.
 pub struct SimulationResult {
     /// The time of the result
     pub time: Float,
     /// The control points of the line force model
     pub ctrl_points: Vec<SpatialVector>,
-    /// The velocity at the control points used as input to the solver
+    /// The felt freestream velocity at the control points, i.e., the velocity used as input to the
+    /// solver, without the induced velocities
     pub solver_input_ctrl_points_velocity: Vec<SpatialVector>,
     /// The input used to compute the sectional forces
     pub force_input: SectionalForcesInput,
@@ -48,8 +57,35 @@ pub struct SimulationResult {
     pub residual: Float,
     /// The indices of the line elements belonging to each wing
     pub wing_indices: Vec<Range<usize>>,
-    /// The rigid body motion of the line force model
-    pub rigid_body_motion: RigidBodyMotion
+    /// The motion of the body that was used in the time step
+    pub motion: AppliedMotion,
+    /// The frame that the points, vectors and moments of the result are in. Results without this
+    /// field, e.g., written by versions before 0.15.0, are read as body-frame results, also when
+    /// they are in the world frame (as the actuator line results with the old default output).
+    #[serde(default)]
+    pub frame: ResultFrame,
+}
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The frame of a [`SimulationResult`]
+pub enum ResultFrame {
+    /// The body frame, with the moments about the body origin. All results from the simulations
+    /// are in this frame.
+    #[default]
+    Body,
+    /// The world frame, with the moments about the world origin, as returned by
+    /// [`SimulationResult::to_world`]
+    World,
+}
+
+impl std::fmt::Display for ResultFrame {
+    /// The name of the frame, the same as in the serialized result
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ResultFrame::Body => write!(f, "Body"),
+            ResultFrame::World => write!(f, "World"),
+        }
+    }
 }
 
 impl SimulationResult {
@@ -137,46 +173,112 @@ impl SimulationResult {
         angles_of_attack
     }
 
-    /// Returns the felt velocity at each control point, but with the motion due to rotational
-    /// motion subtracted.
+    /// Returns the total felt velocity at each control point (including the induced velocities),
+    /// but with the velocity due to the rotation of the body removed, in body axes.
     ///
-    /// The result is always in the global coordinate system, also when the force input is given in
-    /// the body fixed coordinate system, as the rotational motion is computed from the global
-    /// angular velocity and control points.
+    /// The result must be in the body frame.
     pub fn felt_velocity_minus_rotational_motion(&self) -> Vec<SpatialVector> {
-        let nr_span_lines = self.nr_span_lines();
-        let mut out: Vec<SpatialVector> = Vec::with_capacity(nr_span_lines);
-
-        for i in 0..nr_span_lines {
-            let felt_velocity = match self.force_input.coordinate_system {
-                CoordinateSystem::Global => self.force_input.velocity[i],
-                CoordinateSystem::Body => self.rigid_body_motion
-                    .vector_from_body_fixed_to_global_coordinate_system(self.force_input.velocity[i]),
-            };
-
-            out.push(
-                felt_velocity +
-                self.rigid_body_motion.rotation_velocity_at_point(self.ctrl_points[i])
-            )
-        }
-
-        out
+        self.velocity_minus_rotational_motion(&self.force_input.velocity)
     }
 
-    /// Returns the felt input velocity at each control point, but with the motion due to rotational 
-    /// motion subtracted. 
+    /// Returns the felt freestream velocity at each control point (the input to the solver), but
+    /// with the velocity due to the rotation of the body removed, in body axes.
+    ///
+    /// The result must be in the body frame.
     pub fn felt_input_velocity_minus_rotational_motion(&self) -> Vec<SpatialVector> {
-        let nr_span_lines = self.nr_span_lines();
-        let mut out: Vec<SpatialVector> = Vec::with_capacity(nr_span_lines);
+        self.velocity_minus_rotational_motion(&self.solver_input_ctrl_points_velocity)
+    }
 
-        for i in 0..nr_span_lines {
-            out.push(
-                self.solver_input_ctrl_points_velocity[i] + 
-                self.rigid_body_motion.rotation_velocity_at_point(self.ctrl_points[i])
-            )
+    /// Adds the velocity of each control point due to the rotation of the body to the given felt
+    /// velocity at the control points, all in body axes. The velocity from the wing angle rates
+    /// (the rotation of the wings relative to the body) is not removed; it is zero at the control
+    /// points of straight wings with the default rotation axis.
+    fn velocity_minus_rotational_motion(&self, velocity: &[SpatialVector]) -> Vec<SpatialVector> {
+        let angular_velocity = self.motion.body_velocity.angular.raw();
+
+        velocity.iter().zip(&self.ctrl_points)
+            .map(|(velocity, point)| *velocity + angular_velocity.cross(*point))
+            .collect()
+    }
+
+    /// Converts the result to the world frame, with the pose of the body in the
+    /// [`motion`](SimulationResult::motion) of the result:
+    ///
+    /// - vectors (velocities, accelerations, forces, the angular velocity and the gyroscopic
+    ///   moments) are rotated with the pose, `R v`,
+    /// - the control points are transformed with the pose, `R x + t`,
+    /// - the integrated moments are moved from the body origin to the world origin,
+    ///   `R M + t × R F`, where `F` is the integrated force of the same kind.
+    ///
+    /// Scalars (circulation, angles of attack, internal states, power) and the motion are not
+    /// changed.
+    ///
+    /// The [`frame`](SimulationResult::frame) of the returned result is
+    /// [`World`](ResultFrame::World). A result that is already in the world frame is returned
+    /// unchanged. The returned result must not be used where a body-frame result is expected (e.g.,
+    /// as controller input).
+    ///
+    /// **Note**: the pose is the position of the body relative to the reference frame, so the
+    /// world frame is the reference frame, which may move relative to the ground.
+    pub fn to_world(&self) -> SimulationResult {
+        if self.frame == ResultFrame::World {
+            return self.clone();
         }
 
-        out
+        let pose = self.motion.pose;
+        let rotation = pose.rotation_matrix();
+        let translation = pose.translation().raw();
+
+        let rotate = |v: &SpatialVector| rotation.apply(*v);
+        let rotate_all = |values: &[SpatialVector]| values.iter().map(rotate).collect::<Vec<_>>();
+
+        let mut result = self.clone();
+
+        result.ctrl_points = self.ctrl_points.iter()
+            .map(|point| rotation.apply(*point) + translation)
+            .collect();
+
+        result.solver_input_ctrl_points_velocity = rotate_all(&self.solver_input_ctrl_points_velocity);
+
+        result.force_input.velocity = rotate_all(&self.force_input.velocity);
+        result.force_input.acceleration = rotate_all(&self.force_input.acceleration);
+        result.force_input.rotation_velocity = rotate(&self.force_input.rotation_velocity);
+
+        let forces = &self.sectional_forces;
+
+        result.sectional_forces = SectionalForces {
+            circulatory: rotate_all(&forces.circulatory),
+            viscous_lift: rotate_all(&forces.viscous_lift),
+            sectional_drag: rotate_all(&forces.sectional_drag),
+            added_mass: rotate_all(&forces.added_mass),
+            gyroscopic_moment: rotate_all(&forces.gyroscopic_moment),
+            total: rotate_all(&forces.total),
+        };
+
+        result.integrated_forces = self.integrated_forces.iter()
+            .map(|values| values.map(|v| rotate(&v)))
+            .collect();
+
+        result.integrated_moments = self.integrated_moments.iter()
+            .zip(&result.integrated_forces)
+            .map(|(moments, world_forces)| {
+                let rotated = moments.map(|v| rotate(&v));
+
+                IntegratedValues {
+                    circulatory: rotated.circulatory + translation.cross(world_forces.circulatory),
+                    viscous_lift: rotated.viscous_lift + translation.cross(world_forces.viscous_lift),
+                    sectional_drag: rotated.sectional_drag + 
+                        translation.cross(world_forces.sectional_drag),
+                    added_mass: rotated.added_mass + translation.cross(world_forces.added_mass),
+                    gyroscopic: rotated.gyroscopic,
+                    total: rotated.total + translation.cross(world_forces.total),
+                }
+            })
+            .collect();
+
+        result.frame = ResultFrame::World;
+
+        result
     }
     
     /// Returns the simplified results, with the total force, moment and input power for each wing

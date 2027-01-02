@@ -2,6 +2,7 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
+use stormath::frame::FrameVector;
 use crate::lifting_line::prelude::*;
 use crate::lifting_line::simulation_builder::{
     SimulationBuilder,
@@ -10,9 +11,8 @@ use crate::lifting_line::simulation_builder::{
     QuasiSteadySettings,
 };
 use crate::lifting_line::solvers::{
-    Solver,
-    QuasiSteadySolverBuilder,
-    iterative::{Iterative, QuasiSteadyIterativeBuilder},
+    SolverBuilder,
+    iterative::IterativeBuilder,
     velocity_corrections::InducedVelocitySettings,
 };
 
@@ -95,7 +95,7 @@ fn relative_lift_error_for_two_sails_far_apart(
     for i in 0..nr_time_steps {
         let time = (i as Float) * time_step;
 
-        result = sim.do_step(time, time_step, &input_freestream_velocity);
+        result = sim.do_step(time, time_step, &input_freestream_velocity, FrameVector::zero());
     }
 
     let cd = result.integrated_forces_sum()[0] / force_factor;
@@ -124,10 +124,10 @@ fn relative_lift_error_for_two_sails_far_apart(
 /// with multiple sails, but correct with only one sail.
 fn no_self_induced_velocity() {
     let settings = DynamicSettings{
-        solver: Solver::Iterative(Iterative {
+        solver: Some(SolverBuilder::Iterative(IterativeBuilder {
             induced_velocities: neglect_self_induced_velocities(),
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     };
 
@@ -145,10 +145,13 @@ fn no_self_induced_velocity() {
 /// that the setting is part of the solver rather than the dynamic wake.
 fn no_self_induced_velocity_quasi_steady() {
     let settings = QuasiSteadySettings {
-        solver: QuasiSteadySolverBuilder::Iterative(QuasiSteadyIterativeBuilder {
+        // Enough iterations to converge in the single time step
+        solver: Some(SolverBuilder::Iterative(IterativeBuilder {
             induced_velocities: neglect_self_induced_velocities(),
+            max_iterations_per_time_step: Some(1000),
+            damping_factor: Some(0.04),
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     };
 

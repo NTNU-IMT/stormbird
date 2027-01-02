@@ -2,6 +2,18 @@
 
 This file contains an overview of the changes made to pystormflow, the Python interface to the Stormflow CFD solver. See the [Stormflow change log](../../stormflow/CHANGELOG.md) for changes to the solver, and the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the actuator line model.
 
+## 0.6.0 - 2027-01-02
+### Breaking changes
+- Depends on Stormflow 0.6.0, Stormbird 0.15.0 and Stormath 0.6.0. See the [Stormflow change log](../../stormflow/CHANGELOG.md) for the changes to the setup files, e.g., `output_coordinate_system` in the line force model and `inflow_corrections` in the wind environment give an error, and the `shape_damping_factor` of the `Dynamic` wake in the lifting line correction must be between 0.0 and 1.0. The results of the actuator line can also change from the bug fixes in Stormbird, e.g., for the controller rate limits with a time step from the Courant number.
+
+### Features
+- New `SimulationResult.frame`, `"Body"` or `"World"`, the frame of the result. The results of the actuator line are in the world frame. See the Stormbird change log.
+
+### Other changes
+- `Simulation.get_stormbird_simulation_result` gives the result of the actuator line in the world frame, i.e., the frame of the CFD solver, with the moments about the world origin. The values are unchanged, as the output coordinate system of the line force model, which is removed in Stormbird 0.15.0, was `Global` by default. The `coordinate_system` fields are no longer in the result.
+- The package has a `py.typed` marker, so type checkers such as mypy use the type stubs in code that imports pystormflow.
+- Updated the PyO3 dependency to version 0.30 (from 0.29), which among other things fixes a possible memory leak of Python classes defined in Rust. Building from source now requires maturin 1.17 or newer.
+
 ## 0.5.0 - 2026-12-07
 ### Features
 - New `Simulation.export_correction_wake_as_vtk(file_path, binary)` and `Simulation.correction_wake_as_vtk(binary)`, to export the wake of the lifting line correction as a legacy VTK file, e.g., to follow the shape of the new dynamic wake during a simulation. The export returns `False` if there is no wake to export.

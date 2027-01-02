@@ -12,18 +12,27 @@ def write_motion_data(
 
     omega = 2 * np.pi / period
 
-    x_position = np.zeros_like(t)
-    y_position = 0.0 * np.sin(omega * t)
-    x_rotation = 10.0 * np.sin(omega * t)
+    roll_amplitude = 10.0 # degrees
+
+    # Roll motion, in degrees, and the angular velocity around the x-axis of the ship, in degrees
+    # per second, which is the time derivative of the roll angle when only the roll is non-zero. The
+    # Stormbird FMU always uses the velocity input, so it must be consistent with the rotation.
+    x_rotation = roll_amplitude * np.sin(omega * t)
+    x_angular_velocity = roll_amplitude * omega * np.cos(omega * t)
+
+    zeros = np.zeros_like(t)
 
     out_dict = {
         "time": t,
-        "x_position": x_position,
-        "y_position": y_position,
-        "z_position": np.zeros_like(t),
+        "x_position": zeros,
+        "y_position": zeros,
+        "z_position": zeros,
         "x_rotation": x_rotation,
-        "y_rotation": np.zeros_like(t),
-        "z_rotation": np.zeros_like(t),
+        "y_rotation": zeros,
+        "z_rotation": zeros,
+        "x_angular_velocity": x_angular_velocity,
+        "y_angular_velocity": zeros,
+        "z_angular_velocity": zeros,
     }
 
     df = pd.DataFrame(out_dict)
