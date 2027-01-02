@@ -27,7 +27,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["mypy>=1.18"]
+dev = ["mypy>=1.18", "pytest>=8.0"]
 # Needed for the force tuning of the inflow corrections, which runs lifting line simulations
 force-tuning = ["pystormbird>=0.15.0"]
 # Needed for the reports of the standard simulations

@@ -13,6 +13,7 @@ from ..spatial_vector import SpatialVector
 from ..range import Range
 from ..wind import WindEnvironment, WindCondition
 from ..line_force_model import LineForceModelBuilder
+from ..simulation_result import body_ctrl_points, result_pose
 
 
 DEFAULT_WIDTH_IN_CHORD_LENGTHS = 2.0
@@ -92,7 +93,8 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
 
         The corrections are in the body frame, as in Stormbird. The result must therefore be from a
         simulation where the body is not rotated (the identity rotation), so that the body axes are
-        the same as the world axes. A translation of the body is allowed.
+        the same as the world axes. A translation of the body is allowed. The result can be in
+        either the body or the world frame, see `stormbird_setup.simulation_result`.
 
         Only the part of the measured velocity that is normal to the up direction of the corrections
         is used. The magnitude correction is the ratio between the magnitude of this part and the
@@ -108,8 +110,8 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
 
         Args:
             stormbird_result: a simulation result from Stormbird, as a dictionary, e.g., read from
-                one of the full result files from an actuator line simulation. The control points and
-                the sampled velocity in the result are in body axes.
+                one of the full result files from an actuator line simulation, which are in the
+                world frame.
             wind_environment: the wind environment
             wind_condition: the wind condition in the simulation
             ship_velocity: the ship velocity in the simulation
@@ -127,9 +129,8 @@ class InflowCorrectionsSingleDirection(StormbirdSetupBaseModel):
 
         translation = _check_identity_rotation(stormbird_result)
 
-        ctrl_points = [
-            SpatialVector.from_dict(point) for point in stormbird_result["ctrl_points"]
-        ]
+        # With the identity rotation, the velocities are the same in both frames
+        ctrl_points = body_ctrl_points(stormbird_result)
 
         measured_velocity = [
             SpatialVector.from_dict(velocity)
@@ -193,13 +194,7 @@ def _check_identity_rotation(stormbird_result: dict[str, Any]) -> SpatialVector:
     Checks that the body in a simulation result is not rotated, and returns the translation of the
     body. A result without a motion is assumed to be at the identity pose.
     '''
-    motion = stormbird_result.get("motion")
-
-    if motion is None:
-        return SpatialVector()
-
-    pose = motion["pose"]
-    rotation = pose["rotation"]
+    rotation, translation = result_pose(stormbird_result)
 
     # The identity rotation, with either sign of the quaternion
     if abs(abs(rotation["w"]) - 1.0) > 1e-9:
@@ -208,7 +203,7 @@ def _check_identity_rotation(stormbird_result: dict[str, Any]) -> SpatialVector:
             f"rotated, but the rotation of the body is {rotation}"
         )
 
-    return SpatialVector.from_dict(pose["translation"])
+    return translation
 
 
 class InflowCorrections(StormbirdSetupBaseModel):
