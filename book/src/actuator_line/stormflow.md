@@ -81,7 +81,7 @@ while time < end_time:
     time += time_step
 ```
 
-The result from `get_stormbird_simulation_result` is a `SimulationResult` from the latest time step, with the same content as for a lifting line simulation, such as the sectional forces and the integrated forces and moments on each wing. The flow fields can be exported as a VTK file, or returned as bytes with `fields_as_vtk`, for instance to be read directly with [PyVista](https://pyvista.org/).
+The result from `get_stormbird_simulation_result` is a `SimulationResult` from the latest time step, in the world frame (its `frame` is `"World"`), with the same content as for a lifting line simulation, such as the sectional forces and the integrated forces and moments on each wing. The flow fields can be exported as a VTK file, or returned as bytes with `fields_as_vtk`, for instance to be read directly with [PyVista](https://pyvista.org/).
 
 If the [lifting line correction](corrections.md) uses a wake with panels (`StraightPanels` or `Dynamic`), the wake can be exported in the same way, with `export_correction_wake_as_vtk(file_path, binary)`, or returned as bytes with `correction_wake_as_vtk(binary)`. Nothing is exported automatically, so the methods must be called, e.g., at a regular interval during the simulation, to follow the shape of the wake. The export function returns `False`, without writing a file, if there is no wake to export. See the [dynamic wake section](corrections.md#dynamic-wake) for the content.
 

@@ -16,10 +16,11 @@ pub struct SimulationResult {
     pub residual: f64,
     pub wing_indices: Vec<Range<usize>>,
     pub motion: AppliedMotion,
+    pub frame: ResultFrame,
 }
 ```
 
-All the values in the result, i.e., the control points, velocities, forces and moments, are given in the body frame, and the moments are about the origin of the body frame. The `to_world` method gives a copy of the result in the world frame. The `motion` field contains the motion that was used to compute the result. See the [coordinate systems and motion chapter](../lifting_line/coordinate_systems_and_motion.md#results-are-given-in-the-body-frame) for more on both.
+All the values in the result, i.e., the control points, velocities, forces and moments, are given in the body frame, and the moments are about the origin of the body frame. The `to_world` method gives a copy of the result in the world frame, and the `frame` field, `Body` or `World`, tells which frame a result is in. The `motion` field contains the motion that was used to compute the result. See the [coordinate systems and motion chapter](../lifting_line/coordinate_systems_and_motion.md#results-are-given-in-the-body-frame) for more on both.
 
 ## Input to the force calculations
 The values that the forces are computed from are stored in the `force_input` field of the result, as a `SectionalForcesInput`:
