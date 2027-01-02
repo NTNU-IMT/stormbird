@@ -233,9 +233,13 @@ impl DynamicWake {
     }
 
     /// Calculates the direction of the first wake points from the average velocity along the first
-    /// wake panels, as stored from the previous time step. The stored velocities are relative to
-    /// the reference frame, so the reference frame velocity is added to get the air velocity
-    /// relative to the ground, and the felt velocity is found from it.
+    /// wake panels, i.e., the stored velocity at the wings and at the first free wake points. The
+    /// parts come from the same times as when the wake points are moved: the freestream part is
+    /// the input of the current time step, sampled at the points before they are moved, and the
+    /// induced part is from the end of the previous time step. The stored velocities are relative
+    /// to the reference frame, so the reference frame velocity of the current time step is added
+    /// to get the air velocity relative to the ground, and the felt velocity is found from it with
+    /// the motion of the current time step.
     fn first_free_wake_points_direction_actual_velocity(
         &self,
         line_force_model: &LineForceModel,
