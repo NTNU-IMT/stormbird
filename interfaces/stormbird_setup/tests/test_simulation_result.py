@@ -195,7 +195,7 @@ def test_results_from_pystormbird_store_the_frame() -> None:
     '''
     pytest.importorskip("pystormbird")
 
-    from pystormbird.lifting_line import SimulationSteady # type: ignore[import-untyped, unused-ignore]
+    from pystormbird.lifting_line import SimulationSteady
     from stormbird_setup.line_force_model import LineForceModelBuilder, WingBuilder
     from stormbird_setup.section_models import SectionModel, Foil
     from stormbird_setup.lifting_line import SimulationBuilder, QuasiSteadySettings

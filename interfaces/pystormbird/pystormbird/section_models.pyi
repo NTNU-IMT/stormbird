@@ -5,8 +5,7 @@ from typing import Any
 
 class SectionModel:
     def __init__(self, setup_string: str) -> None: ...
-    @property
-    def __dict__(self) -> Any: ...
+    __dict__: dict[str, Any]
 
 
 class Foil:
@@ -91,8 +90,7 @@ class Foil:
     @stall_range.setter
     def stall_range(self, value: float) -> None: ...
 
-    @property
-    def __dict__(self) -> Any: ...
+    __dict__: dict[str, Any]
 
 
 class VaryingFoil:
@@ -102,8 +100,7 @@ class VaryingFoil:
     def drag_coefficient(self, angle_of_attack: float, internal_state: float) -> float: ...
     def as_multi_element_foil(self) -> SectionModel: ...
 
-    @property
-    def __dict__(self) -> Any: ...
+    __dict__: dict[str, Any]
 
 
 class ActiveAirFlowFoil:
@@ -138,8 +135,7 @@ class ActiveAirFlowFoil:
     ) -> float: ...
     def as_section_model(self) -> SectionModel: ...
 
-    @property
-    def __dict__(self) -> Any: ...
+    __dict__: dict[str, Any]
 
 
 class RotatingCylinder:
@@ -204,5 +200,4 @@ class RotatingCylinder:
     @power_coefficient_polynomial.setter
     def power_coefficient_polynomial(self, value: list[float]) -> None: ...
 
-    @property
-    def __dict__(self) -> Any: ...
+    __dict__: dict[str, Any]
