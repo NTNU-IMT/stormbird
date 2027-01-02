@@ -2,7 +2,7 @@
 
 This file contains an overview of the changes made to the Stormbird Rust library. The other crates and packages in the repository have their own change logs.
 
-## 0.15.0 - unreleased
+## 0.15.0 - 2027-01-02
 
 ### Overview
 This release is mostly about the structure of the library, to reduce the risk of both user errors and developer errors in the future. It also has two larger additions and a round of bug fixes. The changes are grouped by topic below, with the breaking changes, features, bug fixes and tests of each topic together:
