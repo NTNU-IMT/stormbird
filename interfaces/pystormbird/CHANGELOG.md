@@ -2,7 +2,7 @@
 
 This file contains an overview of the changes made to pystormbird, the Python interface to the Stormbird library. The version number of pystormbird follows the version number of the Stormbird Rust library. See the [Stormbird change log](../../stormbird/CHANGELOG.md) for changes to the underlying models.
 
-## 0.15.0 - unreleased
+## 0.15.0 - 2027-01-02
 ### Breaking changes
 - The complete sail model has one class per simulation mode, following the simulation modes in Stormbird: `CompleteSailModelSteady` for steady-state conditions, and `CompleteSailModelDynamic` for time-domain simulations, both in `pystormbird.lifting_line` and created from the same setup string. `CompleteSailModel` is removed. Each class only has the methods of its mode, also in the type stubs, so static type checkers flag a call from the wrong mode.
     - Both classes: `get_number_of_sails`, `has_controller`, `true_wind_velocity`, `freestream_velocity` (with arguments that depend on the mode, see below), `inflow_corrections`, `reference_frame_velocity_from_ship_speed`, `internal_state`, `local_wing_angles`, the setters for the wing angles and internal states, and `get_wind_environment`.
@@ -51,6 +51,7 @@ This file contains an overview of the changes made to pystormbird, the Python in
 - The docstrings of the apparent wind functions of the `WindEnvironment` state that the `linear_velocity` is added to the true wind, i.e., it is *minus* the velocity of the ship.
 - The `wing_sails/dynamic_wake_shape` and `wing_sails/moving_wing` examples use `set_motion`.
 - The examples use the lifting line simulation class of their mode. The quasi-steady cases in `rotor_sails/deybach_wind_tunnel`, `wing_sails/single_element` and `suction_sails/turbosail` use `SimulationSteady.solve`, and the time-domain examples use `SimulationDynamic`. `wing_sails/interaction`, which has no motion, is also steady, with `set_pose` and the iterative solver set explicitly (the default of the steady mode is the linearized solver); the force coefficients agree with the earlier time steps to about 1e-4.
+- The `wing_sails/interaction` and `wing_sails/dynamic_wake_shape` examples rotate the model with the wind angle, and convert the results with `to_world()`, so that the forces along the world x and y axes are the drag and lift, as before.
 - The package has a `py.typed` marker, so type checkers such as mypy use the type stubs in code that imports pystormbird. `__dict__` of the section models is declared as an attribute in the stubs, as a read-only property is rejected by mypy.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
 - Updated the PyO3 dependency to version 0.30 (from 0.28), which among other things fixes a possible memory leak of Python classes defined in Rust, and the pythonize dependency to version 0.30. Building from source now requires maturin 1.17 or newer.
