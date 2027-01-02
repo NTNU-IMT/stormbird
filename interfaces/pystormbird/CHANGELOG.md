@@ -48,8 +48,8 @@ This file contains an overview of the changes made to pystormbird, the Python in
 
 ### Other changes
 - The docstrings of the apparent wind functions of the `WindEnvironment` state that the `linear_velocity` is added to the true wind, i.e., it is *minus* the velocity of the ship.
-- The `wing_sails/dynamic_wake_shape`, `wing_sails/interaction` and `wing_sails/moving_wing` examples use `set_motion`.
-- The examples use the lifting line simulation class of their mode. The quasi-steady cases in `rotor_sails/deybach_wind_tunnel`, `wing_sails/single_element` and `suction_sails/turbosail` use `SimulationSteady.solve`, and the time-domain examples use `SimulationDynamic`.
+- The `wing_sails/dynamic_wake_shape` and `wing_sails/moving_wing` examples use `set_motion`.
+- The examples use the lifting line simulation class of their mode. The quasi-steady cases in `rotor_sails/deybach_wind_tunnel`, `wing_sails/single_element` and `suction_sails/turbosail` use `SimulationSteady.solve`, and the time-domain examples use `SimulationDynamic`. `wing_sails/interaction`, which has no motion, is also steady, with `set_pose` and the iterative solver set explicitly (the default of the steady mode is the linearized solver); the force coefficients agree with the earlier time steps to about 1e-4.
 - Depends on Stormbird 0.15.0 and Stormath 0.6.0.
 
 ## 0.14.0 - 2026-12-07

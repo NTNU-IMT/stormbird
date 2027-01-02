@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from pystormbird import SimulationResult
-from pystormbird.lifting_line import SimulationDynamic
+from pystormbird.lifting_line import SimulationSteady
 from stormbird_setup import SpatialVector
 from stormbird_setup.line_force_model import LineForceModelBuilder, WingBuilder
 from stormbird_setup.section_models import SectionModel, Foil
@@ -16,7 +16,8 @@ from stormbird_setup.lifting_line import (
     SymmetryCondition,
     QuasiSteadyWakeSettings,
     QuasiSteadySettings, 
-    SimulationBuilder
+    SimulationBuilder,
+    Iterative
 )
 
 @dataclass
@@ -82,14 +83,12 @@ class SimulationCase:
             simulation_settings = QuasiSteadySettings(
                 wake = QuasiSteadyWakeSettings(
                     symmetry_condition = SymmetryCondition.Z
-                )
+                ),
+                solver = Iterative()
             )
         )
 
-        dt = 0.1
-        nr_time_steps = 100
-
-        simulation = SimulationDynamic(setup.to_json_string())
+        simulation = SimulationSteady(setup.to_json_string())
 
         freestream_velocity_points = simulation.get_freestream_velocity_points()
 
@@ -103,14 +102,6 @@ class SimulationCase:
         wing_angles = np.ones(nr_wings) * self.wing_angle()
 
         simulation.set_local_wing_angles(wing_angles.tolist())
-        simulation.set_motion([0.0, 0.0, 0.0], [0.0, 0.0, -self.wind_angle])
+        simulation.set_pose([0.0, 0.0, 0.0], [0.0, 0.0, -self.wind_angle])
 
-        result = None
-        for i in range(nr_time_steps):
-            result = simulation.do_step(
-                time = i * dt,
-                time_step = dt,
-                freestream_velocity = freestream_velocity_list
-            )
-
-        return result
+        return simulation.solve(freestream_velocity = freestream_velocity_list)
