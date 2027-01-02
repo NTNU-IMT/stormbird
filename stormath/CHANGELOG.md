@@ -2,7 +2,7 @@
 
 This file contains an overview of the changes made to Stormath, the mathematical utilities used by Stormbird.
 
-## 0.6.0 - unreleased
+## 0.6.0 - 2027-01-02
 ### Breaking changes
 - There is now one way to define and apply a rotation: the new `rotation` and `frame` modules (see the features below). The old Euler-angle helpers are removed:
   - The `rigid_body_motion` module, with `RigidBodyMotion` and `angular_velocity_from_rotation_change`. Use `RigidTransform` for the pose, `RigidBodyVelocity` for the velocities, and `RigidTransform::angular_velocity` or `Quaternion::body_angular_velocity` for the angular velocity from two rotations (which also fixes the sign of the axis close to a half turn).
