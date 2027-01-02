@@ -400,8 +400,7 @@ impl Simulation<Dynamic> {
     /// velocity of the current time step (in body axes), and stores the velocity in the history.
     ///
     /// The history is kept in world axes, so that the acceleration follows the control points in
-    /// a non-rotating frame, and the result is rotated to
-    /// body axes with the current pose.
+    /// a non-rotating frame, and the result is rotated to body axes with the current pose.
     ///
     /// The velocity is the output of the solvers, where the component along the span is already
     /// removed. The derivative is therefore taken of the velocity in the section plane, `P u` with

@@ -231,8 +231,8 @@ impl KinematicsTracker {
     ///
     /// The velocities are in world axes, so that the acceleration is the rate of change of the
     /// felt velocity following each control point, measured in a non-rotating frame.
-    /// Differentiating the body-axis components directly would miss
-    /// the `ω × u` term from the rotation of the body axes.
+    /// Differentiating the body-axis components directly would miss the `ω × u` term from the
+    /// rotation of the body axes.
     pub fn flow_acceleration(
         &self,
         velocity: &[FrameVector<World>],
@@ -431,9 +431,10 @@ mod tests {
 
     #[test]
     #[cfg(not(feature = "single_precision"))]
-    /// The same with the pose given as Euler angles, as in the motion input: a rotation around
-    /// the x-axis of almost -π in each time step, with the angles not wrapped, gives the same
-    /// angular velocity in every step.
+    /// A constant rotation close to a half turn in one time step, with the pose given as Euler
+    /// angles, as in the motion input: a rotation around the x-axis of almost -π in each time
+    /// step, with the angles not wrapped, gives the same angular velocity, with the right sign, in
+    /// every step.
     fn constant_rotation_close_to_half_turn_from_euler_angles() {
         let time_step = 1.0;
         let angle_per_step = -(PI - CLOSE_TO_HALF_TURN);

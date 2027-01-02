@@ -90,7 +90,7 @@ fn dynamic_wake_points(simulation: &Simulation<Dynamic>) -> Vec<SpatialVector> {
 #[test]
 /// In height-varying wind with heave, the freestream at the wake points is sampled at
 /// the positions of the points before the time step, and each sample moves the point it was
-/// sampled at: `p_new[i] = p_old[i − 1] + h (u_air(p_old[i − 1]) − U_ref)`. Before the fix, the
+/// sampled at: `p_new[i] = p_old[i − 1] + h (u_air(p_old[i − 1]) − U_ref)`. Before 0.15.0, the
 /// samples were stored after the points were moved, so each sample moved another point.
 fn wake_points_are_moved_with_the_freestream_at_their_own_position() {
     let reference_frame_velocity = SpatialVector::new(-3.0, 0.0, 0.0);
