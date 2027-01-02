@@ -400,7 +400,7 @@ impl Simulation<Dynamic> {
     /// velocity of the current time step (in body axes), and stores the velocity in the history.
     ///
     /// The history is kept in world axes, so that the acceleration follows the control points in
-    /// a non-rotating frame (definition A in the motion rework plan), and the result is rotated to
+    /// a non-rotating frame, and the result is rotated to
     /// body axes with the current pose.
     ///
     /// The velocity is the output of the solvers, where the component along the span is already

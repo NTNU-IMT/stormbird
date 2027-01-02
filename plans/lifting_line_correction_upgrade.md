@@ -310,4 +310,4 @@ Design:
   `controller::set_points::tests::limit_angle_takes_the_shortest_way_across_pi` was fixed in
   `cfb21c8`.
 - The general pre-release review on 2026-11-27 fixed several bugs outside this feature (see the
-  change logs). Deferred issues are listed in [known_missing_features.md](known_missing_features.md).
+  change logs). Deferred issues are listed in [known_missing_features_and_minor_bugs.md](known_missing_features_and_minor_bugs.md).

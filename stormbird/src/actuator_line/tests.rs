@@ -398,7 +398,7 @@ fn assert_vectors_close(a: &[SpatialVector], b: &[SpatialVector], scale: Float) 
 }
 
 #[test]
-/// Bug fix 10 (motion rework): the forces that are projected onto the CFD grid are in the world
+/// The forces that are projected onto the CFD grid are in the world
 /// frame, also when the pose from the builder is rotated. Without realignment, the projected forces
 /// equal the circulatory and drag forces of the result converted to the world frame. With and
 /// without realignment, a rotated and translated pose with the sampled velocity rotated in the same

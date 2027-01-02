@@ -230,8 +230,8 @@ impl KinematicsTracker {
     /// felt velocity. Zero until two previous time steps are stored.
     ///
     /// The velocities are in world axes, so that the acceleration is the rate of change of the
-    /// felt velocity following each control point, measured in a non-rotating frame (definition A
-    /// in the motion rework plan). Differentiating the body-axis components directly would miss
+    /// felt velocity following each control point, measured in a non-rotating frame.
+    /// Differentiating the body-axis components directly would miss
     /// the `ω × u` term from the rotation of the body axes.
     pub fn flow_acceleration(
         &self,
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     #[cfg(not(feature = "single_precision"))]
-    /// Bug fix 1: a constant rotation close to a half turn in one time step gives the exact angular
+    /// A constant rotation close to a half turn in one time step gives the exact angular
     /// velocity, with the right sign, for positive and negative axes and from a rotated pose.
     /// Before, the angular velocity was computed from the Euler angles, and could get the wrong
     /// sign when the rotation in a time step was close to π.
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     #[cfg(not(feature = "single_precision"))]
-    /// Bug fix 1, with the pose given as Euler angles, as in the motion input: a rotation around
+    /// The same with the pose given as Euler angles, as in the motion input: a rotation around
     /// the x-axis of almost -π in each time step, with the angles not wrapped, gives the same
     /// angular velocity in every step.
     fn constant_rotation_close_to_half_turn_from_euler_angles() {
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    /// Bug fix 2: the flow acceleration with non-uniform time steps equals the analytical
+    /// The flow acceleration with non-uniform time steps equals the analytical
     /// acceleration of a velocity that is quadratic in time, for which the second order backward
     /// difference is exact. Before, the difference assumed that all the time steps were equal to
     /// the current one.

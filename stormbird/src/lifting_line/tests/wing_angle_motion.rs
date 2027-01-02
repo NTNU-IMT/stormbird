@@ -2,8 +2,7 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
-//! Tests of the motion from changing local wing angles (see `plans/motion_rework.md`, "Wing
-//! rotation axis and wing angle motion").
+//! Tests of the motion from changing local wing angles.
 //!
 //! A local wing angle that changes from one time step to the next rotates the wing around its
 //! rotation axis (point `p_k` and direction `a_k`) with the wing angle rate `ω_k`, which gives the

@@ -155,7 +155,7 @@ fn rotated_around_vertical_axis(value: SpatialVector, angle: Float, x0: Float, y
 }
 
 #[test]
-/// Bug fix 5: a wing with a kink is rotated as a whole by the local wing angle, around the default
+/// A wing with a kink is rotated as a whole by the local wing angle, around the default
 /// axis (through the start of the first span line, along its direction), so the span lines above
 /// the kink move. Before, only the chord vectors were rotated, and the span lines stayed in place.
 /// Checked against the rotation written out.

@@ -23,6 +23,18 @@ fixed, and mention the fix in the change log.
   returned circulation and velocity also belong to different iteration states. Fix idea: evaluate
   convergence and final output velocities consistently with the returned circulation.
 
+- **The default damping factor of the iterative solver does not depend on the discretisation.**
+  The iterations only converge for a damping factor below a limit that decreases with the width of
+  the strips relative to the chord. A scan in the time domain (20 iterations per time step, 200
+  time steps, both wakes) gave, for damping factors 0.05 / 0.1 / 0.15 / 0.25: all converge down to
+  a strip width of about 0.3 chords; 0.25 diverges at 0.16 (aspect ratio 5, 32 strips) and 0.125
+  (aspect ratio 2, 16 strips); 0.1 and 0.15 diverge at 0.08 and 0.06; and all four diverge at 0.03
+  (aspect ratio 2, 64 strips). The defaults (0.04 in the steady mode and 0.05 in the dynamic mode,
+  since 0.15.0) are therefore chosen to be safe for fine discretisations, at the cost of more
+  iterations for coarse ones. Fix idea: a default damping factor that depends on the smallest
+  strip width relative to the chord, fitted to a scan like the one above. Documented in the
+  change log of 0.15.0 (the note on the new solver defaults).
+
 ## FMU
 
 - **Intermittent crash when the FMU is unloaded after using the parallel dynamic wake.** With the
@@ -50,7 +62,7 @@ fixed, and mention the fix in the change log.
 - **Limitations of the added-mass model.** The added-mass force on each line element is
   `F = m_ref (C_n a_n + C_c a_c)`, where `a` is the time derivative of the total felt velocity at
   the control point, following the moving section and in world axes, rotated to body axes and
-  projected onto the section plane ("definition A" in `motion_rework.md`). This is exact compared
+  projected onto the section plane. This is exact compared
   with the Kirchhoff equations for a 2D body in potential flow when the added mass is equal in all
   directions (`C_n = C_c`, e.g., rotor sails), for any motion, and for all sections in pure
   translation. The limitations are physical, not frame errors:
@@ -72,8 +84,7 @@ fixed, and mention the fix in the change log.
   points and validation, e.g., against Theodorsen. New physics, so a separate plan.
 
 - **No checks of the motion against the symmetry plane.** General symmetry planes, also planes
-  that follow the body or are set from the outside during a simulation, are available since the
-  update in `symmetry_plane.md` (0.15.0). The method of images assumes that the wings and the wake
+  that follow the body or are set from the outside during a simulation, are available since 0.15.0. The method of images assumes that the wings and the wake
   are on one side of the plane, but this is not checked: wings that are moved through the plane by
   the pose, dynamic wake points that are convected through it (e.g., by a `U_ref` with a component
   normal to a world plane), and a plane that is moved or set so that it jumps over existing wake
@@ -124,14 +135,13 @@ fixed, and mention the fix in the change log.
 
 ## Controller
 
-- **A proper evaluation of the controller is needed.** The controller has grown messy with the
-  motion rework (step 8 moves it to the body frame, with a freestream-based path that uses
-  `motion_preview` and the inflow corrections, and a result-based path that uses the body-frame
-  felt velocity; see "Step 8 decisions", item 6, in `motion_rework.md`). Decided (2026-12-08) that
+- **A proper evaluation of the controller is needed.** The controller has grown messy with
+  the 0.15.0 rework of the motion: it works in the body frame, with a freestream-based path that
+  uses `motion_preview` and the inflow corrections, and a result-based path that uses the
+  body-frame felt velocity. Decided (2026-12-08) that
   the user will go over the whole controller again in a later update: the input paths
   (freestream vs results), the conventions (the sign of the apparent wind direction, below), the
-  moving average and effective angle of attack (below), and the API. Not part of the motion
-  rework.
+  moving average and effective angle of attack (below), and the API.
 
 - **Sign of the apparent wind direction.** The controller measures the apparent wind direction
   around the stored rotation axis of each wing (by default the direction of its first span line),
@@ -154,8 +164,8 @@ fixed, and mention the fix in the change log.
   points when a wing is not straight, or when its rotation axis is away from the span line, and only
   in a time step after the wing angle changed. Then the measured apparent wind direction and angle
   of attack include a small error from the wing's own rotation. The freestream-based controller
-  path is not affected; the result-based path is the one the FMU uses. Found in step 7 of
-  `motion_rework.md`. Planned fix: remove the wing angle term in the helpers too, using
+  path is not affected; the result-based path is the one the FMU uses. Found during the motion
+  rework of 0.15.0. Planned fix: remove the wing angle term in the helpers too, using
   `motion.wing_angle_rates` and the wing rotation axes, with a test with a bent wing.
 - **Moving average together with the effective angle of attack.** With
   `use_effective_angle_of_attack = true`, the controller adds the full error in the angle of attack

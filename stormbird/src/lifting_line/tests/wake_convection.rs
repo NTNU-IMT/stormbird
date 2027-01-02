@@ -2,8 +2,8 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
-//! Tests of the convection of the dynamic wake with the freestream (bug fix 3 in
-//! `plans/motion_rework.md`): each freestream sample must move the wake point it was sampled at,
+//! Tests of the convection of the dynamic wake with the freestream: each freestream sample must
+//! move the wake point it was sampled at,
 //! with the reference frame velocity of the same time step.
 
 use stormath::frame::FrameVector;
@@ -88,7 +88,7 @@ fn dynamic_wake_points(simulation: &Simulation<Dynamic>) -> Vec<SpatialVector> {
 }
 
 #[test]
-/// Bug fix 3: in height-varying wind with heave, the freestream at the wake points is sampled at
+/// In height-varying wind with heave, the freestream at the wake points is sampled at
 /// the positions of the points before the time step, and each sample moves the point it was
 /// sampled at: `p_new[i] = p_old[i − 1] + h (u_air(p_old[i − 1]) − U_ref)`. Before the fix, the
 /// samples were stored after the points were moved, so each sample moved another point.
@@ -233,7 +233,7 @@ fn run_with_translation(nr_steps: usize, wake_deformation: WakeDeformation) -> R
 /// descriptions must give the same body-frame results, also with a dynamic wake in height-varying
 /// wind. This requires that the wake is moved over a time step with the reference frame velocity
 /// of the same step, as the finite difference velocity is, and with the wind sampled at the
-/// positions of the wake points. Before bug fix 3, the wake was moved with the freestream and the
+/// positions of the wake points. Before 0.15.0, the wake was moved with the freestream and the
 /// reference frame velocity of the previous time step.
 fn time_varying_reference_frame_velocity_is_equivalent_to_translation() {
     assert_reference_frame_velocity_is_equivalent_to_translation(WakeDeformation::default());
@@ -301,7 +301,7 @@ fn assert_reference_frame_velocity_is_equivalent_to_translation(wake_deformation
 /// wind as the freestream. This must give the same results as the same case given as the
 /// apparent wind (the true wind minus the ship velocity) with a zero reference frame velocity, and
 /// the same dynamic wake relative to the ship, as both describe the same flow in a frame that
-/// moves with the ship (see "Reference frame velocity" in `plans/motion_rework.md`).
+/// moves with the ship.
 fn constant_ship_velocity_as_reference_frame_velocity_equals_the_apparent_wind() {
     let heading: Float = 0.4;
     let ship_velocity = SpatialVector::new(-SHIP_SPEED * heading.cos(), -SHIP_SPEED * heading.sin(), 0.0);

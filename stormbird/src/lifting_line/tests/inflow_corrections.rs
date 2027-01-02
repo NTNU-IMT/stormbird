@@ -3,8 +3,8 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 //! Tests of the inflow corrections in the complete sail model, which are applied to the freestream,
-//! relative to the linear motion of the ship (bugs 6 and 11 in plans/motion_rework.md, and
-//! plans/inflow_corrections_rework.md)
+//! relative to the linear motion of the ship, so that they give the same result however the
+//! velocity of the ship is given, and follow the heading of the ship.
 
 use stormath::spatial_vector::SpatialVector;
 use stormath::type_aliases::Float;
@@ -105,7 +105,7 @@ fn linearized_settings() -> SimulationSettings {
 }
 
 #[test]
-/// Bug 6: the ship velocity given as a ship speed (reference frame velocity), as a change in the
+/// The ship velocity given as a ship speed (reference frame velocity), as a change in the
 /// pose with finite difference velocities, and as part of an apparent wind with a fixed frame, all
 /// give the same felt velocity, and must therefore give the same corrected forces
 fn ship_velocity_given_in_different_ways_gives_the_same_corrected_forces() {
@@ -168,7 +168,7 @@ fn ship_velocity_given_in_different_ways_gives_the_same_corrected_forces() {
 }
 
 #[test]
-/// Bug 11: the corrections are defined relative to the ship, so rotating the ship (heading) and the
+/// The corrections are defined relative to the ship, so rotating the ship (heading) and the
 /// wind together, and moving the ship vertically, gives the same body-frame forces as the identity
 /// pose
 fn rotated_and_translated_ship_gives_the_same_corrected_forces() {

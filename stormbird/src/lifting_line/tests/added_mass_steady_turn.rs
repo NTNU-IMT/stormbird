@@ -2,22 +2,21 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
-//! Added mass on a rotor sail on a ship in a steady turn in calm air (see
-//! `plans/motion_rework.md`, "Flow acceleration for added mass").
+//! Added mass on a rotor sail on a ship in a steady turn in calm air.
 //!
 //! The ship yaws with a constant rate `Ω` about a vertical axis through the body origin, with a
 //! constant forward velocity `U` along the body x-axis. The velocity of each section relative to
 //! the ground, in body axes, is `V_B = v_B + Ω × x_B`, which is constant in body axes. The total
 //! felt velocity `u_B` is therefore also constant in body axes, while the same velocity in world
 //! axes, `R u_B`, rotates with `Ω`. The flow acceleration is the rate of change of the felt
-//! velocity following the control point, in an inertial frame (definition A in the plan), which in
+//! velocity following the control point, in an inertial frame, which in
 //! body axes is
 //!
 //! `a = Ω × u_B`, and the added mass force, with `C_n = C_c = C`, is `F = C m_ref (Ω × u_B)`,
 //!
 //! as `Ω × u_B` lies in the section plane, so that the projection removes nothing, and the chord
 //! direction does not matter. A derivative of the body-frame components of the felt velocity
-//! (definition B in the plan) would give zero.
+//! would give zero.
 //!
 //! - Non-lifting (zero spin): no circulation, so `u_B = -V_B` and `F = -C m_ref (Ω × V_B)`, which
 //!   is purely analytical.

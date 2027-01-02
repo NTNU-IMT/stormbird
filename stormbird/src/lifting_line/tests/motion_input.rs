@@ -2,8 +2,8 @@
 // Author: Jarle Vinje Kramer <jarlekramer@gmail.com; jarle.a.kramer@ntnu.no>
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
-//! Tests of the motion input of the simulation, and of the motion consistency residual (see
-//! `plans/motion_rework.md`, "Motion input" and "Reference frame velocity").
+//! Tests of the motion input of the simulation, the reference frame velocity, and the motion
+//! consistency residual.
 
 use stormath::consts::PI;
 use stormath::frame::{FrameVector, RigidBodyVelocity};

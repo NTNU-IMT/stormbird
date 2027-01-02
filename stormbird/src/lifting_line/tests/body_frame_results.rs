@@ -3,7 +3,7 @@
 // License: GPL v3.0 (see separate file LICENSE or https://www.gnu.org/licenses/gpl-3.0.html)
 
 //! Tests of the body-frame solvers and results, and of the conversion of the results to the world
-//! frame (see `plans/motion_rework.md`, steps 5 and 6).
+//! frame.
 
 use stormath::frame::{FramePoint, FrameVector, RigidTransform};
 use stormath::rotation::{Quaternion, RotationType};
@@ -130,7 +130,7 @@ fn assert_vectors_close(actual: &[SpatialVector], expected: &[SpatialVector], na
         let error = (*a - *e).length();
 
         // In single precision, the solvers amplify the round-off in the rotated geometry, so the
-        // check is a sanity check only, as in the reference harness of the motion rework
+        // check is a sanity check only
         assert!(
             error <= tolerance(1e-10, 2e-3) * scale,
             "{} [{}]: {:?}, expected {:?} (relative error {:e})", name, i, a, e, error / scale

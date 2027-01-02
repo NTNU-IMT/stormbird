@@ -159,7 +159,7 @@ fn added_mass_force() {
 /// For a chord that is not orthogonal to the span, the acceleration should be split along the chord
 /// projected into the section plane, and the reference mass should use the full chord length. With
 /// a thin-foil model (C_c = 0), acceleration along the in-plane chord and along the span gives no
-/// force, and acceleration normal to the chord gives the full force. Before bug fix 4, the
+/// force, and acceleration normal to the chord gives the full force. Before 0.15.0, the
 /// acceleration along the in-plane chord gave a force with a spanwise component.
 fn added_mass_force_with_chord_not_orthogonal_to_span() {
     let chord_vector = SpatialVector::from([CHORD_LENGTH, 0.0, 0.6]);

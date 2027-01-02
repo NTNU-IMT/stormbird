@@ -379,7 +379,7 @@ fn steady_state_result_matches_the_final_sail_settings() {
 }
 
 #[test]
-/// Bug 7: the controller input from the freestream, before a time step, uses the motion of the
+/// The controller input from the freestream, before a time step, uses the motion of the
 /// sails in that time step, so it is the same as the input measured on the felt freestream
 /// velocity of the result of the time step. Before, the motion relative to the reference frame
 /// (here, translation and rotation with finite differences) was left out of the freestream path.
@@ -481,7 +481,7 @@ fn measured_speed_is_in_the_section_plane() {
 }
 
 #[test]
-/// Bug 8: the thrust in the loading optimization is the body force along the body thrust
+/// The thrust in the loading optimization is the body force along the body thrust
 /// direction, so a ship with a heading, in a wind that is rotated with the same angle, gets the
 /// same optimal result, in the body frame, as the identity pose. Before, the thrust was the world
 /// force along the thrust direction, which does not follow the heading.
@@ -548,7 +548,7 @@ fn model_with_added_mass<M: SimulationMode>() -> CompleteSailModel<M> {
 }
 
 #[test]
-/// Bug 9: steady-state calls neither use nor change the time history of the simulation. Repeated
+/// Steady-state calls neither use nor change the time history of the simulation. Repeated
 /// steady-state calls with added mass, where the pose of the ship changes between the calls, give
 /// the same results as a fresh model at the same pose (no added mass forces, as there is no
 /// acceleration). A steady model has no kinematics tracker, so the history can not be used or
@@ -556,8 +556,7 @@ fn model_with_added_mass<M: SimulationMode>() -> CompleteSailModel<M> {
 /// history.
 ///
 /// A steady model has no time steps and no motion input, so a time step or a finite-difference
-/// motion around the steady-state calls is not possible (it is a compile error). The reference
-/// case of bug 9 also gives finite-difference motion inputs to the simulation of a steady model.
+/// motion around the steady-state calls is not possible (it is a compile error).
 fn steady_state_calls_do_not_use_or_change_the_time_history() {
     let wind = |velocity: Float| WindCondition::new_constant(-Float::to_radians(60.0), velocity);
 
